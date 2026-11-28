@@ -2834,7 +2834,7 @@ class _HomeTabState extends State<_HomeTab> {
             carouselController: _carouselCtrl,
             itemCount: news.items.length,
             options: CarouselOptions(
-              height: isWide ? 98 : 122,
+              height: isWide ? 116 : 136,
               viewportFraction: 1.0,
               autoPlay: true,
               autoPlayInterval: AppTimeouts.carouselInterval,
@@ -2868,37 +2868,36 @@ class _HomeTabState extends State<_HomeTab> {
   }
 
   Widget _newsCard(NewsItem item, Color color, {bool isWide = false}) {
-    final deeperColor = Color.lerp(color, Colors.black, 0.22) ?? color;
     return Container(
       width: double.infinity,
       padding: EdgeInsets.symmetric(
         horizontal: AppSpacing.lg,
-        vertical: isWide ? 11 : 14,
+        vertical: isWide ? 14 : 18,
       ),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [color, deeperColor],
+          colors: [color, color.withValues(alpha: 0.7)],
         ),
         borderRadius: BorderRadius.circular(AppRadius.xl),
         boxShadow: [
           BoxShadow(
-              color: color.withValues(alpha: 0.28),
-              blurRadius: 12,
-              offset: const Offset(0, 4)),
+              color: color.withValues(alpha: 0.35),
+              blurRadius: 16,
+              offset: const Offset(0, 6)),
         ],
       ),
       child: Row(
         children: [
           Container(
-            width: 48,
-            height: 48,
+            width: 56,
+            height: 56,
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.18),
+              color: Colors.white.withValues(alpha: 0.2),
               borderRadius: BorderRadius.circular(AppRadius.md),
             ),
-            child: Icon(item.icon, color: Colors.white, size: 24),
+            child: Icon(item.icon, color: Colors.white, size: 28),
           ),
           const SizedBox(width: AppSpacing.md),
           Expanded(
@@ -3843,11 +3842,11 @@ class _HomeTabState extends State<_HomeTab> {
 
     int cols = 4;
     if (width > 1250) {
+      cols = 10;
+    } else if (width > 1000) {
       cols = 8;
-    } else if (width > 950) {
-      cols = 6;
     } else if (width > 700) {
-      cols = 5;
+      cols = 6;
     }
 
     final itemsPerGroup = cols * 3;
@@ -4022,17 +4021,9 @@ class _HomeTabState extends State<_HomeTab> {
         ? _tileClassifications()
         : [for (final section in sections) ...section];
     final List<List<Classification>> groups = [];
-    if (cols == 8 && displayItems.length > cols) {
-      groups.add(displayItems.sublist(0, cols));
-      for (int i = cols; i < displayItems.length; i += itemsPerGroup) {
-        groups.add(displayItems.sublist(
-            i, (i + itemsPerGroup).clamp(0, displayItems.length)));
-      }
-    } else {
-      for (int i = 0; i < displayItems.length; i += itemsPerGroup) {
-        groups.add(displayItems.sublist(
-            i, (i + itemsPerGroup).clamp(0, displayItems.length)));
-      }
+    for (int i = 0; i < displayItems.length; i += itemsPerGroup) {
+      groups.add(displayItems.sublist(
+          i, (i + itemsPerGroup).clamp(0, displayItems.length)));
     }
 
     final listCols =
@@ -4353,7 +4344,7 @@ class _HomeTabState extends State<_HomeTab> {
               // Fixed two-line label area: one- and two-line labels take the same
               // height, so every icon box in a row has the same size and position.
               SizedBox(
-                height: MediaQuery.textScalerOf(context).scale(35.0),
+                height: MediaQuery.textScalerOf(context).scale(32.0),
                 child: Align(
                   alignment: Alignment.topCenter,
                   child: Text(
@@ -4362,9 +4353,9 @@ class _HomeTabState extends State<_HomeTab> {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.poppins(
-                        fontSize: 11.2,
+                        fontSize: 10.5,
                         fontWeight: FontWeight.w600,
-                        height: 1.2,
+                        height: 1.18,
                         color: AppColors.lightText),
                   ),
                 ),
