@@ -2249,6 +2249,7 @@ class _HomeTabState extends State<_HomeTab> {
     // DashboardScreen already refreshed stale caches for this user/station.
     _loadDashboardTools();
     _loadBackendCategories();
+    unawaited(CategoryNavigationHelper.warmUp());
     // MPDA detention end reminders of this station (bell badge + list)
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -4211,10 +4212,13 @@ class _HomeTabState extends State<_HomeTab> {
   /// the database cannot change or break where a tile goes. "Forms" is the
   /// one tile built into the app.
   void _openClassificationItem(BuildContext context, Classification item) {
+    if (CategoryNavigationHelper.isNavigationLocked) return;
     final label = item.name.replaceAll('\n', ' ');
     final station = widget.auth.stationName;
-    void open(Widget page) =>
-        Navigator.push(context, AppTheme.fadeSlideRoute(page: page));
+    void open(Widget page) {
+      CategoryNavigationHelper.markNavigated();
+      Navigator.push(context, AppTheme.fadeSlideRoute(page: page));
+    }
 
     if (item.name == 'Forms') {
       open(const ModuleHubScreen(
