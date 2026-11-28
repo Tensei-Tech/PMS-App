@@ -1310,16 +1310,17 @@ class _ELearningScreenState extends State<ELearningScreen>
     _initTabController();
 
     return Scaffold(
-      backgroundColor: AppColors.lightBg,
+      backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
         backgroundColor: Colors.white,
-        elevation: 1,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
         leading: Navigator.canPop(context)
             ? IconButton(
                 icon: const Icon(
                   Icons.arrow_back_ios_new_rounded,
                   color: AppColors.navyDark,
-                  size: 20,
+                  size: 19,
                 ),
                 onPressed: () => Navigator.pop(context),
               )
@@ -1346,25 +1347,18 @@ class _ELearningScreenState extends State<ELearningScreen>
               style: GoogleFonts.poppins(
                 fontSize: 11,
                 fontWeight: FontWeight.w500,
-                color: AppColors.lightSubText,
+                color: const Color(0xFF64748B),
               ),
             ),
           ],
         ),
         actions: [
           if (!isMobile) ...[
-            OutlinedButton(
+            OutlinedButton.icon(
               onPressed: _loadData,
-              style: OutlinedButton.styleFrom(
-                backgroundColor: Colors.white,
-                side: const BorderSide(color: Color(0xFFCBD5E1)),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              ),
-              child: Text(
+              icon: const Icon(Icons.refresh_rounded,
+                  size: 15, color: AppColors.navyDark),
+              label: Text(
                 'Refresh',
                 style: GoogleFonts.poppins(
                   fontSize: 12.5,
@@ -1372,27 +1366,38 @@ class _ELearningScreenState extends State<ELearningScreen>
                   color: AppColors.navyDark,
                 ),
               ),
-            ),
-            const SizedBox(width: 8),
-            ElevatedButton(
-              onPressed: _showAddCourseDialog,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.navyDark,
-                foregroundColor: Colors.white,
-                elevation: 0,
+              style: OutlinedButton.styleFrom(
+                backgroundColor: Colors.white,
+                side: const BorderSide(color: Color(0xFFE2E8F0)),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(20),
                 ),
                 padding:
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               ),
-              child: Text(
+            ),
+            const SizedBox(width: 8),
+            ElevatedButton.icon(
+              onPressed: _showAddCourseDialog,
+              icon:
+                  const Icon(Icons.add_rounded, size: 16, color: Colors.white),
+              label: Text(
                 'Add course record',
                 style: GoogleFonts.poppins(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w600,
                   color: Colors.white,
                 ),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.navyMid,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               ),
             ),
             const SizedBox(width: 16),
@@ -1412,23 +1417,56 @@ class _ELearningScreenState extends State<ELearningScreen>
             const SizedBox(width: 4),
           ],
         ],
-        bottom: TabBar(
-          controller: _tabController,
-          indicatorColor: AppColors.navyDark,
-          indicatorWeight: 3,
-          labelColor: AppColors.navyDark,
-          unselectedLabelColor: AppColors.lightSubText,
-          labelStyle:
-              GoogleFonts.poppins(fontWeight: FontWeight.w600, fontSize: 13),
-          unselectedLabelStyle:
-              GoogleFonts.poppins(fontWeight: FontWeight.w500, fontSize: 13),
-          onTap: (index) {
-            if (index == 1 && _courses.isEmpty) _loadCourses();
-          },
-          tabs: const [
-            Tab(text: 'Course records'),
-            Tab(text: 'Manage courses'),
-          ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(50),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              border: Border(
+                bottom: BorderSide(color: Color(0xFFE2E8F0)),
+              ),
+            ),
+            child: Align(
+              alignment: isMobile ? Alignment.center : Alignment.centerLeft,
+              child: AnimatedBuilder(
+                animation: _tabController!,
+                builder: (context, _) {
+                  final activeIdx = _tabController!.index;
+                  return Container(
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF1F5F9),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _buildHeaderTabPill(
+                          label: 'Course records',
+                          icon: Icons.fact_check_outlined,
+                          isSelected: activeIdx == 0,
+                          onTap: () => _tabController!.animateTo(0),
+                        ),
+                        const SizedBox(width: 2),
+                        _buildHeaderTabPill(
+                          label: 'Manage courses',
+                          icon: Icons.menu_book_rounded,
+                          isSelected: activeIdx == 1,
+                          onTap: () {
+                            if (_courses.isEmpty) _loadCourses();
+                            _tabController!.animateTo(1);
+                          },
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
         ),
       ),
       // FAB: My Course for mobile users (desktop uses top-right action button)
@@ -2078,27 +2116,28 @@ class _ELearningScreenState extends State<ELearningScreen>
     required Color activeColor,
     required VoidCallback onTap,
   }) {
+    final pct = total > 0 ? ((count / total) * 100).round().clamp(0, 100) : 0;
     return InkWell(
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(14),
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
         width: width,
         padding: EdgeInsets.symmetric(
-          horizontal: isNarrow ? 12 : 18,
+          horizontal: isNarrow ? 12 : 16,
           vertical: isNarrow ? 10 : 14,
         ),
         decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
+          color: isActive ? activeColor.withValues(alpha: 0.04) : Colors.white,
+          borderRadius: BorderRadius.circular(14),
           border: Border.all(
             color: isActive ? activeColor : const Color(0xFFE2E8F0),
-            width: isActive ? 2 : 1,
+            width: isActive ? 1.5 : 1,
           ),
           boxShadow: [
             BoxShadow(
-              color: (isActive ? activeColor : Colors.black)
-                  .withValues(alpha: isActive ? 0.08 : 0.03),
+              color: (isActive ? activeColor : const Color(0xFF0F172A))
+                  .withValues(alpha: isActive ? 0.08 : 0.04),
               blurRadius: 8,
               offset: const Offset(0, 2),
             ),
@@ -2107,12 +2146,12 @@ class _ELearningScreenState extends State<ELearningScreen>
         child: Row(
           children: [
             Container(
-              width: isNarrow ? 36 : 40,
-              height: isNarrow ? 36 : 40,
+              width: isNarrow ? 36 : 42,
+              height: isNarrow ? 36 : 42,
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: iconBg,
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(11),
               ),
               child: customIconText != null
                   ? Text(
@@ -2140,8 +2179,8 @@ class _ELearningScreenState extends State<ELearningScreen>
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.poppins(
-                      fontSize: isNarrow ? 12 : 13,
-                      fontWeight: FontWeight.w500,
+                      fontSize: isNarrow ? 12 : 12.5,
+                      fontWeight: FontWeight.w600,
                       color: const Color(0xFF64748B),
                     ),
                   ),
@@ -2149,7 +2188,7 @@ class _ELearningScreenState extends State<ELearningScreen>
                   RichText(
                     text: TextSpan(
                       style: GoogleFonts.poppins(
-                        fontSize: isNarrow ? 20 : 24,
+                        fontSize: isNarrow ? 20 : 22,
                         fontWeight: FontWeight.w700,
                         color: AppColors.navyDark,
                       ),
@@ -2165,7 +2204,7 @@ class _ELearningScreenState extends State<ELearningScreen>
                           text: ' / $total',
                           style: GoogleFonts.poppins(
                             color: const Color(0xFF64748B),
-                            fontSize: isNarrow ? 13 : 15,
+                            fontSize: isNarrow ? 13 : 14,
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -2175,7 +2214,64 @@ class _ELearningScreenState extends State<ELearningScreen>
                 ],
               ),
             ),
+            if (total > 0)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(
+                  color: iconBg,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '$pct%',
+                  style: GoogleFonts.poppins(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: activeColor,
+                  ),
+                ),
+              ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeaderTabPill({
+    required String label,
+    required IconData icon,
+    required bool isSelected,
+    required VoidCallback onTap,
+  }) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            color: isSelected ? AppColors.navyMid : Colors.transparent,
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 15,
+                color: isSelected ? Colors.white : const Color(0xFF64748B),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: GoogleFonts.poppins(
+                  fontSize: 12,
+                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                  color: isSelected ? Colors.white : const Color(0xFF64748B),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -2187,22 +2283,22 @@ class _ELearningScreenState extends State<ELearningScreen>
         : 'All';
 
     final dropdownWidget = Container(
-      height: 40,
+      height: 42,
       padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: _selectedPlatform != 'All'
               ? AppColors.navyMid
-              : const Color(0xFFCBD5E1),
+              : const Color(0xFFE2E8F0),
           width: _selectedPlatform != 'All' ? 1.5 : 1,
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 4,
-            offset: const Offset(0, 1),
+            color: const Color(0xFF0F172A).withValues(alpha: 0.04),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
@@ -2273,22 +2369,22 @@ class _ELearningScreenState extends State<ELearningScreen>
 
   Widget _buildCompactSearchBar({double? width}) {
     final searchWidget = Container(
-      height: 40,
-      padding: const EdgeInsets.symmetric(horizontal: 14),
+      height: 42,
+      padding: const EdgeInsets.only(left: 12, right: 8),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: _searchQuery.isNotEmpty
               ? AppColors.navyMid
-              : const Color(0xFFCBD5E1),
+              : const Color(0xFFE2E8F0),
           width: _searchQuery.isNotEmpty ? 1.5 : 1,
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 4,
-            offset: const Offset(0, 1),
+            color: const Color(0xFF0F172A).withValues(alpha: 0.04),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
@@ -2308,6 +2404,7 @@ class _ELearningScreenState extends State<ELearningScreen>
               textAlignVertical: TextAlignVertical.center,
               style: GoogleFonts.poppins(
                 fontSize: 13,
+                fontWeight: FontWeight.w500,
                 color: AppColors.navyDark,
               ),
               decoration: InputDecoration(
@@ -2317,7 +2414,11 @@ class _ELearningScreenState extends State<ELearningScreen>
                   fontSize: 13,
                   fontWeight: FontWeight.w400,
                 ),
+                filled: false,
                 border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                disabledBorder: InputBorder.none,
                 isDense: true,
                 contentPadding: EdgeInsets.zero,
               ),
@@ -2327,17 +2428,26 @@ class _ELearningScreenState extends State<ELearningScreen>
             ),
           ),
           if (_searchQuery.isNotEmpty)
-            GestureDetector(
-              onTap: () {
-                _searchController.clear();
-                setState(() => _searchQuery = '');
-              },
-              child: const Padding(
-                padding: EdgeInsets.only(left: 6),
-                child: Icon(
-                  Icons.cancel_rounded,
-                  size: 16,
-                  color: Color(0xFF94A3B8),
+            Tooltip(
+              message: 'Clear search',
+              child: Material(
+                color: const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(8),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () {
+                    _searchController.clear();
+                    setState(() => _searchQuery = '');
+                  },
+                  child: const SizedBox(
+                    width: 28,
+                    height: 28,
+                    child: Icon(
+                      Icons.close_rounded,
+                      size: 16,
+                      color: Color(0xFF64748B),
+                    ),
+                  ),
                 ),
               ),
             ),
