@@ -2789,7 +2789,6 @@ class _HomeTabState extends State<_HomeTab> {
       decoration: BoxDecoration(
         color: const Color(0xFFF1F5F9),
         borderRadius: BorderRadius.circular(10),
-        border: isWide ? null : Border.all(color: const Color(0xFFE2E8F0)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -2798,6 +2797,7 @@ class _HomeTabState extends State<_HomeTab> {
             icon: Icons.grid_view_rounded,
             label: 'Grid',
             isSelected: !_isTileListView,
+            showLabel: isWide,
             onTap: () => setState(() => _isTileListView = false),
           ),
           const SizedBox(width: 2),
@@ -2805,24 +2805,12 @@ class _HomeTabState extends State<_HomeTab> {
             icon: Icons.view_list_rounded,
             label: 'List',
             isSelected: _isTileListView,
+            showLabel: isWide,
             onTap: () => setState(() => _isTileListView = true),
           ),
         ],
       ),
     );
-
-    if (!isWide) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildSearchBar(),
-          if (showToggle) ...[
-            const SizedBox(height: 10),
-            Align(alignment: Alignment.centerRight, child: toggle),
-          ],
-        ],
-      );
-    }
 
     return _buildSearchBar(trailing: showToggle ? toggle : null);
   }
@@ -4100,37 +4088,45 @@ class _HomeTabState extends State<_HomeTab> {
     required IconData icon,
     required String label,
     required bool isSelected,
+    bool showLabel = true,
     required VoidCallback onTap,
   }) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 140),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-          decoration: BoxDecoration(
-            color: isSelected ? AppColors.navyMid : Colors.transparent,
-            borderRadius: BorderRadius.circular(7),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                icon,
-                size: 15,
-                color: isSelected ? Colors.white : AppColors.lightSubText,
-              ),
-              const SizedBox(width: 5),
-              Text(
-                label,
-                style: GoogleFonts.poppins(
-                  fontSize: 11.5,
-                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+    return Tooltip(
+      message: label,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 140),
+            padding: EdgeInsets.symmetric(
+                horizontal: showLabel ? 10 : 7, vertical: 5),
+            decoration: BoxDecoration(
+              color: isSelected ? AppColors.navyMid : Colors.transparent,
+              borderRadius: BorderRadius.circular(7),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  icon,
+                  size: 15,
                   color: isSelected ? Colors.white : AppColors.lightSubText,
                 ),
-              ),
-            ],
+                if (showLabel) ...[
+                  const SizedBox(width: 5),
+                  Text(
+                    label,
+                    style: GoogleFonts.poppins(
+                      fontSize: 11.5,
+                      fontWeight:
+                          isSelected ? FontWeight.w600 : FontWeight.w500,
+                      color: isSelected ? Colors.white : AppColors.lightSubText,
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
         ),
       ),
