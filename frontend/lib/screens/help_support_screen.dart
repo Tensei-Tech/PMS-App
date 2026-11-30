@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../services/app_version.dart';
 import '../theme/app_theme.dart';
+import '../widgets/modern_page_shell.dart';
 
 class HelpSupportScreen extends StatelessWidget {
   const HelpSupportScreen({super.key});
@@ -80,159 +81,139 @@ class HelpSupportScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.lightBg,
-      appBar: AppBar(
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        backgroundColor: Colors.white,
-        title: Text(
-          'Help & Support',
-          style: GoogleFonts.poppins(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: AppColors.navyDark,
-          ),
-        ),
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.navyDark),
-          onPressed: () => Navigator.pop(context),
+    final isWide = MediaQuery.of(context).size.width >= 760;
+
+    final supportTiles = [
+      _buildSupportTile(
+        icon: Icons.email_rounded,
+        title: 'Email Support',
+        subtitle: 'gkutarmare@gmail.com',
+        badgeText: 'Gmail',
+        color: AppColors.infoBlue,
+        onTap: () => _launchUri(
+          context,
+          kIsWeb
+              ? 'https://mail.google.com/mail/?view=cm&fs=1&to=gkutarmare@gmail.com&su=PMS%20Support%20Request'
+              : 'mailto:gkutarmare@gmail.com?subject=PMS%20Support%20Request',
+          'gkutarmare@gmail.com',
+          'Gmail',
         ),
       ),
-      body: Column(
+      _buildSupportTile(
+        icon: Icons.phone_rounded,
+        title: 'Helpline Number',
+        subtitle: '+91 72490 39490',
+        badgeText: '24/7 Call',
+        color: AppColors.successGreen,
+        onTap: () => _launchUri(
+          context,
+          'tel:+917249039490',
+          '+91 72490 39490',
+          'Helpline',
+        ),
+      ),
+      _buildSupportTile(
+        icon: Icons.chat_rounded,
+        title: 'Chat on WhatsApp',
+        subtitle: 'Instant chat with support team',
+        badgeText: 'WhatsApp',
+        color: const Color(0xFF25D366),
+        onTap: () => _launchUri(
+          context,
+          'https://api.whatsapp.com/send?phone=919307583929&text=Hello%20PMS%20Support',
+          '+91 93075 83929',
+          'WhatsApp Chat',
+        ),
+      ),
+      _buildSupportTile(
+        icon: Icons.language_rounded,
+        title: 'Official Website',
+        subtitle: 'tenseitech.com',
+        color: AppColors.navyMid,
+        onTap: () => _launchUri(
+          context,
+          'https://tenseitech.com/',
+          'https://tenseitech.com/',
+          'Official Website',
+        ),
+      ),
+    ];
+
+    return ModernPageShell(
+      title: 'Help & Support',
+      heroTitle: 'How Can We Help You?',
+      heroSubtitle:
+          'Our dedicated technical support team is available 24/7 to assist you',
+      heroIcon: Icons.support_agent_rounded,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // ── Fixed Top Hero Banner ──────────────────────────────────────────
-          _buildHeroHeaderBanner(),
-
-          // ── Scrollable Body Content ────────────────────────────────────────
-          Expanded(
-            child: SingleChildScrollView(
-              physics: const BouncingScrollPhysics(),
-              padding: const EdgeInsets.only(
-                top: AppSpacing.lg,
-                bottom: AppSpacing.xxl,
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 680),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // ── Support Channels Section ─────────────────────────
-                        _buildSectionCard(
-                          title: 'Contact Support Channels',
-                          subtitle:
-                              'Reach out to our technical team through any channel below',
-                          icon: Icons.contact_support_rounded,
-                          accentColor: AppColors.navyMid,
-                          child: Column(
-                            children: [
-                              _buildSupportTile(
-                                icon: Icons.email_rounded,
-                                title: 'Email Support',
-                                subtitle: 'gkutarmare@gmail.com',
-                                badgeText: 'Gmail',
-                                color: AppColors.infoBlue,
-                                onTap: () => _launchUri(
-                                  context,
-                                  kIsWeb
-                                      ? 'https://mail.google.com/mail/?view=cm&fs=1&to=gkutarmare@gmail.com&su=PMS%20Support%20Request'
-                                      : 'mailto:gkutarmare@gmail.com?subject=PMS%20Support%20Request',
-                                  'gkutarmare@gmail.com',
-                                  'Gmail',
-                                ),
-                              ),
-                              const SizedBox(height: AppSpacing.sm),
-                              _buildSupportTile(
-                                icon: Icons.phone_rounded,
-                                title: 'Helpline Number',
-                                subtitle: '+91 72490 39490',
-                                badgeText: '24/7 Call',
-                                color: AppColors.successGreen,
-                                onTap: () => _launchUri(
-                                  context,
-                                  'tel:+917249039490',
-                                  '+91 72490 39490',
-                                  'Helpline',
-                                ),
-                              ),
-                              const SizedBox(height: AppSpacing.sm),
-                              _buildSupportTile(
-                                icon: Icons.chat_rounded,
-                                title: 'Chat on WhatsApp',
-                                subtitle: 'Instant chat with support team',
-                                badgeText: 'WhatsApp',
-                                color: const Color(0xFF25D366),
-                                onTap: () => _launchUri(
-                                  context,
-                                  'https://api.whatsapp.com/send?phone=919307583929&text=Hello%20PMS%20Support',
-                                  '+91 93075 83929',
-                                  'WhatsApp Chat',
-                                ),
-                              ),
-                              const SizedBox(height: AppSpacing.sm),
-                              _buildSupportTile(
-                                icon: Icons.language_rounded,
-                                title: 'Official Website',
-                                subtitle: 'tenseitech.com',
-                                color: AppColors.goldPrimary,
-                                onTap: () => _launchUri(
-                                  context,
-                                  'https://tenseitech.com/',
-                                  'https://tenseitech.com/',
-                                  'Official Website',
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.xl),
-
-                        // ── Footer Info ──────────────────────────────────────
-                        Center(
-                          child: Column(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 4,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: AppColors.navyMid.withValues(
-                                    alpha: 0.08,
-                                  ),
-                                  borderRadius: BorderRadius.circular(
-                                    AppRadius.full,
-                                  ),
-                                ),
-                                child: Text(
-                                  AppVersion.label,
-                                  style: GoogleFonts.poppins(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppColors.navyMid,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                'Developed by Tensei Tech Pvt Ltd',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 11,
-                                  color: AppColors.lightSubText,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+          _buildSectionCard(
+            title: 'Contact Support Channels',
+            subtitle:
+                'Reach out to our technical team through any channel below',
+            icon: Icons.contact_support_rounded,
+            accentColor: AppColors.navyMid,
+            child: isWide
+                ? Column(
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(child: supportTiles[0]),
+                          const SizedBox(width: 12),
+                          Expanded(child: supportTiles[1]),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(child: supportTiles[2]),
+                          const SizedBox(width: 12),
+                          Expanded(child: supportTiles[3]),
+                        ],
+                      ),
+                    ],
+                  )
+                : Column(
+                    children: [
+                      for (var i = 0; i < supportTiles.length; i++) ...[
+                        if (i > 0) const SizedBox(height: AppSpacing.sm),
+                        supportTiles[i],
                       ],
+                    ],
+                  ),
+          ),
+          const SizedBox(height: AppSpacing.xl),
+          Center(
+            child: Column(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.navyMid.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(AppRadius.full),
+                  ),
+                  child: Text(
+                    AppVersion.label,
+                    style: GoogleFonts.poppins(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.navyMid,
                     ),
                   ),
                 ),
-              ),
+                const SizedBox(height: 6),
+                Text(
+                  'Developed by Tensei Tech Pvt Ltd',
+                  style: GoogleFonts.poppins(
+                    fontSize: 11,
+                    color: AppColors.lightSubText,
+                  ),
+                ),
+              ],
             ),
           ),
         ],

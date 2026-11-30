@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../theme/app_theme.dart';
+import '../widgets/modern_page_shell.dart';
 import '../services/feedback_service.dart';
 import '../providers/auth_provider.dart';
 import '../l10n/app_localizations.dart';
@@ -154,290 +155,205 @@ class _FeedbackFormScreenState extends State<FeedbackFormScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final isWide = MediaQuery.of(context).size.width >= 800;
 
-    return Scaffold(
-      backgroundColor: AppColors.lightBg,
-      appBar: AppBar(
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        backgroundColor: Colors.white,
-        title: Text(
-          l10n.feedback,
-          style: GoogleFonts.poppins(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: AppColors.navyDark,
-          ),
-        ),
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.navyDark),
-          onPressed: () => Navigator.pop(context),
-        ),
-      ),
-      body: Column(
+    final officerCard = _buildSectionCard(
+      title: 'Officer Information',
+      subtitle: 'Verified credentials automatically linked to your submission',
+      icon: Icons.verified_user_rounded,
+      accentColor: AppColors.navyMid,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildHeroHeaderBanner(),
-          Expanded(
-            child: SingleChildScrollView(
-              physics: const BouncingScrollPhysics(),
-              padding: const EdgeInsets.only(
-                top: AppSpacing.lg,
-                bottom: AppSpacing.xxl,
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 680),
-                    child: Form(
-                      key: _formKey,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // ── Officer Info Card (Read-only) ───────────────────
-                          _buildSectionCard(
-                            title: 'Officer Information',
-                            subtitle:
-                                'Verified credentials automatically linked to your submission',
-                            icon: Icons.verified_user_rounded,
-                            accentColor: AppColors.navyMid,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                _buildLabel(l10n.fullName),
-                                const SizedBox(height: 6),
-                                _buildTextFormField(
-                                  controller: _nameCtrl,
-                                  hintText: l10n.fullName,
-                                  icon: Icons.person_rounded,
-                                  keyboardType: TextInputType.name,
-                                  validator: _validateName,
-                                  readOnly: true,
-                                  suffixIcon: Icons.lock_outline_rounded,
-                                ),
-                                const SizedBox(height: AppSpacing.md),
-                                _buildLabel(l10n.govGmail),
-                                const SizedBox(height: 6),
-                                _buildTextFormField(
-                                  controller: _emailCtrl,
-                                  hintText: 'name@dept.gov.in',
-                                  icon: Icons.email_rounded,
-                                  keyboardType: TextInputType.emailAddress,
-                                  validator: _validateGovtEmail,
-                                  readOnly: true,
-                                  suffixIcon: Icons.lock_outline_rounded,
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: AppSpacing.lg),
+          _buildLabel(l10n.fullName),
+          const SizedBox(height: 6),
+          _buildTextFormField(
+            controller: _nameCtrl,
+            hintText: l10n.fullName,
+            icon: Icons.person_rounded,
+            keyboardType: TextInputType.name,
+            validator: _validateName,
+            readOnly: true,
+            suffixIcon: Icons.lock_outline_rounded,
+          ),
+          const SizedBox(height: AppSpacing.md),
+          _buildLabel(l10n.govGmail),
+          const SizedBox(height: 6),
+          _buildTextFormField(
+            controller: _emailCtrl,
+            hintText: 'name@dept.gov.in',
+            icon: Icons.email_rounded,
+            keyboardType: TextInputType.emailAddress,
+            validator: _validateGovtEmail,
+            readOnly: true,
+            suffixIcon: Icons.lock_outline_rounded,
+          ),
+        ],
+      ),
+    );
 
-                          // ── Feedback Submission Card ────────────────────────
-                          _buildSectionCard(
-                            title: 'Your Feedback',
-                            subtitle:
-                                'Select category and describe your thoughts or issues',
-                            icon: Icons.rate_review_rounded,
-                            accentColor: AppColors.cyanDark,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                _buildLabel('Category'),
-                                const SizedBox(height: 8),
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing: 8,
-                                  children: _categories.map((cat) {
-                                    final isSelected =
-                                        _selectedCategory == cat['label'];
-                                    return ChoiceChip(
-                                      showCheckmark: false,
-                                      avatar: Icon(
-                                        cat['icon'] as IconData,
-                                        size: 16,
-                                        color: isSelected
-                                            ? Colors.white
-                                            : AppColors.navyMid,
-                                      ),
-                                      label: Text(
-                                        cat['label'] as String,
-                                        style: GoogleFonts.poppins(
-                                          fontSize: 12.5,
-                                          fontWeight: isSelected
-                                              ? FontWeight.w600
-                                              : FontWeight.w400,
-                                          color: isSelected
-                                              ? Colors.white
-                                              : AppColors.navyDark,
-                                        ),
-                                      ),
-                                      selected: isSelected,
-                                      selectedColor: AppColors.navyMid,
-                                      backgroundColor: AppColors.lightBg,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 6,
-                                      ),
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(
-                                          AppRadius.md,
-                                        ),
-                                        side: BorderSide(
-                                          color: isSelected
-                                              ? AppColors.navyMid
-                                              : AppColors.navyMid.withValues(
-                                                  alpha: 0.15,
-                                                ),
-                                        ),
-                                      ),
-                                      onSelected: (selected) {
-                                        if (selected) {
-                                          setState(
-                                            () => _selectedCategory =
-                                                cat['label'] as String,
-                                          );
-                                        }
-                                      },
-                                    );
-                                  }).toList(),
-                                ),
-                                const SizedBox(height: AppSpacing.md),
-                                _buildLabel('Message'),
-                                const SizedBox(height: 6),
-                                TextFormField(
-                                  controller: _feedbackCtrl,
-                                  maxLines: 5,
-                                  validator: _validateMessage,
-                                  style: GoogleFonts.poppins(
-                                    fontSize: 14,
-                                    color: AppColors.lightText,
-                                  ),
-                                  decoration: InputDecoration(
-                                    hintText:
-                                        'Describe your suggestion, feature request, or issue details...',
-                                    hintStyle: GoogleFonts.poppins(
-                                      fontSize: 13,
-                                      color: AppColors.lightSubText.withValues(
-                                        alpha: 0.7,
-                                      ),
-                                    ),
-                                    filled: true,
-                                    fillColor: Colors.white,
-                                    border: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(
-                                        AppRadius.md,
-                                      ),
-                                      borderSide: const BorderSide(
-                                        color: AppColors.lightBorder,
-                                      ),
-                                    ),
-                                    enabledBorder: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(
-                                        AppRadius.md,
-                                      ),
-                                      borderSide: const BorderSide(
-                                        color: AppColors.lightBorder,
-                                      ),
-                                    ),
-                                    focusedBorder: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(
-                                        AppRadius.md,
-                                      ),
-                                      borderSide: const BorderSide(
-                                        color: AppColors.navyMid,
-                                        width: 1.5,
-                                      ),
-                                    ),
-                                    errorBorder: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(
-                                        AppRadius.md,
-                                      ),
-                                      borderSide: const BorderSide(
-                                        color: AppColors.dangerRed,
-                                        width: 1.5,
-                                      ),
-                                    ),
-                                    contentPadding: const EdgeInsets.all(14),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: AppSpacing.xl),
-
-                          // ── Submit Button ────────────────────────────────────
-                          Container(
-                            width: double.infinity,
-                            height: 52,
-                            decoration: BoxDecoration(
-                              gradient: AppColors.primaryGradient,
-                              borderRadius: BorderRadius.circular(AppRadius.md),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: AppColors.navyDark.withValues(
-                                    alpha: 0.25,
-                                  ),
-                                  blurRadius: 10,
-                                  offset: const Offset(0, 4),
-                                ),
-                              ],
-                            ),
-                            child: ElevatedButton(
-                              onPressed: _isSubmitting ? null : _submitFeedback,
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.transparent,
-                                shadowColor: Colors.transparent,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(
-                                    AppRadius.md,
-                                  ),
-                                ),
-                              ),
-                              child: _isSubmitting
-                                  ? const SizedBox(
-                                      width: 22,
-                                      height: 22,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2.5,
-                                        valueColor:
-                                            AlwaysStoppedAnimation<Color>(
-                                          Colors.white,
-                                        ),
-                                      ),
-                                    )
-                                  : Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        const Icon(
-                                          Icons.send_rounded,
-                                          color: Colors.white,
-                                          size: 18,
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Text(
-                                          'Submit Feedback',
-                                          style: GoogleFonts.poppins(
-                                            fontSize: 15,
-                                            fontWeight: FontWeight.w700,
-                                            color: Colors.white,
-                                            letterSpacing: 0.3,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+    final feedbackCard = _buildSectionCard(
+      title: 'Your Feedback',
+      subtitle: 'Select category and describe your thoughts or issues',
+      icon: Icons.rate_review_rounded,
+      accentColor: AppColors.cyanDark,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildLabel('Category'),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: _categories.map((cat) {
+              final isSelected = _selectedCategory == cat['label'];
+              return ChoiceChip(
+                showCheckmark: false,
+                avatar: Icon(
+                  cat['icon'] as IconData,
+                  size: 16,
+                  color: isSelected ? Colors.white : AppColors.navyMid,
+                ),
+                label: Text(
+                  cat['label'] as String,
+                  style: GoogleFonts.poppins(
+                    fontSize: 12.5,
+                    fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
+                    color: isSelected ? Colors.white : AppColors.navyDark,
                   ),
+                ),
+                selected: isSelected,
+                selectedColor: AppColors.navyMid,
+                backgroundColor: const Color(0xFFF8FAFC),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 6,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppRadius.md),
+                  side: BorderSide(
+                    color: isSelected
+                        ? AppColors.navyMid
+                        : const Color(0xFFE2E8F0),
+                  ),
+                ),
+                onSelected: (selected) {
+                  if (selected) {
+                    setState(
+                      () => _selectedCategory = cat['label'] as String,
+                    );
+                  }
+                },
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          _buildLabel('Message'),
+          const SizedBox(height: 6),
+          TextFormField(
+            controller: _feedbackCtrl,
+            maxLines: 5,
+            validator: _validateMessage,
+            style: GoogleFonts.poppins(
+              fontSize: 14,
+              color: AppColors.lightText,
+            ),
+            decoration: InputDecoration(
+              hintText:
+                  'Describe your suggestion, feature request, or issue details...',
+              hintStyle: GoogleFonts.poppins(
+                fontSize: 13,
+                color: AppColors.lightSubText.withValues(alpha: 0.7),
+              ),
+              filled: true,
+              fillColor: const Color(0xFFF8FAFC),
+              contentPadding: const EdgeInsets.all(14),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(
+                  color: AppColors.navyMid,
+                  width: 1.5,
+                ),
+              ),
+              errorBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(
+                  color: AppColors.dangerRed,
+                  width: 1.5,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          SizedBox(
+            width: double.infinity,
+            height: 46,
+            child: ElevatedButton.icon(
+              onPressed: _isSubmitting ? null : _submitFeedback,
+              icon: _isSubmitting
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(Icons.send_rounded, size: 18),
+              label: Text(
+                _isSubmitting ? 'Submitting...' : 'Submit Feedback',
+                style: GoogleFonts.poppins(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.navyMid,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
                 ),
               ),
             ),
           ),
         ],
+      ),
+    );
+
+    return ModernPageShell(
+      title: l10n.feedback,
+      heroTitle: 'We Value Your Feedback',
+      heroSubtitle:
+          'Help us improve the system by sharing your thoughts or reporting issues',
+      heroIcon: Icons.rate_review_rounded,
+      child: Form(
+        key: _formKey,
+        child: isWide
+            ? Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(flex: 2, child: officerCard),
+                  const SizedBox(width: 16),
+                  Expanded(flex: 3, child: feedbackCard),
+                ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  officerCard,
+                  const SizedBox(height: 16),
+                  feedbackCard,
+                ],
+              ),
       ),
     );
   }
