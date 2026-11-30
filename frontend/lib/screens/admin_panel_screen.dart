@@ -150,10 +150,12 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         title: 'Officer Approvals (Pending)',
         subtitle:
             'Review & approve pending officer registration and access requests across jurisdiction.',
+        actionLabel: 'Review requests',
         icon: Icons.how_to_reg_rounded,
         color: const Color(0xFFD97706),
         badgeCount: _pendingCount,
         isLoadingBadge: _isLoadingPending,
+        stretch: isWide,
         onTap: () => openPage(
           const PendingApprovalsScreen(),
           afterPop: _fetchPendingCount,
@@ -162,15 +164,19 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       _buildCompactControlCard(
         title: createAdminTitle,
         subtitle: createAdminSubtitle,
+        actionLabel: 'Create admin',
         icon: Icons.person_add_alt_1_rounded,
         color: AppColors.navyMid,
+        stretch: isWide,
         onTap: () => CreateSubAdminDialog.show(context),
       ),
       _buildCompactControlCard(
         title: hierarchyTitle,
         subtitle: hierarchySubtitle,
+        actionLabel: 'Browse directory',
         icon: Icons.account_tree_rounded,
         color: const Color(0xFF0F766E),
+        stretch: isWide,
         onTap: () => openPage(
           isStateAdmin
               ? const StateAdminHierarchyScreen()
@@ -186,8 +192,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             : isDivAdmin
                 ? 'View security events and officer actions across your division.'
                 : 'View security events and officer actions inside your district.',
+        actionLabel: 'Inspect logs',
         icon: Icons.manage_search_rounded,
         color: const Color(0xFF6D28D9),
+        stretch: isWide,
         onTap: () => openPage(
           isStateAdmin
               ? const StateAuditLogScreen()
@@ -221,6 +229,41 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             color: AppColors.navyDark,
           ),
         ),
+        actions: [
+          if (isWide) ...[
+            OutlinedButton.icon(
+              onPressed: _fetchPendingCount,
+              icon: const Icon(Icons.refresh_rounded,
+                  size: 15, color: AppColors.navyDark),
+              label: Text(
+                'Refresh',
+                style: GoogleFonts.poppins(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.navyDark,
+                ),
+              ),
+              style: OutlinedButton.styleFrom(
+                backgroundColor: Colors.white,
+                side: const BorderSide(color: Color(0xFFE2E8F0)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              ),
+            ),
+            const SizedBox(width: 16),
+          ] else ...[
+            IconButton(
+              tooltip: 'Refresh',
+              icon: const Icon(Icons.refresh_rounded,
+                  color: AppColors.navyDark, size: 20),
+              onPressed: _fetchPendingCount,
+            ),
+            const SizedBox(width: 4),
+          ],
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
           child: Container(height: 1, color: const Color(0xFFE2E8F0)),
@@ -229,20 +272,20 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       body: SingleChildScrollView(
         padding: EdgeInsets.symmetric(
           horizontal: isWide ? 24 : 14,
-          vertical: isWide ? 20 : 14,
+          vertical: isWide ? 22 : 14,
         ),
         physics: const BouncingScrollPhysics(),
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1120),
+            constraints: const BoxConstraints(maxWidth: 1080),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 // ── COMMAND & CONTROL HERO BANNER ──
                 Container(
                   padding: EdgeInsets.symmetric(
-                    horizontal: isWide ? 18 : 14,
-                    vertical: isWide ? 16 : 12,
+                    horizontal: isWide ? 20 : 14,
+                    vertical: isWide ? 18 : 14,
                   ),
                   decoration: BoxDecoration(
                     gradient: const LinearGradient(
@@ -262,11 +305,11 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   child: Row(
                     children: [
                       Container(
-                        width: 42,
-                        height: 42,
+                        width: 44,
+                        height: 44,
                         decoration: BoxDecoration(
                           color: AppColors.goldPrimary.withValues(alpha: 0.18),
-                          borderRadius: BorderRadius.circular(11),
+                          borderRadius: BorderRadius.circular(12),
                           border: Border.all(
                             color: AppColors.goldPrimary.withValues(alpha: 0.4),
                             width: 1.2,
@@ -286,7 +329,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                             Text(
                               headerTitle,
                               style: GoogleFonts.poppins(
-                                fontSize: isWide ? 15 : 13.5,
+                                fontSize: isWide ? 15.5 : 13.5,
                                 fontWeight: FontWeight.w700,
                                 color: Colors.white,
                               ),
@@ -303,10 +346,62 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                           ],
                         ),
                       ),
+                      if (isWide) ...[
+                        const SizedBox(width: 16),
+                        Material(
+                          color: Colors.white.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(20),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(20),
+                            onTap: () => openPage(
+                              const PendingApprovalsScreen(),
+                              afterPop: _fetchPendingCount,
+                            ),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 7),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.22),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 7,
+                                    height: 7,
+                                    decoration: BoxDecoration(
+                                      color: _pendingCount > 0
+                                          ? AppColors.goldLight
+                                          : const Color(0xFF4ADE80),
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 7),
+                                  Text(
+                                    _isLoadingPending
+                                        ? 'Checking...'
+                                        : _pendingCount > 0
+                                            ? '$_pendingCount Pending'
+                                            : 'All Caught Up',
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 20),
 
                 Padding(
                   padding: const EdgeInsets.only(left: 2, bottom: 10),
@@ -322,18 +417,30 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 ),
 
                 if (isWide)
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      final cardWidth = (constraints.maxWidth - 12) / 2;
-                      return Wrap(
-                        spacing: 12,
-                        runSpacing: 12,
-                        children: [
-                          for (final c in cards)
-                            SizedBox(width: cardWidth, child: c),
-                        ],
-                      );
-                    },
+                  Column(
+                    children: [
+                      IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(child: cards[0]),
+                            const SizedBox(width: 14),
+                            Expanded(child: cards[1]),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(child: cards[2]),
+                            const SizedBox(width: 14),
+                            Expanded(child: cards[3]),
+                          ],
+                        ),
+                      ),
+                    ],
                   )
                 else
                   Column(
@@ -355,11 +462,13 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   Widget _buildCompactControlCard({
     required String title,
     required String subtitle,
+    required String actionLabel,
     required IconData icon,
     required Color color,
     required VoidCallback onTap,
     int badgeCount = 0,
     bool isLoadingBadge = false,
+    bool stretch = false,
   }) {
     return Container(
       decoration: BoxDecoration(
@@ -382,90 +491,99 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           borderRadius: BorderRadius.circular(14),
           hoverColor: const Color(0xFFF8FAFC),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-            child: Row(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: color.withValues(alpha: 0.10),
-                    borderRadius: BorderRadius.circular(11),
-                  ),
-                  child: Icon(icon, color: color, size: 20),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.poppins(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.navyDark,
-                              ),
-                            ),
-                          ),
-                          if (isLoadingBadge)
-                            const SizedBox(
-                              width: 13,
-                              height: 13,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Color(0xFFD97706),
-                              ),
-                            )
-                          else if (badgeCount > 0)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFFEF3C7),
-                                borderRadius: BorderRadius.circular(999),
-                                border: Border.all(
-                                  color: const Color(0xFFD97706)
-                                      .withValues(alpha: 0.3),
-                                ),
-                              ),
-                              child: Text(
-                                '$badgeCount pending',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: const Color(0xFFB45309),
-                                ),
-                              ),
-                            ),
-                        ],
+                Row(
+                  children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: color.withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(11),
                       ),
-                      const SizedBox(height: 3),
-                      Text(
-                        subtitle,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.poppins(
-                          fontSize: 12,
-                          color: const Color(0xFF64748B),
-                          height: 1.35,
+                      child: Icon(icon, color: color, size: 21),
+                    ),
+                    const Spacer(),
+                    if (isLoadingBadge)
+                      const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Color(0xFFD97706),
+                        ),
+                      )
+                    else if (badgeCount > 0)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFEF3C7),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color:
+                                const Color(0xFFD97706).withValues(alpha: 0.3),
+                          ),
+                        ),
+                        child: Text(
+                          '$badgeCount pending',
+                          style: GoogleFonts.poppins(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFFB45309),
+                          ),
                         ),
                       ),
-                    ],
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.poppins(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.navyDark,
                   ),
                 ),
-                const SizedBox(width: 8),
-                const Icon(
-                  Icons.chevron_right_rounded,
-                  size: 18,
-                  color: Color(0xFF94A3B8),
+                const SizedBox(height: 4),
+                Text(
+                  subtitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.poppins(
+                    fontSize: 12,
+                    color: const Color(0xFF64748B),
+                    height: 1.4,
+                  ),
+                ),
+                if (stretch) const Spacer(),
+                const SizedBox(height: 12),
+                const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Text(
+                      actionLabel,
+                      style: GoogleFonts.poppins(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.navyMid,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    const Icon(
+                      Icons.arrow_forward_rounded,
+                      size: 14,
+                      color: AppColors.navyMid,
+                    ),
+                  ],
                 ),
               ],
             ),
