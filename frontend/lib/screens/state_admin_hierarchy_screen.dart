@@ -524,7 +524,7 @@ class _StateAdminHierarchyScreenState extends State<StateAdminHierarchyScreen>
 
             return _buildHierarchyExpansionCard(
               icon: Icons.location_city_rounded,
-              iconColor: const Color(0xFFD97706),
+              iconColor: AppColors.navyMid,
               title: name,
               subtitle: [
                 if (district.isNotEmpty) district,
@@ -756,9 +756,9 @@ class _StateAdminHierarchyScreenState extends State<StateAdminHierarchyScreen>
     final head = st['head'] as Map<String, dynamic>?;
     final isAssigned = head != null;
     final statusColor =
-        isAssigned ? const Color(0xFF15803D) : const Color(0xFFB45309);
+        isAssigned ? const Color(0xFF15803D) : const Color(0xFF475569);
     final statusBg =
-        isAssigned ? const Color(0xFFECFDF5) : const Color(0xFFFEF3C7);
+        isAssigned ? const Color(0xFFECFDF5) : const Color(0xFFF1F5F9);
 
     return Container(
       decoration: BoxDecoration(
@@ -919,21 +919,21 @@ class _StateAdminHierarchyScreenState extends State<StateAdminHierarchyScreen>
             ),
           ),
           trailing: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
             decoration: BoxDecoration(
               color: status == 'active'
-                  ? Colors.green.shade50
-                  : Colors.orange.shade50,
-              borderRadius: BorderRadius.circular(6),
+                  ? const Color(0xFFECFDF5)
+                  : const Color(0xFFF1F5F9),
+              borderRadius: BorderRadius.circular(999),
             ),
             child: Text(
               status.toUpperCase(),
               style: GoogleFonts.poppins(
-                fontSize: 9.5,
-                fontWeight: FontWeight.w700,
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
                 color: status == 'active'
-                    ? Colors.green.shade800
-                    : Colors.orange.shade800,
+                    ? const Color(0xFF15803D)
+                    : const Color(0xFF475569),
               ),
             ),
           ),
