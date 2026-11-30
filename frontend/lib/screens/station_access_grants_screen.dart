@@ -8,6 +8,7 @@ import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/app_constants.dart';
 import '../utils/case_visibility.dart';
+import '../widgets/modern_page_shell.dart';
 
 /// PI/API screen to grant station-wide dashboard access to junior officers.
 class StationAccessGrantsScreen extends StatefulWidget {
@@ -172,183 +173,336 @@ class _StationAccessGrantsScreenState extends State<StationAccessGrantsScreen> {
     final stationLabel =
         auth.homeStationName.isNotEmpty ? auth.homeStationName : 'Your station';
 
-    return Scaffold(
-      backgroundColor: AppColors.lightBg,
-      appBar: AppBar(
-        title: Text(
-          'Dashboard access grants',
-          style: GoogleFonts.poppins(
-            fontWeight: FontWeight.w700,
-            color: AppColors.navyDark,
+    return ModernPageShell(
+      title: 'Dashboard access grants',
+      heroTitle: stationLabel,
+      heroSubtitle:
+          'Grant station-wide access to case lists, pending reports, monthly summaries, and IO-wise views for officers at your home station.',
+      heroIcon: Icons.admin_panel_settings_rounded,
+      heroTrailing: isApprover && _officers.isNotEmpty
+          ? Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.28),
+                ),
+              ),
+              child: Text(
+                '$_grantedCount of ${_officers.length} Granted',
+                style: GoogleFonts.poppins(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
+                ),
+              ),
+            )
+          : null,
+      appBarActions: [
+        if (isApprover && !_loading)
+          IconButton(
+            tooltip: 'Refresh roster',
+            onPressed: _loadOfficers,
+            icon: const Icon(Icons.refresh_rounded, color: AppColors.navyDark),
           ),
-        ),
-        backgroundColor: Colors.white,
-        elevation: 0,
-        iconTheme: const IconThemeData(color: AppColors.navyDark),
-        actions: [
-          if (isApprover && !_loading)
-            IconButton(
-              tooltip: 'Refresh roster',
-              onPressed: _loadOfficers,
-              icon: const Icon(Icons.refresh_rounded),
-            ),
-        ],
-      ),
-      body: !isApprover
-          ? Center(
+      ],
+      child: !isApprover
+          ? _buildCardShell(
               child: Padding(
-                padding: const EdgeInsets.all(AppSpacing.lg),
-                child: Text(
-                  'Only PI or API officers can manage station dashboard access.',
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.poppins(color: AppColors.lightText),
+                padding:
+                    const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
+                child: Column(
+                  children: [
+                    Container(
+                      width: 52,
+                      height: 52,
+                      decoration: BoxDecoration(
+                        color: AppColors.navyMid.withValues(alpha: 0.08),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.lock_outline_rounded,
+                        color: AppColors.navyMid,
+                        size: 26,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Only PI or API officers can manage station dashboard access.',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.poppins(
+                        color: AppColors.lightText,
+                        fontSize: 13.5,
+                        height: 1.45,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.lg,
-                    AppSpacing.md,
-                    AppSpacing.lg,
-                    0,
-                  ),
-                  child: Container(
-                    padding: const EdgeInsets.all(AppSpacing.md),
-                    decoration: BoxDecoration(
-                      color: AppColors.infoBlue.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(AppRadius.lg),
-                      border: Border.all(
-                        color: AppColors.infoBlue.withValues(alpha: 0.25),
-                      ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          stationLabel,
-                          style: GoogleFonts.poppins(
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.navyDark,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Grant station-wide access to case lists, pending reports, '
-                          'monthly summaries, and IO-wise views for officers at your '
-                          'home station.',
-                          style: GoogleFonts.poppins(
-                            fontSize: 12,
-                            color: AppColors.lightText,
-                            height: 1.4,
-                          ),
-                        ),
-                        if (_officers.isNotEmpty) ...[
-                          const SizedBox(height: 8),
-                          Text(
-                            '$_grantedCount of ${_officers.length} officers with station-wide view',
+                _buildCardShell(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final isWide = constraints.maxWidth >= 560;
+                          final searchField = TextField(
+                            controller: _searchCtrl,
+                            onChanged: (v) => setState(() => _query = v),
                             style: GoogleFonts.poppins(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.navyMid,
+                              fontSize: 13.5,
+                              color: AppColors.navyDark,
+                            ),
+                            decoration: InputDecoration(
+                              hintText: 'Search by name or rank',
+                              hintStyle: GoogleFonts.poppins(
+                                fontSize: 13,
+                                color: AppColors.lightSubText,
+                              ),
+                              prefixIcon: const Icon(
+                                Icons.search_rounded,
+                                color: AppColors.navyMid,
+                              ),
+                              suffixIcon: _query.isNotEmpty
+                                  ? IconButton(
+                                      tooltip: 'Clear search',
+                                      icon: const Icon(
+                                        Icons.close_rounded,
+                                        size: 18,
+                                      ),
+                                      onPressed: () {
+                                        _searchCtrl.clear();
+                                        setState(() => _query = '');
+                                      },
+                                    )
+                                  : null,
+                              filled: true,
+                              fillColor: const Color(0xFFF8FAFC),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 12,
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide: const BorderSide(
+                                  color: Color(0xFFE2E8F0),
+                                ),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide: const BorderSide(
+                                  color: AppColors.navyMid,
+                                  width: 1.5,
+                                ),
+                              ),
+                            ),
+                          );
+
+                          final countPill = Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.navyMid.withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              _officers.isEmpty
+                                  ? '0 Officers'
+                                  : '$_grantedCount of ${_officers.length} with station-wide view',
+                              style: GoogleFonts.poppins(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.navyMid,
+                              ),
+                            ),
+                          );
+
+                          if (isWide) {
+                            return Row(
+                              children: [
+                                Expanded(child: searchField),
+                                const SizedBox(width: 12),
+                                countPill,
+                              ],
+                            );
+                          }
+
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              searchField,
+                              const SizedBox(height: 10),
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: countPill,
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                if (_loading)
+                  _buildCardShell(
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 40),
+                      child: Center(child: CircularProgressIndicator()),
+                    ),
+                  )
+                else if (_loadError != null)
+                  _buildMessageState(_loadError!)
+                else if (filtered.isEmpty)
+                  _buildEmptyState()
+                else
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final isWide = constraints.maxWidth >= 720;
+                      if (!isWide) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: filtered
+                              .map(
+                                (officer) => Padding(
+                                  padding: const EdgeInsets.only(bottom: 12),
+                                  child: _buildOfficerCard(officer),
+                                ),
+                              )
+                              .toList(),
+                        );
+                      }
+
+                      final rows = <Widget>[];
+                      for (var i = 0; i < filtered.length; i += 2) {
+                        final left = _buildOfficerCard(filtered[i]);
+                        final right = i + 1 < filtered.length
+                            ? _buildOfficerCard(filtered[i + 1])
+                            : const SizedBox.shrink();
+                        rows.add(
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 14),
+                            child: IntrinsicHeight(
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Expanded(child: left),
+                                  const SizedBox(width: 14),
+                                  Expanded(child: right),
+                                ],
+                              ),
                             ),
                           ),
-                        ],
-                      ],
-                    ),
+                        );
+                      }
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: rows,
+                      );
+                    },
                   ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.all(AppSpacing.lg),
-                  child: TextField(
-                    controller: _searchCtrl,
-                    onChanged: (v) => setState(() => _query = v),
-                    decoration: InputDecoration(
-                      hintText: 'Search by name or rank',
-                      prefixIcon: const Icon(Icons.search_rounded),
-                      filled: true,
-                      fillColor: Colors.white,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(AppRadius.md),
-                        borderSide:
-                            const BorderSide(color: AppColors.lightBorder),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(AppRadius.md),
-                        borderSide:
-                            const BorderSide(color: AppColors.lightBorder),
-                      ),
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: _loading
-                      ? const Center(child: CircularProgressIndicator())
-                      : _loadError != null
-                          ? _buildMessageState(_loadError!)
-                          : filtered.isEmpty
-                              ? _buildEmptyState()
-                              : ListView.separated(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    AppSpacing.lg,
-                                    0,
-                                    AppSpacing.lg,
-                                    AppSpacing.lg,
-                                  ),
-                                  itemCount: filtered.length,
-                                  separatorBuilder: (_, __) =>
-                                      const SizedBox(height: AppSpacing.sm),
-                                  itemBuilder: (context, index) {
-                                    final officer = filtered[index];
-                                    final eligible = CaseVisibility
-                                        .designationEligibleForGrant(
-                                      officer.designation,
-                                    );
-                                    return _OfficerGrantCard(
-                                      user: officer,
-                                      granted: _isGranted(officer),
-                                      eligible: eligible,
-                                      saving: _savingUids.contains(officer.uid),
-                                      onChanged: eligible
-                                          ? (v) => _toggleGrant(officer, v)
-                                          : null,
-                                    );
-                                  },
-                                ),
-                ),
               ],
             ),
     );
   }
 
-  Widget _buildMessageState(String message) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.xl),
-        child: Text(
-          message,
-          textAlign: TextAlign.center,
-          style: GoogleFonts.poppins(
-            fontSize: 14,
-            color: AppColors.lightSubText,
+  Widget _buildOfficerCard(UserModel officer) {
+    final eligible =
+        CaseVisibility.designationEligibleForGrant(officer.designation);
+    return _OfficerGrantCard(
+      user: officer,
+      granted: _isGranted(officer),
+      eligible: eligible,
+      saving: _savingUids.contains(officer.uid),
+      onChanged: eligible ? (v) => _toggleGrant(officer, v) : null,
+    );
+  }
+
+  Widget _buildCardShell({
+    required Widget child,
+    EdgeInsetsGeometry padding = const EdgeInsets.all(18),
+  }) {
+    return Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.navyDark.withValues(alpha: 0.04),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
           ),
+        ],
+      ),
+      child: child,
+    );
+  }
+
+  Widget _buildMessageState(String message) {
+    return _buildCardShell(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
+        child: Column(
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: AppColors.warningOrange.withValues(alpha: 0.1),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.info_outline_rounded,
+                size: 24,
+                color: AppColors.warningOrange,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: GoogleFonts.poppins(
+                fontSize: 13.5,
+                color: AppColors.lightSubText,
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 
   Widget _buildEmptyState() {
-    return Center(
+    return _buildCardShell(
       child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.xl),
+        padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(Icons.people_outline_rounded,
-                size: 48, color: AppColors.lightSubText),
-            const SizedBox(height: AppSpacing.md),
+            Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(
+                color: AppColors.navyMid.withValues(alpha: 0.08),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.people_outline_rounded,
+                size: 26,
+                color: AppColors.navyMid,
+              ),
+            ),
+            const SizedBox(height: 12),
             Text(
               _query.trim().isEmpty
                   ? 'No officers at this station'
@@ -357,7 +511,7 @@ class _StationAccessGrantsScreenState extends State<StationAccessGrantsScreen> {
               style: GoogleFonts.poppins(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
-                color: AppColors.lightSubText,
+                color: AppColors.navyDark,
               ),
             ),
           ],
@@ -454,8 +608,9 @@ class _OfficerGrantCard extends StatelessWidget {
                 ),
                 Switch.adaptive(
                   value: granted,
-                  activeTrackColor: AppColors.navyMid.withValues(alpha: 0.45),
-                  activeThumbColor: AppColors.navyMid,
+                  activeTrackColor: AppColors.navyMid,
+                  activeThumbColor: Colors.white,
+                  materialTapTargetSize: MaterialTapTargetSize.padded,
                   onChanged: onChanged,
                 ),
               ],

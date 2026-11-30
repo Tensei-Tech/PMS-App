@@ -12,6 +12,7 @@ class ModernPageShell extends StatelessWidget {
   final String heroSubtitle;
   final IconData heroIcon;
   final Widget? heroTrailing;
+  final List<Widget>? appBarActions;
   final Widget child;
   final double maxWidth;
 
@@ -22,6 +23,7 @@ class ModernPageShell extends StatelessWidget {
     required this.heroSubtitle,
     required this.heroIcon,
     this.heroTrailing,
+    this.appBarActions,
     required this.child,
     this.maxWidth = 960,
   });
@@ -54,6 +56,7 @@ class ModernPageShell extends StatelessWidget {
             color: AppColors.navyDark,
           ),
         ),
+        actions: appBarActions,
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
           child: Container(height: 1, color: const Color(0xFFE2E8F0)),
