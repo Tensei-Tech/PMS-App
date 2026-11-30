@@ -410,34 +410,15 @@ class _AssignOfficerScreenState extends State<AssignOfficerScreen> {
                 ),
               ),
             )
-          : LayoutBuilder(
-              builder: (context, constraints) {
-                final isWide = constraints.maxWidth >= 720;
-                final searchCard = _buildSearchCard();
-                final rosterCard = _result != null
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildSearchCard(),
+                const SizedBox(height: 16),
+                _result != null
                     ? _buildResultPanel(auth)
-                    : _buildRosterCard(filteredList, auth);
-
-                if (isWide) {
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(flex: 2, child: searchCard),
-                      const SizedBox(width: 20),
-                      Expanded(flex: 3, child: rosterCard),
-                    ],
-                  );
-                }
-
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    searchCard,
-                    const SizedBox(height: 16),
-                    rosterCard,
-                  ],
-                );
-              },
+                    : _buildRosterCard(filteredList, auth),
+              ],
             ),
     );
   }
@@ -509,81 +490,99 @@ class _AssignOfficerScreenState extends State<AssignOfficerScreen> {
           const SizedBox(height: 14),
           const Divider(height: 1, color: Color(0xFFE2E8F0)),
           const SizedBox(height: 14),
-          TextField(
-            controller: _searchCtrl,
-            keyboardType: TextInputType.emailAddress,
-            textInputAction: TextInputAction.search,
-            style: GoogleFonts.poppins(
-              fontSize: 13.5,
-              color: AppColors.navyDark,
-            ),
-            decoration: InputDecoration(
-              hintText: 'Mobile (10 digits) or email',
-              hintStyle: GoogleFonts.poppins(
-                fontSize: 13,
-                color: AppColors.lightSubText,
-              ),
-              prefixIcon: const Icon(
-                Icons.search_rounded,
-                color: AppColors.navyMid,
-              ),
-              filled: true,
-              fillColor: const Color(0xFFF8FAFC),
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 14,
-                vertical: 14,
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(
-                  color: AppColors.navyMid,
-                  width: 1.5,
-                ),
-              ),
-              suffixIcon: _searching
-                  ? const Padding(
-                      padding: EdgeInsets.all(12),
-                      child: SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    )
-                  : IconButton(
-                      tooltip: 'Search officer',
-                      icon: const Icon(
-                        Icons.arrow_forward_rounded,
-                        color: AppColors.navyMid,
-                      ),
-                      onPressed: _searching ? null : _search,
-                    ),
-            ),
-            onSubmitted: (_) => _search(),
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            height: 46,
-            child: FilledButton.icon(
-              onPressed: _searching ? null : _search,
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.navyMid,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              icon: const Icon(Icons.search_rounded, size: 18),
-              label: Text(
-                _searching ? 'Searching...' : 'Search Officer',
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final isWide = constraints.maxWidth >= 560;
+              final field = TextField(
+                controller: _searchCtrl,
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.search,
                 style: GoogleFonts.poppins(
                   fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
+                  color: AppColors.navyDark,
                 ),
-              ),
-            ),
+                decoration: InputDecoration(
+                  hintText: 'Mobile (10 digits) or email',
+                  hintStyle: GoogleFonts.poppins(
+                    fontSize: 13,
+                    color: AppColors.lightSubText,
+                  ),
+                  prefixIcon: const Icon(
+                    Icons.search_rounded,
+                    color: AppColors.navyMid,
+                  ),
+                  filled: true,
+                  fillColor: const Color(0xFFF8FAFC),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 14,
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(
+                      color: AppColors.navyMid,
+                      width: 1.5,
+                    ),
+                  ),
+                  suffixIcon: _searching
+                      ? const Padding(
+                          padding: EdgeInsets.all(12),
+                          child: SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        )
+                      : null,
+                ),
+                onSubmitted: (_) => _search(),
+              );
+
+              final searchButton = SizedBox(
+                height: 48,
+                child: FilledButton.icon(
+                  onPressed: _searching ? null : _search,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.navyMid,
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: const Icon(Icons.search_rounded, size: 18),
+                  label: Text(
+                    _searching ? 'Searching...' : 'Search Officer',
+                    style: GoogleFonts.poppins(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              );
+
+              if (isWide) {
+                return Row(
+                  children: [
+                    Expanded(child: field),
+                    const SizedBox(width: 12),
+                    searchButton,
+                  ],
+                );
+              }
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  field,
+                  const SizedBox(height: 10),
+                  searchButton,
+                ],
+              );
+            },
           ),
           if (_searchError != null) ...[
             const SizedBox(height: 12),
