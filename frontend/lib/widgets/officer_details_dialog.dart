@@ -401,7 +401,7 @@ class OfficerDetailsDialog extends StatelessWidget {
                     if (onReject != null)
                       Expanded(
                         child: SizedBox(
-                          height: 36,
+                          height: 44,
                           child: OutlinedButton.icon(
                             onPressed: isBusy
                                 ? null
@@ -436,7 +436,7 @@ class OfficerDetailsDialog extends StatelessWidget {
                     if (onApprove != null)
                       Expanded(
                         child: SizedBox(
-                          height: 36,
+                          height: 44,
                           child: FilledButton.icon(
                             onPressed: isBusy
                                 ? null
