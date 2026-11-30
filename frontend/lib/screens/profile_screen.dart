@@ -16,77 +16,136 @@ class ProfileScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
+    final isWide = MediaQuery.of(context).size.width >= 800;
 
     return Scaffold(
-      backgroundColor: AppColors.lightBg,
+      backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        leading: IconButton(
+          icon: const Icon(
+            Icons.arrow_back_ios_new_rounded,
+            color: AppColors.navyDark,
+            size: 19,
+          ),
+          onPressed: () => Navigator.pop(context),
+        ),
+        titleSpacing: 0,
         title: Text(
           'My Profile',
           style: GoogleFonts.poppins(
+            fontSize: 17,
             fontWeight: FontWeight.w700,
             color: AppColors.navyDark,
           ),
         ),
-        backgroundColor: Colors.white,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        iconTheme: const IconThemeData(color: AppColors.navyDark),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(height: 1, color: const Color(0xFFE2E8F0)),
+        ),
         actions: [
-          Container(
-            margin: const EdgeInsets.only(right: 12),
-            decoration: BoxDecoration(
-              color: AppColors.navyMid.withValues(alpha: 0.08),
-              shape: BoxShape.circle,
-            ),
-            child: IconButton(
-              onPressed: () => Navigator.push(
-                context,
-                AppTheme.fadeSlideRoute(page: const ProfileEditScreen()),
-              ),
-              icon: const Icon(
-                Icons.edit_outlined,
-                color: AppColors.navyMid,
-                size: 22,
-              ),
-              tooltip: 'Edit Profile',
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: Center(
+              child: isWide
+                  ? OutlinedButton.icon(
+                      onPressed: () => Navigator.push(
+                        context,
+                        AppTheme.fadeSlideRoute(
+                          page: const ProfileEditScreen(),
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.navyDark,
+                        side: const BorderSide(color: Color(0xFFE2E8F0)),
+                        backgroundColor: const Color(0xFFF8FAFC),
+                        minimumSize: const Size(0, 38),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      icon: const Icon(Icons.edit_outlined, size: 17),
+                      label: Text(
+                        'Edit Profile',
+                        style: GoogleFonts.poppins(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    )
+                  : IconButton(
+                      onPressed: () => Navigator.push(
+                        context,
+                        AppTheme.fadeSlideRoute(
+                          page: const ProfileEditScreen(),
+                        ),
+                      ),
+                      icon: const Icon(
+                        Icons.edit_outlined,
+                        color: AppColors.navyMid,
+                        size: 21,
+                      ),
+                      tooltip: 'Edit Profile',
+                    ),
             ),
           ),
         ],
       ),
-      body: Column(
-        children: [
-          _buildHeroHeader(context, auth),
-          Expanded(
-            child: SingleChildScrollView(
-              physics: const BouncingScrollPhysics(),
-              padding: const EdgeInsets.only(
-                top: AppSpacing.lg,
-                bottom: AppSpacing.xxl,
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 680),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _buildPersonalInformationSection(auth),
-                        const SizedBox(height: AppSpacing.lg),
-                        _buildStationInformationSection(auth),
-                        if (_hasActions(auth)) ...[
-                          const SizedBox(height: AppSpacing.xl),
-                          _buildActionsSection(context, auth),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              ),
+      body: SingleChildScrollView(
+        physics: const BouncingScrollPhysics(),
+        padding: EdgeInsets.symmetric(
+          horizontal: isWide ? 24 : 14,
+          vertical: isWide ? 22 : 14,
+        ),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 960),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildHeroHeader(context, auth, isWide: isWide),
+                const SizedBox(height: 20),
+                if (isWide)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        flex: 3,
+                        child: _buildPersonalInformationSection(auth),
+                      ),
+                      const SizedBox(width: 20),
+                      Expanded(
+                        flex: 2,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _buildStationInformationSection(auth),
+                            if (_hasActions(auth)) ...[
+                              const SizedBox(height: 20),
+                              _buildActionsSection(context, auth),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  )
+                else ...[
+                  _buildPersonalInformationSection(auth),
+                  const SizedBox(height: AppSpacing.lg),
+                  _buildStationInformationSection(auth),
+                  if (_hasActions(auth)) ...[
+                    const SizedBox(height: AppSpacing.xl),
+                    _buildActionsSection(context, auth),
+                  ],
+                ],
+                const SizedBox(height: 24),
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -98,171 +157,155 @@ class ProfileScreen extends StatelessWidget {
         TransferRequestRoles.canAssignOfficers(auth.designation);
   }
 
-  Widget _buildHeroHeader(BuildContext context, AuthProvider auth) {
+  Widget _buildHeroHeader(
+    BuildContext context,
+    AuthProvider auth, {
+    required bool isWide,
+  }) {
     final name = auth.displayName;
     final desig = auth.designation.isNotEmpty ? auth.designation : 'Officer';
     final initial = name.isNotEmpty ? name[0].toUpperCase() : 'O';
 
-    return Container(
-      width: double.infinity,
+    final avatar = Container(
+      width: isWide ? 68 : 64,
+      height: isWide ? 68 : 64,
       decoration: BoxDecoration(
-        gradient: AppColors.primaryGradient,
-        borderRadius: const BorderRadius.only(
-          bottomLeft: Radius.circular(AppRadius.xl),
-          bottomRight: Radius.circular(AppRadius.xl),
+        shape: BoxShape.circle,
+        color: Colors.white.withValues(alpha: 0.14),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.35),
+          width: 2,
         ),
+      ),
+      child: ClipOval(
+        child: auth.profilePhoto.isNotEmpty
+            ? Image.network(
+                auth.profilePhoto,
+                fit: BoxFit.cover,
+                errorBuilder: (ctx, err, stack) => _buildAvatarInitial(initial),
+              )
+            : _buildAvatarInitial(initial),
+      ),
+    );
+
+    final badgeChip = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(AppRadius.full),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.badge_outlined, size: 13, color: Colors.white),
+          const SizedBox(width: 5),
+          Text(
+            desig.toUpperCase(),
+            style: GoogleFonts.poppins(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: Colors.white,
+              letterSpacing: 0.6,
+            ),
+          ),
+        ],
+      ),
+    );
+
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: isWide ? 24 : 16,
+        vertical: isWide ? 20 : 18,
+      ),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [AppColors.navyDark, AppColors.navyMid],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(14),
         boxShadow: [
           BoxShadow(
-            color: AppColors.navyDark.withValues(alpha: 0.2),
+            color: AppColors.navyDark.withValues(alpha: 0.14),
             blurRadius: 12,
             offset: const Offset(0, 4),
           ),
         ],
       ),
-      child: Stack(
-        children: [
-          // Decorative background circles
-          Positioned(
-            right: -25,
-            top: -25,
-            child: Container(
-              width: 110,
-              height: 110,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.white.withValues(alpha: 0.04),
-              ),
-            ),
-          ),
-          Positioned(
-            left: -20,
-            bottom: -20,
-            child: Container(
-              width: 90,
-              height: 90,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: AppColors.goldPrimary.withValues(alpha: 0.06),
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(
-              vertical: AppSpacing.md,
-              horizontal: AppSpacing.md,
-            ),
-            child: Column(
+      child: isWide
+          ? Row(
               children: [
-                // Avatar with outer gradient border and shield icon badge
-                Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(3),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: AppColors.goldGradient,
-                        boxShadow: [
-                          BoxShadow(
-                            color: AppColors.goldPrimary.withValues(
-                              alpha: 0.35,
+                avatar,
+                const SizedBox(width: 18),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              name,
+                              style: GoogleFonts.poppins(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                            blurRadius: 8,
-                            offset: const Offset(0, 3),
                           ),
+                          const SizedBox(width: 10),
+                          badgeChip,
                         ],
                       ),
-                      child: Container(
-                        width: 72,
-                        height: 72,
-                        decoration: const BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: Colors.white,
+                      if (auth.stationName.isNotEmpty) ...[
+                        const SizedBox(height: 5),
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.location_on_outlined,
+                              size: 14,
+                              color: Colors.white.withValues(alpha: 0.8),
+                            ),
+                            const SizedBox(width: 5),
+                            Flexible(
+                              child: Text(
+                                auth.stationName,
+                                style: GoogleFonts.poppins(
+                                  fontSize: 12.5,
+                                  color: Colors.white.withValues(alpha: 0.88),
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
                         ),
-                        child: ClipOval(
-                          child: auth.profilePhoto.isNotEmpty
-                              ? Image.network(
-                                  auth.profilePhoto,
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (ctx, err, stack) =>
-                                      _buildAvatarInitial(initial),
-                                )
-                              : _buildAvatarInitial(initial),
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      right: 0,
-                      bottom: 0,
-                      child: Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(
-                          color: AppColors.navyDark,
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: AppColors.goldPrimary,
-                            width: 1.5,
-                          ),
-                        ),
-                        child: const Icon(
-                          Icons.shield_rounded,
-                          size: 13,
-                          color: AppColors.goldPrimary,
-                        ),
-                      ),
-                    ),
-                  ],
+                      ],
+                    ],
+                  ),
                 ),
+              ],
+            )
+          : Column(
+              children: [
+                avatar,
                 const SizedBox(height: 10),
-                // Officer Name
                 Text(
                   name,
                   textAlign: TextAlign.center,
                   style: GoogleFonts.poppins(
-                    fontSize: 19,
+                    fontSize: 17,
                     fontWeight: FontWeight.w700,
                     color: Colors.white,
-                    letterSpacing: 0.2,
                   ),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
-                const SizedBox(height: 4),
-                // Rank / Designation Chip
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.goldPrimary.withValues(alpha: 0.2),
-                    borderRadius: BorderRadius.circular(AppRadius.full),
-                    border: Border.all(
-                      color: AppColors.goldPrimary.withValues(alpha: 0.6),
-                      width: 1,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.badge_outlined,
-                        size: 13,
-                        color: AppColors.goldLight,
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        desig.toUpperCase(),
-                        style: GoogleFonts.poppins(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.goldLight,
-                          letterSpacing: 0.7,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                const SizedBox(height: 6),
+                badgeChip,
                 if (auth.stationName.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Row(
@@ -280,7 +323,6 @@ class ProfileScreen extends StatelessWidget {
                           style: GoogleFonts.poppins(
                             fontSize: 12,
                             color: Colors.white.withValues(alpha: 0.85),
-                            fontWeight: FontWeight.w400,
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -291,28 +333,19 @@ class ProfileScreen extends StatelessWidget {
                 ],
               ],
             ),
-          ),
-        ],
-      ),
     );
   }
 
   Widget _buildAvatarInitial(String initial) {
     return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          colors: [Color(0xFFFFF8E1), Color(0xFFFFECB3)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-      ),
+      color: Colors.white.withValues(alpha: 0.14),
       child: Center(
         child: Text(
           initial,
           style: GoogleFonts.poppins(
-            fontSize: 30,
-            fontWeight: FontWeight.w800,
-            color: AppColors.navyDark,
+            fontSize: 26,
+            fontWeight: FontWeight.w700,
+            color: Colors.white,
           ),
         ),
       ),
