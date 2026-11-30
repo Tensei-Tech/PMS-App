@@ -182,6 +182,7 @@ class AboutAppScreen extends StatelessWidget {
     );
   }
 
+  // ignore: unused_element
   Widget _buildHeroHeaderBanner() {
     return Container(
       width: double.infinity,

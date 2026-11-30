@@ -358,6 +358,7 @@ class _FeedbackFormScreenState extends State<FeedbackFormScreen> {
     );
   }
 
+  // ignore: unused_element
   Widget _buildHeroHeaderBanner() {
     return Container(
       width: double.infinity,
