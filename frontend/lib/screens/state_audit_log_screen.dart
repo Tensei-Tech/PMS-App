@@ -28,6 +28,8 @@ class _StateAuditLogScreenState extends State<StateAuditLogScreen> {
   String _searchQuery = '';
   String _selectedCategory = 'all';
   final TextEditingController _searchController = TextEditingController();
+  final ScrollController _filterScrollCtrl = ScrollController();
+  bool _canScrollFilterRight = false;
 
   final List<Map<String, String>> _categories = [
     {'id': 'all', 'label': 'All Events'},
@@ -40,11 +42,25 @@ class _StateAuditLogScreenState extends State<StateAuditLogScreen> {
   @override
   void initState() {
     super.initState();
+    _filterScrollCtrl.addListener(_updateFilterScrollCue);
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => _updateFilterScrollCue());
     _fetchAuditLogs();
+  }
+
+  void _updateFilterScrollCue() {
+    if (!mounted || !_filterScrollCtrl.hasClients) return;
+    final pos = _filterScrollCtrl.position;
+    final canRight =
+        pos.maxScrollExtent > 4 && pos.pixels < pos.maxScrollExtent - 4;
+    if (canRight != _canScrollFilterRight) {
+      setState(() => _canScrollFilterRight = canRight);
+    }
   }
 
   @override
   void dispose() {
+    _filterScrollCtrl.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -318,56 +334,149 @@ class _StateAuditLogScreenState extends State<StateAuditLogScreen> {
                       ),
                     ),
                     const SizedBox(height: 10),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      physics: const BouncingScrollPhysics(),
-                      child: Row(
-                        children: _categories.map((cat) {
-                          final isSelected = _selectedCategory == cat['id'];
-                          return Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: Material(
-                              color:
-                                  isSelected ? AppColors.navyMid : Colors.white,
-                              borderRadius: BorderRadius.circular(999),
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(999),
-                                onTap: () {
-                                  setState(
-                                      () => _selectedCategory = cat['id']!);
-                                  _fetchAuditLogs();
-                                },
-                                child: AnimatedContainer(
-                                  duration: const Duration(milliseconds: 140),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 13,
-                                    vertical: 7,
-                                  ),
-                                  decoration: BoxDecoration(
+                    NotificationListener<ScrollMetricsNotification>(
+                      onNotification: (_) {
+                        WidgetsBinding.instance.addPostFrameCallback(
+                            (_) => _updateFilterScrollCue());
+                        return false;
+                      },
+                      child: Stack(
+                        alignment: Alignment.centerRight,
+                        children: [
+                          SingleChildScrollView(
+                            controller: _filterScrollCtrl,
+                            scrollDirection: Axis.horizontal,
+                            physics: const BouncingScrollPhysics(),
+                            padding: EdgeInsets.only(
+                              right: _canScrollFilterRight ? 36 : 0,
+                            ),
+                            child: Row(
+                              children: _categories.map((cat) {
+                                final isSelected =
+                                    _selectedCategory == cat['id'];
+                                return Padding(
+                                  padding: const EdgeInsets.only(right: 8),
+                                  child: Material(
+                                    color: isSelected
+                                        ? AppColors.navyMid
+                                        : Colors.white,
                                     borderRadius: BorderRadius.circular(999),
-                                    border: Border.all(
-                                      color: isSelected
-                                          ? AppColors.navyMid
-                                          : const Color(0xFFE2E8F0),
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(999),
+                                      onTap: () {
+                                        setState(() =>
+                                            _selectedCategory = cat['id']!);
+                                        _fetchAuditLogs();
+                                      },
+                                      child: AnimatedContainer(
+                                        duration:
+                                            const Duration(milliseconds: 140),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 13,
+                                          vertical: 7,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          borderRadius:
+                                              BorderRadius.circular(999),
+                                          border: Border.all(
+                                            color: isSelected
+                                                ? AppColors.navyMid
+                                                : const Color(0xFFE2E8F0),
+                                          ),
+                                        ),
+                                        child: Text(
+                                          cat['label']!,
+                                          style: GoogleFonts.poppins(
+                                            fontSize: 12,
+                                            fontWeight: isSelected
+                                                ? FontWeight.w600
+                                                : FontWeight.w500,
+                                            color: isSelected
+                                                ? Colors.white
+                                                : const Color(0xFF475569),
+                                          ),
+                                        ),
+                                      ),
                                     ),
                                   ),
-                                  child: Text(
-                                    cat['label']!,
-                                    style: GoogleFonts.poppins(
-                                      fontSize: 12,
-                                      fontWeight: isSelected
-                                          ? FontWeight.w600
-                                          : FontWeight.w500,
-                                      color: isSelected
-                                          ? Colors.white
-                                          : const Color(0xFF475569),
+                                );
+                              }).toList(),
+                            ),
+                          ),
+                          if (_canScrollFilterRight)
+                            Positioned(
+                              right: 0,
+                              top: 0,
+                              bottom: 0,
+                              child: Container(
+                                padding: const EdgeInsets.only(left: 16),
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.centerLeft,
+                                    end: Alignment.centerRight,
+                                    colors: [
+                                      const Color(0xFFF8FAFC)
+                                          .withValues(alpha: 0),
+                                      const Color(0xFFF8FAFC),
+                                      const Color(0xFFF8FAFC),
+                                    ],
+                                  ),
+                                ),
+                                child: Center(
+                                  child: Tooltip(
+                                    message: 'More event filters',
+                                    child: Material(
+                                      color: Colors.white,
+                                      shape: const CircleBorder(),
+                                      child: InkWell(
+                                        customBorder: const CircleBorder(),
+                                        onTap: () {
+                                          if (!_filterScrollCtrl.hasClients) {
+                                            return;
+                                          }
+                                          final target =
+                                              (_filterScrollCtrl.offset + 160)
+                                                  .clamp(
+                                            0.0,
+                                            _filterScrollCtrl
+                                                .position.maxScrollExtent,
+                                          );
+                                          _filterScrollCtrl.animateTo(
+                                            target,
+                                            duration: const Duration(
+                                                milliseconds: 240),
+                                            curve: Curves.easeOut,
+                                          );
+                                        },
+                                        child: Container(
+                                          width: 28,
+                                          height: 28,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            border: Border.all(
+                                              color: const Color(0xFFE2E8F0),
+                                            ),
+                                            boxShadow: [
+                                              BoxShadow(
+                                                color: const Color(0xFF0F172A)
+                                                    .withValues(alpha: 0.06),
+                                                blurRadius: 4,
+                                              ),
+                                            ],
+                                          ),
+                                          child: const Icon(
+                                            Icons.chevron_right_rounded,
+                                            size: 18,
+                                            color: AppColors.navyMid,
+                                          ),
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
                             ),
-                          );
-                        }).toList(),
+                        ],
                       ),
                     ),
                   ],
