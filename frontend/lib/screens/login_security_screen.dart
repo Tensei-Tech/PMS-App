@@ -182,133 +182,147 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
+    final isWide = MediaQuery.of(context).size.width >= 800;
 
     return Scaffold(
-      backgroundColor: AppColors.lightBg,
+      backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        leading: IconButton(
+          icon: const Icon(
+            Icons.arrow_back_ios_new_rounded,
+            color: AppColors.navyDark,
+            size: 19,
+          ),
+          onPressed: () => Navigator.pop(context),
+        ),
+        titleSpacing: 0,
         title: Text(
           'Login & Security',
           style: GoogleFonts.poppins(
+            fontSize: 17,
             fontWeight: FontWeight.w700,
             color: AppColors.navyDark,
           ),
         ),
-        backgroundColor: Colors.white,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        iconTheme: const IconThemeData(color: AppColors.navyDark),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(height: 1, color: const Color(0xFFE2E8F0)),
+        ),
       ),
-      body: Column(
-        children: [
-          _buildHeroHeaderBanner(),
-          Expanded(
-            child: SingleChildScrollView(
-              physics: const BouncingScrollPhysics(),
-              padding: const EdgeInsets.only(
-                top: AppSpacing.lg,
-                bottom: AppSpacing.xxl,
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 680),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _buildChangePasswordSection(auth),
-                        const SizedBox(height: AppSpacing.lg),
-                        _buildBiometricSection(),
-                        const SizedBox(height: AppSpacing.lg),
-                        _buildSecurityNoticeCard(),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
+      body: SingleChildScrollView(
+        physics: const BouncingScrollPhysics(),
+        padding: EdgeInsets.symmetric(
+          horizontal: isWide ? 24 : 14,
+          vertical: isWide ? 22 : 14,
+        ),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 960),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildHeroHeaderBanner(isWide: isWide),
+                const SizedBox(height: 20),
+                if (isWide)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        flex: 3,
+                        child: _buildChangePasswordSection(auth),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        flex: 2,
+                        child: Column(
+                          children: [
+                            _buildBiometricSection(),
+                            const SizedBox(height: 16),
+                            _buildSecurityNoticeCard(),
+                          ],
+                        ),
+                      ),
+                    ],
+                  )
+                else ...[
+                  _buildChangePasswordSection(auth),
+                  const SizedBox(height: 18),
+                  _buildBiometricSection(),
+                  const SizedBox(height: 14),
+                  _buildSecurityNoticeCard(),
+                ],
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
 
-  Widget _buildHeroHeaderBanner() {
+  Widget _buildHeroHeaderBanner({required bool isWide}) {
     return Container(
-      width: double.infinity,
+      padding: EdgeInsets.symmetric(
+        horizontal: isWide ? 20 : 14,
+        vertical: isWide ? 18 : 14,
+      ),
       decoration: BoxDecoration(
-        gradient: AppColors.primaryGradient,
-        borderRadius: const BorderRadius.only(
-          bottomLeft: Radius.circular(AppRadius.lg),
-          bottomRight: Radius.circular(AppRadius.lg),
+        gradient: const LinearGradient(
+          colors: [AppColors.navyDark, AppColors.navyMid],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
         ),
+        borderRadius: BorderRadius.circular(14),
         boxShadow: [
           BoxShadow(
-            color: AppColors.navyDark.withValues(alpha: 0.2),
-            blurRadius: 10,
+            color: AppColors.navyDark.withValues(alpha: 0.14),
+            blurRadius: 12,
             offset: const Offset(0, 4),
           ),
         ],
       ),
-      child: Stack(
-        alignment: Alignment.center,
+      child: Row(
         children: [
-          Positioned(
-            right: -20,
-            top: -20,
-            child: Container(
-              width: 100,
-              height: 100,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.white.withValues(alpha: 0.04),
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: AppColors.goldPrimary.withValues(alpha: 0.18),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: AppColors.goldPrimary.withValues(alpha: 0.4),
+                width: 1.2,
               ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(
-              vertical: AppSpacing.md,
-              horizontal: AppSpacing.md,
+            child: const Icon(
+              Icons.security_rounded,
+              color: AppColors.goldLight,
+              size: 22,
             ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
             child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.12),
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: AppColors.goldPrimary.withValues(alpha: 0.5),
-                      width: 1.5,
-                    ),
-                  ),
-                  child: const Icon(
-                    Icons.security_rounded,
-                    color: AppColors.goldPrimary,
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(height: 8),
                 Text(
                   'Account Security & Credentials',
-                  textAlign: TextAlign.center,
                   style: GoogleFonts.poppins(
-                    fontSize: 16,
+                    fontSize: isWide ? 15.5 : 13.5,
                     fontWeight: FontWeight.w700,
                     color: Colors.white,
-                    letterSpacing: 0.2,
                   ),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   'Manage your password and biometric authentication settings',
-                  textAlign: TextAlign.center,
                   style: GoogleFonts.poppins(
-                    fontSize: 11.5,
-                    color: Colors.white.withValues(alpha: 0.8),
+                    fontSize: 12,
+                    color: Colors.white.withValues(alpha: 0.85),
+                    height: 1.35,
                   ),
                 ),
               ],
@@ -461,26 +475,23 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
               onPressed: onToggleVisibility,
             ),
             filled: true,
-            fillColor: const Color(0xFFF8FAFF),
+            fillColor: const Color(0xFFF8FAFC),
             contentPadding: const EdgeInsets.symmetric(
-              horizontal: 16,
-              vertical: 14,
+              horizontal: 14,
+              vertical: 12,
             ),
             border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(AppRadius.md),
-              borderSide: BorderSide(
-                color: AppColors.navyMid.withValues(alpha: 0.15),
-              ),
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
             ),
             enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(AppRadius.md),
-              borderSide: BorderSide(
-                color: AppColors.navyMid.withValues(alpha: 0.15),
-              ),
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
             ),
             focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(AppRadius.md),
-              borderSide: const BorderSide(color: AppColors.navyMid, width: 2),
+              borderRadius: BorderRadius.circular(12),
+              borderSide:
+                  const BorderSide(color: AppColors.navyMid, width: 1.5),
             ),
           ),
         ),
@@ -639,16 +650,13 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
   BoxDecoration _cardDecoration() {
     return BoxDecoration(
       color: Colors.white,
-      borderRadius: BorderRadius.circular(AppRadius.lg),
-      border: Border.all(
-        color: AppColors.navyMid.withValues(alpha: 0.08),
-        width: 1,
-      ),
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: const Color(0xFFE2E8F0)),
       boxShadow: [
         BoxShadow(
-          color: Colors.black.withValues(alpha: 0.04),
-          blurRadius: 14,
-          offset: const Offset(0, 4),
+          color: const Color(0xFF0F172A).withValues(alpha: 0.04),
+          blurRadius: 8,
+          offset: const Offset(0, 2),
         ),
       ],
     );
