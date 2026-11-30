@@ -158,7 +158,12 @@ class _StateAdminHierarchyScreenState extends State<StateAdminHierarchyScreen>
           preferredSize: const Size.fromHeight(54),
           child: Container(
             width: double.infinity,
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+            padding: EdgeInsets.fromLTRB(
+              isWide ? 16 : 12,
+              4,
+              isWide ? 16 : 12,
+              10,
+            ),
             decoration: const BoxDecoration(
               color: Colors.white,
               border: Border(
@@ -170,58 +175,73 @@ class _StateAdminHierarchyScreenState extends State<StateAdminHierarchyScreen>
                 constraints: const BoxConstraints(maxWidth: 1120),
                 child: Align(
                   alignment: isWide ? Alignment.centerLeft : Alignment.center,
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: AnimatedBuilder(
-                      animation: _tabController,
-                      builder: (context, _) {
-                        final idx = _tabController.index;
-                        return Container(
-                          padding: const EdgeInsets.all(3),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF1F5F9),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: const Color(0xFFE2E8F0)),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              _buildTabPill(
-                                icon: Icons.map_outlined,
-                                label: 'Districts',
-                                count: _districts.length,
-                                isSelected: idx == 0,
-                                onTap: () => _tabController.animateTo(0),
+                  child: AnimatedBuilder(
+                    animation: _tabController,
+                    builder: (context, _) {
+                      final idx = _tabController.index;
+                      final tabs = [
+                        _buildTabPill(
+                          icon: Icons.map_outlined,
+                          label: 'Districts',
+                          count: _districts.length,
+                          isSelected: idx == 0,
+                          showIcon: isWide,
+                          onTap: () => _tabController.animateTo(0),
+                        ),
+                        _buildTabPill(
+                          icon: Icons.apartment_rounded,
+                          label: 'Cities',
+                          count: _cities.length,
+                          isSelected: idx == 1,
+                          showIcon: isWide,
+                          onTap: () => _tabController.animateTo(1),
+                        ),
+                        _buildTabPill(
+                          icon: Icons.location_city_rounded,
+                          label: 'Divisions',
+                          count: _divisions.length,
+                          isSelected: idx == 2,
+                          showIcon: isWide,
+                          onTap: () => _tabController.animateTo(2),
+                        ),
+                        _buildTabPill(
+                          icon: Icons.local_police_outlined,
+                          label: 'Stations',
+                          count: _stations.length,
+                          isSelected: idx == 3,
+                          showIcon: isWide,
+                          onTap: () => _tabController.animateTo(3),
+                        ),
+                      ];
+
+                      return Container(
+                        width: isWide ? null : double.infinity,
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF1F5F9),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                        ),
+                        child: isWide
+                            ? Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  for (var i = 0; i < tabs.length; i++) ...[
+                                    if (i > 0) const SizedBox(width: 2),
+                                    tabs[i],
+                                  ],
+                                ],
+                              )
+                            : Row(
+                                children: [
+                                  for (var i = 0; i < tabs.length; i++) ...[
+                                    if (i > 0) const SizedBox(width: 2),
+                                    Expanded(child: tabs[i]),
+                                  ],
+                                ],
                               ),
-                              const SizedBox(width: 2),
-                              _buildTabPill(
-                                icon: Icons.apartment_rounded,
-                                label: 'Cities',
-                                count: _cities.length,
-                                isSelected: idx == 1,
-                                onTap: () => _tabController.animateTo(1),
-                              ),
-                              const SizedBox(width: 2),
-                              _buildTabPill(
-                                icon: Icons.location_city_rounded,
-                                label: 'Divisions',
-                                count: _divisions.length,
-                                isSelected: idx == 2,
-                                onTap: () => _tabController.animateTo(2),
-                              ),
-                              const SizedBox(width: 2),
-                              _buildTabPill(
-                                icon: Icons.local_police_outlined,
-                                label: 'Stations',
-                                count: _stations.length,
-                                isSelected: idx == 3,
-                                onTap: () => _tabController.animateTo(3),
-                              ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
+                      );
+                    },
                   ),
                 ),
               ),
@@ -250,6 +270,7 @@ class _StateAdminHierarchyScreenState extends State<StateAdminHierarchyScreen>
     required String label,
     required int count,
     required bool isSelected,
+    required bool showIcon,
     required VoidCallback onTap,
   }) {
     return MouseRegion(
@@ -258,29 +279,43 @@ class _StateAdminHierarchyScreenState extends State<StateAdminHierarchyScreen>
         onTap: onTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 140),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          padding: EdgeInsets.symmetric(
+            horizontal: showIcon ? 12 : 4,
+            vertical: 6,
+          ),
           decoration: BoxDecoration(
             color: isSelected ? AppColors.navyMid : Colors.transparent,
             borderRadius: BorderRadius.circular(9),
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                icon,
-                size: 15,
-                color: isSelected ? Colors.white : const Color(0xFF64748B),
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (showIcon) ...[
+                    Icon(
+                      icon,
+                      size: 15,
+                      color:
+                          isSelected ? Colors.white : const Color(0xFF64748B),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  Text(
+                    '$label ($count)',
+                    maxLines: 1,
+                    style: GoogleFonts.poppins(
+                      fontSize: showIcon ? 12 : 11,
+                      fontWeight:
+                          isSelected ? FontWeight.w600 : FontWeight.w500,
+                      color:
+                          isSelected ? Colors.white : const Color(0xFF64748B),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 6),
-              Text(
-                '$label ($count)',
-                style: GoogleFonts.poppins(
-                  fontSize: 12,
-                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                  color: isSelected ? Colors.white : const Color(0xFF64748B),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
