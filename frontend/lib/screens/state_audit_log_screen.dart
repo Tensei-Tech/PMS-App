@@ -28,8 +28,11 @@ class _StateAuditLogScreenState extends State<StateAuditLogScreen> {
   String _searchQuery = '';
   String _selectedCategory = 'all';
   final TextEditingController _searchController = TextEditingController();
-  final ScrollController _filterScrollCtrl = ScrollController();
+  ScrollController? _filterScrollCtrl;
   bool _canScrollFilterRight = false;
+
+  ScrollController get _filterCtrl => _filterScrollCtrl ??= ScrollController()
+    ..addListener(_updateFilterScrollCue);
 
   final List<Map<String, String>> _categories = [
     {'id': 'all', 'label': 'All Events'},
@@ -42,15 +45,15 @@ class _StateAuditLogScreenState extends State<StateAuditLogScreen> {
   @override
   void initState() {
     super.initState();
-    _filterScrollCtrl.addListener(_updateFilterScrollCue);
     WidgetsBinding.instance
         .addPostFrameCallback((_) => _updateFilterScrollCue());
     _fetchAuditLogs();
   }
 
   void _updateFilterScrollCue() {
-    if (!mounted || !_filterScrollCtrl.hasClients) return;
-    final pos = _filterScrollCtrl.position;
+    final ctrl = _filterScrollCtrl;
+    if (!mounted || ctrl == null || !ctrl.hasClients) return;
+    final pos = ctrl.position;
     final canRight =
         pos.maxScrollExtent > 4 && pos.pixels < pos.maxScrollExtent - 4;
     if (canRight != _canScrollFilterRight) {
@@ -60,7 +63,7 @@ class _StateAuditLogScreenState extends State<StateAuditLogScreen> {
 
   @override
   void dispose() {
-    _filterScrollCtrl.dispose();
+    _filterScrollCtrl?.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -344,7 +347,7 @@ class _StateAuditLogScreenState extends State<StateAuditLogScreen> {
                         alignment: Alignment.centerRight,
                         children: [
                           SingleChildScrollView(
-                            controller: _filterScrollCtrl,
+                            controller: _filterCtrl,
                             scrollDirection: Axis.horizontal,
                             physics: const BouncingScrollPhysics(),
                             padding: EdgeInsets.only(
@@ -431,17 +434,16 @@ class _StateAuditLogScreenState extends State<StateAuditLogScreen> {
                                       child: InkWell(
                                         customBorder: const CircleBorder(),
                                         onTap: () {
-                                          if (!_filterScrollCtrl.hasClients) {
+                                          if (!_filterCtrl.hasClients) {
                                             return;
                                           }
                                           final target =
-                                              (_filterScrollCtrl.offset + 160)
-                                                  .clamp(
+                                              (_filterCtrl.offset + 160).clamp(
                                             0.0,
-                                            _filterScrollCtrl
+                                            _filterCtrl
                                                 .position.maxScrollExtent,
                                           );
-                                          _filterScrollCtrl.animateTo(
+                                          _filterCtrl.animateTo(
                                             target,
                                             duration: const Duration(
                                                 milliseconds: 240),

@@ -498,7 +498,8 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
 
   Widget _buildSecurityOverviewSection(AuthProvider auth,
       {required bool stretch}) {
-    final officerName = auth.name.isNotEmpty ? auth.name : 'Logged-in Officer';
+    final officerName =
+        auth.fullName.isNotEmpty ? auth.fullName : 'Logged-in Officer';
     final roleLine = [
       if (auth.designation.isNotEmpty) auth.designation,
       if (auth.stationName.isNotEmpty) auth.stationName,
