@@ -228,32 +228,29 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
                 _buildHeroHeaderBanner(isWide: isWide),
                 const SizedBox(height: 20),
                 if (isWide)
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        flex: 3,
-                        child: _buildChangePasswordSection(auth),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        flex: 2,
-                        child: Column(
-                          children: [
-                            _buildBiometricSection(),
-                            const SizedBox(height: 16),
-                            _buildSecurityNoticeCard(),
-                          ],
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: _buildChangePasswordSection(auth),
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 16),
+                        Expanded(
+                          flex: 2,
+                          child: _buildSecurityOverviewSection(
+                            auth,
+                            stretch: true,
+                          ),
+                        ),
+                      ],
+                    ),
                   )
                 else ...[
                   _buildChangePasswordSection(auth),
                   const SizedBox(height: 18),
-                  _buildBiometricSection(),
-                  const SizedBox(height: 14),
-                  _buildSecurityNoticeCard(),
+                  _buildSecurityOverviewSection(auth, stretch: false),
                 ],
               ],
             ),
@@ -499,85 +496,138 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
     );
   }
 
-  Widget _buildBiometricSection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _buildSectionTitle(
-          'Biometric Authentication',
-          Icons.fingerprint_rounded,
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        Container(
-          decoration: _cardDecoration(),
-          child: Consumer<SettingsProvider>(
+  Widget _buildSecurityOverviewSection(AuthProvider auth,
+      {required bool stretch}) {
+    final officerName = auth.name.isNotEmpty ? auth.name : 'Logged-in Officer';
+    final roleLine = [
+      if (auth.designation.isNotEmpty) auth.designation,
+      if (auth.stationName.isNotEmpty) auth.stationName,
+    ].join(' • ');
+
+    final card = Container(
+      decoration: _cardDecoration(),
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEEF2FF),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.verified_user_outlined,
+                  color: AppColors.navyMid,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      officerName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.poppins(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.navyDark,
+                      ),
+                    ),
+                    if (roleLine.isNotEmpty)
+                      Text(
+                        roleLine,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.poppins(
+                          fontSize: 11.5,
+                          color: const Color(0xFF64748B),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 14),
+            child: Divider(height: 1, color: Color(0xFFF1F5F9)),
+          ),
+          Consumer<SettingsProvider>(
             builder: (context, settings, _) {
               final isEnabled = settings.isBiometricEnabled;
               return Material(
-                color: Colors.transparent,
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(12),
                 child: InkWell(
                   onTap: _isProcessingBiometric
                       ? null
                       : () => _toggleBiometric(!isEnabled, settings),
-                  borderRadius: BorderRadius.circular(AppRadius.lg),
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppSpacing.md),
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
                     child: Row(
                       children: [
                         Container(
-                          width: 44,
-                          height: 44,
+                          width: 36,
+                          height: 36,
                           decoration: BoxDecoration(
                             color: isEnabled
-                                ? AppColors.successGreen.withValues(alpha: 0.12)
-                                : AppColors.navyMid.withValues(alpha: 0.08),
-                            borderRadius: BorderRadius.circular(AppRadius.md),
+                                ? const Color(0xFFECFDF5)
+                                : const Color(0xFFEEF2FF),
+                            borderRadius: BorderRadius.circular(10),
                           ),
                           child: Icon(
                             Icons.fingerprint_rounded,
                             color: isEnabled
-                                ? AppColors.successGreen
+                                ? const Color(0xFF15803D)
                                 : AppColors.navyMid,
-                            size: 24,
+                            size: 20,
                           ),
                         ),
-                        const SizedBox(width: AppSpacing.md),
+                        const SizedBox(width: 10),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Enable Fingerprint Login',
+                                'Fingerprint Login',
                                 style: GoogleFonts.poppins(
-                                  fontSize: 14,
+                                  fontSize: 13,
                                   fontWeight: FontWeight.w600,
                                   color: AppColors.navyDark,
                                 ),
                               ),
-                              const SizedBox(height: 2),
                               Text(
                                 isEnabled
-                                    ? 'Biometric authentication active for instant unlock'
-                                    : 'Use device biometrics for instant unlock',
+                                    ? 'Active for instant unlock'
+                                    : 'Use device biometrics',
                                 style: GoogleFonts.poppins(
                                   fontSize: 11,
                                   color: isEnabled
-                                      ? AppColors.successGreen
-                                      : AppColors.lightSubText,
-                                  fontWeight: isEnabled
-                                      ? FontWeight.w500
-                                      : FontWeight.w400,
+                                      ? const Color(0xFF15803D)
+                                      : const Color(0xFF64748B),
                                 ),
                               ),
                             ],
                           ),
                         ),
-                        Switch(
+                        Switch.adaptive(
                           value: isEnabled,
-                          activeThumbColor: AppColors.successGreen,
-                          activeTrackColor: AppColors.successGreen.withValues(
-                            alpha: 0.3,
-                          ),
+                          activeTrackColor: const Color(0xFF16A34A),
                           onChanged: _isProcessingBiometric
                               ? null
                               : (val) => _toggleBiometric(val, settings),
@@ -589,36 +639,90 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
               );
             },
           ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSecurityNoticeCard() {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.navyMid.withValues(alpha: 0.05),
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(color: AppColors.navyMid.withValues(alpha: 0.12)),
-      ),
-      padding: const EdgeInsets.all(AppSpacing.md),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(Icons.shield_outlined, color: AppColors.navyMid, size: 20),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: Text(
-              'Security Notice: Keep your password confidential. Your credentials are protected with industry-standard encryption.',
-              style: GoogleFonts.poppins(
-                fontSize: 12,
-                color: AppColors.navyDark.withValues(alpha: 0.8),
-                height: 1.4,
-              ),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 14),
+            child: Divider(height: 1, color: Color(0xFFF1F5F9)),
+          ),
+          Text(
+            'PASSWORD GUIDELINES',
+            style: GoogleFonts.poppins(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w600,
+              color: const Color(0xFF64748B),
+              letterSpacing: 0.7,
+            ),
+          ),
+          const SizedBox(height: 8),
+          _guidelineRow('Use at least 6 characters'),
+          const SizedBox(height: 6),
+          _guidelineRow('Avoid reusing previous passwords'),
+          const SizedBox(height: 6),
+          _guidelineRow('Keep station credentials confidential'),
+          if (stretch) const Spacer(),
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF8FAFC),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.shield_outlined,
+                  color: AppColors.navyMid,
+                  size: 18,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Credentials are protected with standard encryption.',
+                    style: GoogleFonts.poppins(
+                      fontSize: 11.5,
+                      color: const Color(0xFF475569),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
       ),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildSectionTitle(
+          'Security & Biometrics',
+          Icons.fingerprint_rounded,
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        if (stretch) Expanded(child: card) else card,
+      ],
+    );
+  }
+
+  Widget _guidelineRow(String text) {
+    return Row(
+      children: [
+        const Icon(
+          Icons.check_circle_outline_rounded,
+          size: 15,
+          color: AppColors.navyMid,
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            text,
+            style: GoogleFonts.poppins(
+              fontSize: 12,
+              color: const Color(0xFF475569),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
