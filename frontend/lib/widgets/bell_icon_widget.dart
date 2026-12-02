@@ -58,7 +58,9 @@ class _BellIconWidgetState extends State<BellIconWidget>
     _hideTimer?.cancel();
     _removeHoverCard();
     final provider = context.read<NotificationProvider>();
-    provider.clearBadge();
+    // Fetch the latest case reminders first, then mark them seen, so a
+    // reminder sent a moment ago is on the screen that opens.
+    provider.loadCaseReminders().whenComplete(provider.clearBadge);
     Navigator.push(
       context,
       AppTheme.fadeSlideRoute(page: const NotificationScreen()),
@@ -128,6 +130,7 @@ class _BellIconWidgetState extends State<BellIconWidget>
     final items = provider.notifications.take(4).toList();
     final detentionCount = provider.detentionReminders.length;
     final rtiCount = provider.rtiReminders.length;
+    final caseCount = provider.caseReminders.length;
     final unread = provider.unreadCount;
 
     return Container(
@@ -186,7 +189,10 @@ class _BellIconWidgetState extends State<BellIconWidget>
             ),
           ),
           const Divider(height: 1, color: Color(0xFFE2E8F0)),
-          if (items.isEmpty && detentionCount == 0 && rtiCount == 0)
+          if (items.isEmpty &&
+              detentionCount == 0 &&
+              rtiCount == 0 &&
+              caseCount == 0)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 14),
               child: Column(
@@ -209,6 +215,12 @@ class _BellIconWidgetState extends State<BellIconWidget>
               ),
             )
           else ...[
+            if (caseCount > 0)
+              _hoverSummaryRow(
+                Icons.notifications_active_rounded,
+                'Case reminders',
+                '$caseCount new',
+              ),
             if (detentionCount > 0)
               _hoverSummaryRow(
                 Icons.gavel_rounded,

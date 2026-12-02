@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
+import '../services/backend_case_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/police_hierarchy_helper.dart';
 
@@ -33,23 +34,41 @@ class _SendBroadcastAlertDialogState extends State<SendBroadcastAlertDialog> {
     super.dispose();
   }
 
-  void _sendBroadcast() {
-    if (_messageCtrl.text.trim().isEmpty) return;
+  Future<void> _sendBroadcast() async {
+    final message = _messageCtrl.text.trim();
+    if (message.isEmpty) return;
 
     setState(() => _isSending = true);
-
-    Future.delayed(const Duration(milliseconds: 600), () {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final scope = await BackendCaseService().sendBroadcast(
+        type: _alertType,
+        message: message,
+      );
       if (!mounted) return;
       Navigator.pop(context);
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         SnackBar(
           content: Text(
-            'Broadcast $_alertType sent successfully to assigned jurisdiction!',
+            scope.isNotEmpty
+                ? '$scope $_alertType sent to all officers in your jurisdiction.'
+                : 'Broadcast $_alertType sent.',
           ),
           backgroundColor: AppColors.successGreen,
         ),
       );
-    });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSending = false);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            'Failed to send broadcast: ${e.toString().replaceFirst('Exception: ', '')}',
+          ),
+          backgroundColor: AppColors.dangerRed,
+        ),
+      );
+    }
   }
 
   @override
@@ -86,12 +105,12 @@ class _SendBroadcastAlertDialogState extends State<SendBroadcastAlertDialog> {
                   Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: AppColors.goldPrimary.withValues(alpha: 0.1),
+                      color: AppColors.navyDark.withValues(alpha: 0.08),
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: const Icon(
                       Icons.campaign_rounded,
-                      color: AppColors.goldPrimary,
+                      color: AppColors.navyDark,
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -112,7 +131,8 @@ class _SendBroadcastAlertDialogState extends State<SendBroadcastAlertDialog> {
                           style: GoogleFonts.poppins(
                             fontSize: 10,
                             fontWeight: FontWeight.w600,
-                            color: AppColors.goldPrimary,
+                            letterSpacing: 0.4,
+                            color: AppColors.lightSubText,
                           ),
                         ),
                       ],
@@ -120,7 +140,10 @@ class _SendBroadcastAlertDialogState extends State<SendBroadcastAlertDialog> {
                   ),
                   IconButton(
                     onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close_rounded),
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      color: AppColors.navyDark,
+                    ),
                   ),
                 ],
               ),
@@ -245,8 +268,26 @@ class _SendBroadcastAlertDialogState extends State<SendBroadcastAlertDialog> {
                 decoration: InputDecoration(
                   hintText:
                       'Type official directive, emergency alert or pending case reminder...',
+                  hintStyle: const TextStyle(
+                    fontSize: 13,
+                    color: AppColors.lightSubText,
+                  ),
+                  filled: true,
+                  fillColor: AppColors.lightBg,
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(color: AppColors.lightBorder),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(color: AppColors.lightBorder),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(
+                      color: AppColors.navyDark,
+                      width: 1.5,
+                    ),
                   ),
                 ),
               ),

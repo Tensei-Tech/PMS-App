@@ -27,6 +27,9 @@ class BaseModuleProvider extends ChangeNotifier {
   /// returns, so these are laid back on top until a save goes through.
   final Map<String, ModuleRecord> _unsynced = {};
   String _stationId = '';
+  // False when _stationId is a district or 'ALL' (officer with no station):
+  // the backend narrows by it, so records are not filtered by station here.
+  bool _stationIsOwn = true;
   String _uid = '';
   CaseVisibilityMode _visibilityMode = CaseVisibilityMode.ownCasesOnly;
 
@@ -71,6 +74,7 @@ class BaseModuleProvider extends ChangeNotifier {
     required String stationId,
     required String uid,
     required CaseVisibilityMode visibilityMode,
+    bool stationIsOwn = true,
   }) {
     if (uid.isEmpty) {
       clearStationContext();
@@ -80,10 +84,12 @@ class BaseModuleProvider extends ChangeNotifier {
     final effectiveStation = stationId.isNotEmpty ? stationId : 'ALL';
     final hasChanged = _stationId != effectiveStation ||
         _uid != uid ||
-        _visibilityMode != visibilityMode;
+        _visibilityMode != visibilityMode ||
+        _stationIsOwn != stationIsOwn;
 
     if (hasChanged) {
       _stationId = effectiveStation;
+      _stationIsOwn = stationIsOwn;
       _uid = uid;
       _visibilityMode = visibilityMode;
       _records = [];
@@ -136,7 +142,7 @@ class BaseModuleProvider extends ChangeNotifier {
         mergedList,
         uid: _uid,
         mode: _visibilityMode,
-        stationName: _stationId,
+        stationName: _stationIsOwn ? _stationId : null,
       );
       notifyListeners();
     } catch (e) {

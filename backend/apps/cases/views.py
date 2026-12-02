@@ -319,7 +319,9 @@ class CaseRecordViewSet(viewsets.ModelViewSet):
 
         station_param = self.request.query_params.get('station_name')
         if station_param:
-            queryset = queryset.filter(station_name=station_param)
+            with TenantContext(target_schema):
+                from apps.crimetab.case_access import filter_by_station_param
+                queryset = filter_by_station_param(queryset, station_param)
 
         return queryset
 
@@ -1365,6 +1367,311 @@ class DisposalRemindIOView(APIView):
             )
 
 
+# Reminders sent to an officer from case lists ("Remind to IO" on Disposal,
+# NAFIS reminders, ...) are stored with this category.
+CASE_REMINDER_CATEGORY = 'reminder'
+# A case reminder stays in the IO's inbox this long, or until its action is done.
+CASE_REMINDER_SHOW_DAYS = 7
+
+_CHARGE_SHEET_KEYS = ('charge_sheet_number', 'charge_sheet_no', 'chargeSheetNumber', 'chargeSheetNo')
+
+
+def _has_value(extra, keys):
+    return any(str(extra.get(k) or '').strip() for k in keys)
+
+
+def _reminder_action_done(title, case):
+    """True when the action a reminder asks for is already saved on the case.
+    Reminders with no known check (manual ones) just expire."""
+    from apps.cases.constants import CC_ST_KEYS
+    extra = case.extra_fields if isinstance(case.extra_fields, dict) else {}
+    t = (title or '').lower()
+    try:
+        if 'cc/st' in t:
+            return _has_value(extra, CC_ST_KEYS)
+        if 'charge sheet pending' in t:
+            return _has_value(extra, _CHARGE_SHEET_KEYS)
+        if 'nafis pending' in t:
+            from apps.crimetab.models.common_form import CaseForensics
+            return not _nafis_pending_reasons(extra, CaseForensics.objects.filter(case_id=case.id).first())
+        if 'dar form pending' in t:
+            from apps.cases.dar_service import RoadAccidentDarService
+            return bool(RoadAccidentDarService.evaluate_case_dar(case).get('is_filled'))
+        if 'irad form pending' in t:
+            from apps.cases.irad_service import RoadAccidentIradService
+            return bool(RoadAccidentIradService.evaluate_case_irad(case).get('is_filled'))
+    except Exception as e:  # a broken check must not hide or break the inbox
+        logger.warning(f"[case reminders] action check failed for case {case.pk}: {e}")
+    return False
+
+
+def _reminder_focus_fields(title):
+    """Form field keys (then label words) the reminder asks the IO to fill,
+    so the app can open the case form at that field. [] for manual ones."""
+    from apps.cases.constants import CC_ST_KEYS
+    t = (title or '').lower()
+    if 'cc/st' in t:
+        return list(CC_ST_KEYS) + ['CC/ST']
+    if 'charge sheet pending' in t:
+        return list(_CHARGE_SHEET_KEYS) + ['Charge Sheet']
+    if 'nafis pending' in t:
+        return ['fingerprint_taken', 'nafis_fingerprint', 'fingerprintVal',
+                'nafisFingerprint', 'Fingerprint', 'NAFIS']
+    if 'dar form pending' in t:
+        return ['acc_dar', 'dar_date', 'acc_dar_date', 'DAR']
+    if 'irad form pending' in t:
+        return ['acc_irad', 'irad_date', 'acc_irad_date', 'iRAD']
+    return []
+
+
+def _active_case_reminders(uid):
+    """Case reminders of the officer from the last CASE_REMINDER_SHOW_DAYS days
+    whose action is not yet done (newest first), with days left. Run inside the
+    tenant context."""
+    import datetime as _dt
+    from django.utils import timezone
+    from apps.users.models import NotificationRecord
+    now = timezone.now()
+    rows = list(NotificationRecord.objects.filter(
+        category=CASE_REMINDER_CATEGORY, target_user_uid=uid,
+        created_at__gte=now - _dt.timedelta(days=CASE_REMINDER_SHOW_DAYS),
+    ).order_by('-created_at')[:100])
+
+    numbers = {r.registration_uid for r in rows if r.registration_uid}
+    cases = {}
+    for c in CaseRecord.objects.filter(case_number__in=numbers):
+        cases.setdefault((c.case_number, (c.station_name or '').strip().lower()), c)
+        cases.setdefault((c.case_number, None), c)
+
+    active = []
+    for r in rows:
+        case = (cases.get((r.registration_uid, (r.target_station_name or '').strip().lower()))
+                or cases.get((r.registration_uid, None)))
+        if case is not None and _reminder_action_done(r.title, case):
+            continue
+        age = (now - r.created_at).days if r.created_at else 0
+        active.append((r, max(CASE_REMINDER_SHOW_DAYS - age, 1), case))
+    return active[:50]
+
+
+# Broadcasts from the Dispatch Broadcast / Alert dialog: one row per
+# broadcast, scoped by the sender's level (see _broadcast_scope).
+BROADCAST_CATEGORIES = {'Alert': 'broadcast_alert', 'Reminder': 'broadcast_reminder'}
+BROADCAST_SHOW_DAYS = 7
+_DIVISION_PREFIX = 'division:'
+
+
+def _broadcast_scope(user):
+    """(label, fields for NotificationRecord) of the area the user broadcasts to."""
+    from apps.authentication.approval_scope import role_level, STATE, DISTRICT, DIVISION
+    level = role_level(getattr(user, 'role_id', ''))
+    district = str(getattr(user, 'district', '') or '').strip()
+    division = str(getattr(user, 'division_name', '') or '').strip()
+    station = str(getattr(user, 'station_name', '') or '').strip()
+    if level >= STATE or getattr(user, 'is_superuser', False):
+        return 'State-wide', {}
+    if level == DISTRICT and district:
+        return 'District-wide', {'target_district': district}
+    if level == DIVISION and division:
+        return 'Division-wide', {'target_role_id': f'{_DIVISION_PREFIX}{division}'}
+    if station:
+        return 'Station', {'target_station_name': station}
+    return None, None
+
+
+def _broadcasts_for(user):
+    """Q of the recent broadcasts that reach this user's area."""
+    import datetime as _dt
+    from django.db.models import Q
+    from django.utils import timezone
+    uid = str(getattr(user, 'uid', '') or '').strip()
+    district = str(getattr(user, 'district', '') or '').strip()
+    division = str(getattr(user, 'division_name', '') or '').strip()
+    stations = [getattr(user, 'station_name', '')] + list(getattr(user, 'additional_stations', None) or [])
+    stations = [x.strip() for x in stations if isinstance(x, str) and x.strip()]
+
+    def empty(f):
+        return Q(**{f'{f}__isnull': True}) | Q(**{f: ''})
+
+    reach = empty('target_district') & empty('target_station_name') & empty('target_role_id')  # state-wide
+    if district:
+        reach |= Q(target_district__iexact=district)
+    if division:
+        reach |= Q(target_role_id__iexact=f'{_DIVISION_PREFIX}{division}')
+    for st in stations:
+        reach |= Q(target_station_name__iexact=st)
+    since = timezone.now() - _dt.timedelta(days=BROADCAST_SHOW_DAYS)
+    q = Q(category__in=list(BROADCAST_CATEGORIES.values()), created_at__gte=since) & reach
+    return q & ~Q(registration_uid=uid) if uid else q
+
+
+class SendBroadcastView(APIView):
+    """
+    POST /api/cases/broadcasts/send/ - Dispatch Broadcast / Alert dialog.
+    Body: type ('Alert' or 'Reminder'), message. Reaches every officer in the
+    sender's state / district / division / station (by the sender's role).
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        from apps.users.models import NotificationRecord
+        target_schema, err_resp = _resolve_tenant_and_validate(request)
+        if err_resp:
+            return err_resp
+        user = request.user
+        kind = str(request.data.get('type') or '').strip().capitalize()
+        message = str(request.data.get('message') or '').strip()
+        if kind not in BROADCAST_CATEGORIES:
+            return Response({'error': "type must be 'Alert' or 'Reminder'."}, status=status.HTTP_400_BAD_REQUEST)
+        if not message:
+            return Response({'error': 'message is required.'}, status=status.HTTP_400_BAD_REQUEST)
+        if len(message) > 2000:
+            return Response({'error': 'message is too long (2000 characters max).'}, status=status.HTTP_400_BAD_REQUEST)
+
+        is_master = getattr(user, 'role_id', '') == 'master_admin' or getattr(user, 'user_type', '') == 'master'
+        needed = ('alert:send',) if kind == 'Alert' else ('reminder:send', 'alert:send')
+        if not (is_master or any(check_dynamic_permission(user, p) for p in needed)):
+            return Response({'error': f'You are not allowed to send a broadcast {kind.lower()}.'},
+                            status=status.HTTP_403_FORBIDDEN)
+
+        scope_label, scope = _broadcast_scope(user)
+        if scope is None:
+            return Response({'error': 'Your account has no station, division or district to broadcast to.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+
+        sender = getattr(user, 'name', '') or 'Senior officer'
+        designation = getattr(user, 'designation', '') or ''
+        sender_label = f"{sender} ({designation})" if designation else sender
+        with TenantContext(target_schema):
+            rec = NotificationRecord.objects.create(
+                title=f"{scope_label} {kind} from {sender_label}",
+                body=message,
+                category=BROADCAST_CATEGORIES[kind],
+                registration_uid=str(getattr(user, 'uid', '') or ''),  # sender, to skip own broadcasts
+                status='sent',
+                **scope,
+            )
+        return Response({'status': 'success', 'id': rec.id, 'scope': scope_label}, status=status.HTTP_201_CREATED)
+
+
+class MyCaseRemindersView(APIView):
+    """
+    GET /api/cases/reminders/inbox/ - unread case reminders addressed to the
+    logged-in officer (newest first), shaped like the RTI reminders list.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        from apps.users.models import NotificationRecord
+        target_schema, err_resp = _resolve_tenant_and_validate(request)
+        if err_resp:
+            return err_resp
+        uid = str(getattr(request.user, 'uid', '') or '').strip()
+        results = []
+        if uid:
+            with TenantContext(target_schema):
+                rows = _active_case_reminders(uid)
+                broadcasts = list(NotificationRecord.objects.filter(
+                    _broadcasts_for(request.user)).order_by('-created_at')[:50])
+            for n in broadcasts:
+                results.append({
+                    'id': f'broadcast-{n.id}', 'kind': 'broadcast', 'title': n.title, 'message': n.body,
+                    'case_number': '', 'days_left': None,
+                    'created_at': n.created_at.isoformat() if n.created_at else '',
+                })
+            for n, days_left, case in rows:
+                results.append({
+                    'id': f'case-{n.id}', 'kind': 'manual', 'title': n.title, 'message': n.body,
+                    'case_number': n.registration_uid or '', 'days_left': days_left,
+                    # Lets the app open the case when the reminder is tapped
+                    'case_id': str(case.pk) if case is not None else '',
+                    'focus_fields': _reminder_focus_fields(n.title),
+                    'created_at': n.created_at.isoformat() if n.created_at else '',
+                })
+        return Response({'count': len(results), 'results': results})
+
+
+class SendCaseReminderView(APIView):
+    """
+    POST /api/cases/reminders/send/ - a senior sends a supervisory reminder
+    (e.g. "Charge Sheet Due") to the IO of a case. Saved like "Remind to IO",
+    so it shows in the IO's case reminders.
+
+    Body: case_id, reminder_type, notes; case_number, station_name, io_uid and
+    io_name are used only when case_id is not a case record.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        from apps.users.models import NotificationRecord
+        from apps.crimetab.case_access import can_access_station
+        target_schema, err_resp = _resolve_tenant_and_validate(request)
+        if err_resp:
+            return err_resp
+
+        data = request.data or {}
+        clean = lambda k: str(data.get(k) or '').strip()
+        case_id, reminder_type, notes = clean('case_id'), clean('reminder_type'), clean('notes')
+        case_number, station, io_uid, io_name = (
+            clean('case_number'), clean('station_name'), clean('io_uid'), clean('io_name'))
+        if not reminder_type:
+            return Response({'error': 'reminder_type is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        user = request.user
+        with TenantContext(target_schema):
+            case = CaseRecord.objects.filter(pk=case_id).first() if case_id.isdigit() else None
+            if case is not None:
+                case_number = case.case_number or case_number
+                station = case.station_name or station
+                io_uid = str(case.assigned_officer_uid or '').strip() or io_uid
+                io_name = case.assigned_officer or io_name
+
+            if not io_uid:
+                return Response({'error': 'This case has no assigned IO to remind.'},
+                                status=status.HTTP_400_BAD_REQUEST)
+            if station and not can_access_station(user, station):
+                return Response({'error': 'You cannot send reminders for this station.'},
+                                status=status.HTTP_403_FORBIDDEN)
+
+            sender = getattr(user, 'name', '') or 'Senior officer'
+            designation = getattr(user, 'designation', '') or ''
+            sender_label = f"{sender} ({designation})" if designation else sender
+            body = f"Reminder from {sender_label} for case {case_number or case_id}"
+            body += f" registered at {station}." if station else "."
+            if notes:
+                body += f" Note: {notes}"
+            NotificationRecord.objects.create(
+                target_user_uid=io_uid,
+                target_station_name=station,
+                title=f"{reminder_type}: Case {case_number or case_id}",
+                body=body,
+                category=CASE_REMINDER_CATEGORY,
+                registration_uid=case_number or case_id,
+                status='pending',
+            )
+        return Response({'status': 'success', 'io_uid': io_uid, 'io_name': io_name,
+                         'case_number': case_number}, status=status.HTTP_201_CREATED)
+
+
+class MyCaseRemindersSeenView(APIView):
+    """POST /api/cases/reminders/seen/ - mark the officer's case reminders as read."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        from apps.users.models import NotificationRecord
+        target_schema, err_resp = _resolve_tenant_and_validate(request)
+        if err_resp:
+            return err_resp
+        uid = str(getattr(request.user, 'uid', '') or '').strip()
+        updated = 0
+        if uid:
+            with TenantContext(target_schema):
+                updated = NotificationRecord.objects.filter(
+                    category=CASE_REMINDER_CATEGORY, target_user_uid=uid, is_read=False,
+                ).update(is_read=True)
+        return Response({'updated': updated})
+
+
 class CasesByCrimeTypeView(APIView):
     permission_classes = [permissions.IsAuthenticated, HasPermission('case:view')]
 
@@ -2048,6 +2355,53 @@ def _yes_no_answer(value):
     return answer
 
 
+def _nafis_pending_reasons(extra, table=None):
+    """Why a case's fingerprint / NAFIS is pending ([] when done). `table` is
+    its CaseForensics row (where the Common Form saves it), read first."""
+    extra = extra if isinstance(extra, dict) else {}
+    inv = extra.get('investigationNotes') or (extra.get('commonForm') or {}).get('investigationNotes') or {}
+
+    # Older forms saved 'fingerprintVal' / 'nafisDate'; the Common Form's
+    # Evidence checkboxes save fingerprint_taken / nafis_fingerprint
+    # (true when ticked) with fingerprint_taken_date / nafis_fingerprint_date
+    fp_val = _yes_no_answer(
+        extra.get('fingerprintVal') or inv.get('fingerprintVal')
+        or extra.get('fingerprint_taken') or extra.get('fingerprintTaken'))
+    fp_date = str(extra.get('fingerprintDate') or inv.get('fingerprintDate')
+                  or extra.get('fingerprint_taken_date') or '').strip()
+    nafis_val = _yes_no_answer(
+        extra.get('nafisFingerprint') or extra.get('nafis_fingerprint')
+        or inv.get('nafisFingerprint'))
+    nafis_date = str(extra.get('nafisDate') or inv.get('nafisDate')
+                     or extra.get('nafis_fingerprint_date') or '').strip()
+    if table is not None:
+        if table.fingerprint_taken is not None:
+            fp_val = 'yes' if table.fingerprint_taken else 'no'
+        if table.fingerprint_taken_date:
+            fp_date = table.fingerprint_taken_date.strftime('%d/%m/%Y')
+        if table.nafis_fingerprint is not None:
+            nafis_val = 'yes' if table.nafis_fingerprint else 'no'
+        if table.nafis_fingerprint_date:
+            nafis_date = table.nafis_fingerprint_date.strftime('%d/%m/%Y')
+
+    # Pending: marked 'no', or without any date
+    reasons = []
+    if fp_val == 'no':
+        reasons.append('Fingerprint Not Taken')
+    elif fp_val == 'yes' and not fp_date:
+        reasons.append('Fingerprint Date Missing')
+    elif not fp_val and not fp_date:
+        reasons.append('Fingerprint Pending')
+
+    if nafis_val == 'no':
+        reasons.append('NAFIS Not Taken')
+    elif nafis_val == 'yes' and not nafis_date:
+        reasons.append('NAFIS Date Missing')
+    elif not nafis_val and not nafis_date:
+        reasons.append('NAFIS Pending')
+    return reasons
+
+
 class NAFISCaseWiseView(PendingCasesView):
     def _enrich_data(self, data_list):
         # case_forensics (where the Common Form saves it) first, then the case JSON
@@ -2058,55 +2412,9 @@ class NAFISCaseWiseView(PendingCasesView):
             if not isinstance(item.get('extra_fields'), dict):
                 item['extra_fields'] = {}
             extra = item['extra_fields']
-            inv = extra.get('investigationNotes') or extra.get('commonForm', {}).get('investigationNotes') or {}
-            
-            # Older forms saved 'fingerprintVal' / 'nafisDate'; the Common Form's
-            # Evidence checkboxes save fingerprint_taken / nafis_fingerprint
-            # (true when ticked) with fingerprint_taken_date / nafis_fingerprint_date
-            fp_val = _yes_no_answer(
-                extra.get('fingerprintVal') or inv.get('fingerprintVal')
-                or extra.get('fingerprint_taken') or extra.get('fingerprintTaken'))
-            fp_date = str(extra.get('fingerprintDate') or inv.get('fingerprintDate')
-                          or extra.get('fingerprint_taken_date') or '').strip()
-            nafis_val = _yes_no_answer(
-                extra.get('nafisFingerprint') or extra.get('nafis_fingerprint')
-                or inv.get('nafisFingerprint'))
-            nafis_date = str(extra.get('nafisDate') or inv.get('nafisDate')
-                             or extra.get('nafis_fingerprint_date') or '').strip()
-            table = forensics.get(item.get('id'))
-            if table is not None:
-                if table.fingerprint_taken is not None:
-                    fp_val = 'yes' if table.fingerprint_taken else 'no'
-                if table.fingerprint_taken_date:
-                    fp_date = table.fingerprint_taken_date.strftime('%d/%m/%Y')
-                if table.nafis_fingerprint is not None:
-                    nafis_val = 'yes' if table.nafis_fingerprint else 'no'
-                if table.nafis_fingerprint_date:
-                    nafis_date = table.nafis_fingerprint_date.strftime('%d/%m/%Y')
+            reasons = _nafis_pending_reasons(extra, forensics.get(item.get('id')))
+            is_pending = bool(reasons)
 
-            # Check if pending: marked as 'no' or false or without any date
-            is_pending = False
-            reasons = []
-            if fp_val in ['no', 'false']:
-                is_pending = True
-                reasons.append('Fingerprint Not Taken')
-            elif fp_val == 'yes' and not fp_date:
-                is_pending = True
-                reasons.append('Fingerprint Date Missing')
-            elif not fp_val and not fp_date:
-                is_pending = True
-                reasons.append('Fingerprint Pending')
-                
-            if nafis_val in ['no', 'false']:
-                is_pending = True
-                reasons.append('NAFIS Not Taken')
-            elif nafis_val == 'yes' and not nafis_date:
-                is_pending = True
-                reasons.append('NAFIS Date Missing')
-            elif not nafis_val and not nafis_date:
-                is_pending = True
-                reasons.append('NAFIS Pending')
-                
             item['extra_fields']['nafis_status'] = 'Pending' if is_pending else 'Done'
             item['extra_fields']['nafis_status_color'] = 'red' if is_pending else 'green'
             item['extra_fields']['nafis_reason'] = ', '.join(reasons) if reasons else 'NAFIS Pending'
@@ -2886,7 +3194,27 @@ class VictimIOWiseView(APIView):
 from apps.cases.serializers import ItssoCaseRecordSerializer
 from apps.cases.itsso_service import ItssoService
 
+def _itsso_period_q(period):
+    """Q of the created_at range of a Time Wise bucket (same ranges as
+    ItssoTimeWiseView), or None for an unknown period."""
+    from datetime import timedelta
+    from django.db.models import Q
+    from django.utils import timezone
+    now = timezone.now()
+    d = lambda days: now - timedelta(days=days)
+    return {
+        'Under 1 month': Q(created_at__gte=d(30)),
+        '1 to 3 months': Q(created_at__gte=d(90), created_at__lt=d(30)),
+        '3 to 6 months': Q(created_at__gte=d(180), created_at__lt=d(90)),
+        '6 to 12 months': Q(created_at__gte=d(365), created_at__lt=d(180)),
+        'More than 1 year': Q(created_at__lt=d(365)),
+        'Under 3 months (Total)': Q(created_at__gte=d(90)),
+    }.get((period or '').strip())
+
+
 class ItssoCasesView(APIView):
+    """Optional filters: period (a Time Wise bucket) and io (an IO Wise
+    io_uid; 'Unassigned' or empty means no assigned officer)."""
     permission_classes = [permissions.IsAuthenticated, HasPermission('case:view')]
 
     def get(self, request):
@@ -2927,6 +3255,17 @@ class ItssoCasesView(APIView):
                     Q(extra_fields__has_key='ccStNumber')
                 ) & ~Q(extra_fields__charge_sheet_number='') & ~Q(extra_fields__charge_sheet_no='') & ~Q(extra_fields__cc_st_number='') & ~Q(extra_fields__ccStNumber='')
                 queryset = queryset.exclude(has_cs_q)
+
+        # Drill-down from the Time Wise / IO Wise tabs
+        period_q = _itsso_period_q(request.query_params.get('period'))
+        if period_q is not None:
+            queryset = queryset.filter(period_q)
+        if 'io' in request.query_params:
+            io = request.query_params.get('io', '').strip()
+            if io and io != 'Unassigned':
+                queryset = queryset.filter(assigned_officer=io)
+            else:
+                queryset = queryset.filter(Q(assigned_officer__isnull=True) | Q(assigned_officer=''))
 
         paginator = StandardCasePagination()
         page = paginator.paginate_queryset(queryset.order_by('-created_at'), request)
@@ -3012,26 +3351,9 @@ class ItssoTimeWiseView(APIView):
             elif st in ['pending', 'open']:
                 queryset = queryset.filter(Q(extra_fields__charge_sheet_date__isnull=True) | Q(extra_fields__charge_sheet_date__exact=''))
 
-        now = timezone.now()
-        month_1 = now - timedelta(days=30)
-        months_3 = now - timedelta(days=90)
-        months_6 = now - timedelta(days=180)
-        year_1 = now - timedelta(days=365)
-
-        under_1_month = queryset.filter(created_at__gte=month_1).count()
-        months_1_to_3 = queryset.filter(created_at__gte=months_3, created_at__lt=month_1).count()
-        months_3_to_6 = queryset.filter(created_at__gte=months_6, created_at__lt=months_3).count()
-        months_6_to_12 = queryset.filter(created_at__gte=year_1, created_at__lt=months_6).count()
-        more_than_1_year = queryset.filter(created_at__lt=year_1).count()
-
-        results = [
-            {'period': 'Under 1 month', 'count': under_1_month},
-            {'period': '1 to 3 months', 'count': months_1_to_3},
-            {'period': '3 to 6 months', 'count': months_3_to_6},
-            {'period': '6 to 12 months', 'count': months_6_to_12},
-            {'period': 'More than 1 year', 'count': more_than_1_year},
-            {'period': 'Under 3 months (Total)', 'count': under_1_month + months_1_to_3}
-        ]
+        periods = ('Under 1 month', '1 to 3 months', '3 to 6 months', '6 to 12 months',
+                   'More than 1 year', 'Under 3 months (Total)')
+        results = [{'period': p, 'count': queryset.filter(_itsso_period_q(p)).count()} for p in periods]
         return Response(results)
 
 
