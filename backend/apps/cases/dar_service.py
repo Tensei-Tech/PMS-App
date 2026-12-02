@@ -54,15 +54,11 @@ class RoadAccidentDarService:
 
     @classmethod
     def get_road_accident_category_codes(cls) -> List[str]:
-        """Dynamically fetch all accident and road-rash category codes from database."""
+        """Dynamically fetch all accident category codes from database that use the Road Accident form."""
         try:
-            from apps.crimetab.models.groupings import CaseCategory
-            codes = list(CaseCategory.objects.filter(
-                Q(category_name__icontains='accident') |
-                Q(category_name__icontains='rash') |
-                Q(category_code__icontains='acc')
-            ).values_list('category_code', flat=True))
-            return [str(c).strip() for c in codes if c]
+            from apps.cases.road_accident_cases import road_accident_categories
+            _ids, codes, _names = road_accident_categories()
+            return sorted(list(codes))
         except Exception:
             return []
 
@@ -72,36 +68,14 @@ class RoadAccidentDarService:
 
     @classmethod
     def get_road_accident_query(cls) -> Q:
-        """
-        Constructs the dynamic database Q filter to find all Road Accident cases
-        across database categories, module keys, sub-categories, titles, and extra fields.
-        """
-        dynamic_codes = cls.get_road_accident_category_codes()
-        q_filter = (
-            Q(module_key__iexact='accident')
-            | Q(module_key__iexact='road_accident')
-            | Q(module_key__iexact='road accident')
-            | Q(module_key__iexact='dar')
-            | Q(sub_category__icontains='accident')
-            | Q(sub_category__icontains='rash')
-            | Q(sub_category__icontains='road')
-            | Q(category_links__category__category_name__icontains='accident')
-            | Q(extra_fields__has_key='acc_dar')
-            | Q(extra_fields__has_key='acc_dar_date')
-            | Q(extra_fields__has_key='acc_irad')
-            | Q(extra_fields__has_key='accident_datetime')
-            | Q(extra_fields__has_key='accident_spot')
-            | Q(title__icontains='accident')
-            | Q(title__icontains='rash driving')
-        )
-        if dynamic_codes:
-            q_filter |= Q(category_links__category__category_code__in=dynamic_codes)
-        return q_filter
+        """Road Accident cases only: see apps/cases/road_accident_cases.py."""
+        from apps.cases.road_accident_cases import road_accident_case_q
+        return road_accident_case_q()
 
     def get_base_queryset(self):
         """Returns scoped CaseRecord queryset for road accident cases."""
         q_filter = self.get_road_accident_query()
-        queryset = CaseRecord.objects.filter(q_filter).distinct()
+        queryset = CaseRecord.objects.filter(q_filter).distinct().select_related('road_accident')
 
         if self.station_name:
             queryset = queryset.filter(station_name__iexact=self.station_name)
@@ -121,7 +95,9 @@ class RoadAccidentDarService:
         - If no DAR fields are answered or field is blank/null, consider DAR as Pending.
         - Status color: Green for Filled, Red for Pending.
         """
-        extra = case.extra_fields if isinstance(case.extra_fields, dict) else {}
+        # road_accident_records first (where the form saves it), then the case JSON
+        from apps.cases.road_accident_cases import with_table_answers
+        extra = with_table_answers(case, {'acc_dar': ('dar', False), 'acc_dar_date': ('dar_date', True)})
         dar_fields: Dict[str, Any] = {}
 
         # 1. Primary DAR fields
@@ -139,7 +115,14 @@ class RoadAccidentDarService:
                 dar_fields[k] = v
 
         for k, v in extra.items():
-            if 'dar' in k.lower() and k not in dar_fields:
+            k_lower = str(k).strip().lower()
+            # Avoid overly broad substring matching like 'dar' in k.lower(); use precise prefixes or section tags
+            if (
+                k_lower.startswith('acc_dar')
+                or k_lower.startswith('dar_')
+                or k_lower == 'dar'
+                or k_lower.endswith('_dar')
+            ) and k not in dar_fields:
                 dar_fields[k] = v
 
         # 3. Dynamic template fields for DAR
@@ -147,7 +130,12 @@ class RoadAccidentDarService:
         try:
             template_dar_fields = list(
                 FieldTemplateField.objects.filter(
-                    Q(field_key__icontains='dar') | Q(section__icontains='dar')
+                    Q(field_key__startswith='acc_dar')
+                    | Q(field_key__startswith='dar_')
+                    | Q(field_key__exact='dar')
+                    | Q(field_key__endswith='_dar')
+                    | Q(section__iexact='dar')
+                    | Q(section__startswith='dar_')
                 ).values('field_key', 'is_required', 'field_label')
             )
         except Exception:

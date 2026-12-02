@@ -119,7 +119,12 @@ String _sectionsLine(ModuleRecord r) {
 
   final direct = r.extraFields['sections'] ??
       r.extraFields['section_number'] ??
-      r.extraFields['section_id'];
+      r.extraFields['section_id'] ??
+      r.extraFields['section_act'] ??
+      r.extraFields['act_section'] ??
+      r.extraFields['section'] ??
+      r.extraFields['act'] ??
+      r.extraFields['acts'];
   if (direct is List) {
     for (final s in direct) {
       final st = s?.toString().trim();
@@ -149,13 +154,43 @@ String _sectionsLine(ModuleRecord r) {
     return unique.join(', ');
   }
 
+  // Fallback: If subCategory or title itself contains an Act/Section like "498 (A) IPC"
+  final sub = (r.subCategory ?? '').trim();
+  if (RegExp(r'\d+.*(IPC|BNS|BNSS|MCOCA|NDPS|POCSO|Act|CRPC)',
+          caseSensitive: false)
+      .hasMatch(sub)) {
+    return sub;
+  }
+  final title = r.title.trim();
+  if (RegExp(r'\d+.*(IPC|BNS|BNSS|MCOCA|NDPS|POCSO|Act|CRPC)',
+          caseSensitive: false)
+      .hasMatch(title)) {
+    return title;
+  }
+
   return '—';
 }
 
 String _headLine(ModuleRecord r) {
+  String normalize(String s) =>
+      s.toLowerCase() == 'normal accident' ? 'Other Accident' : s;
+
   final sub = r.subCategory?.trim();
-  if (sub != null && sub.isNotEmpty) return sub;
-  return r.firestoreCategoryDisplayName.trim();
+  if (sub != null && sub.isNotEmpty) return normalize(sub);
+  final cat = r.firestoreCategoryDisplayName.trim();
+  if (cat.isNotEmpty && cat.toLowerCase() != 'other') return normalize(cat);
+  final crimeTypeName = (r.extraFields['crime_type_name'] ??
+          r.extraFields['head'] ??
+          r.extraFields['crime_type'])
+      ?.toString()
+      .trim();
+  if (crimeTypeName != null && crimeTypeName.isNotEmpty) {
+    return normalize(crimeTypeName);
+  }
+  final t = r.title.trim();
+  if (t.isNotEmpty) return normalize(t);
+  if (cat.isNotEmpty) return normalize(cat);
+  return '—';
 }
 
 String _victimNamesLine(ModuleRecord r) {
@@ -196,6 +231,67 @@ String _victimConditionLine(ModuleRecord r) {
   return '';
 }
 
+String _pendingReasonLine(ModuleRecord r) {
+  const keys = [
+    'reason_for_pending',
+    'pending_reason',
+    'pendingReason',
+    'reasonOfPending',
+    'reason_of_pending',
+    'pendency_reason',
+    'reason',
+    'pending_remarks',
+    'reason_for_delay',
+    'delay_reason',
+    'cause_of_delay',
+    'remarks',
+  ];
+
+  for (final k in keys) {
+    final v = r.extraFields[k]?.toString().trim();
+    if (v != null &&
+        v.isNotEmpty &&
+        v != 'null' &&
+        v != 'None' &&
+        v != '—' &&
+        v != '-') {
+      return v;
+    }
+  }
+
+  final nestedMaps = [
+    r.extraFields[kCommonFormExtraFieldsKey],
+    r.extraFields['common_form'],
+    r.extraFields['commonForm'],
+    r.extraFields['dynamic_extra_fields'],
+    r.extraFields['extra_field_values'],
+    r.extraFields['riskAndStatus'],
+  ];
+
+  for (final raw in nestedMaps) {
+    if (raw is Map) {
+      for (final k in keys) {
+        final v = raw[k]?.toString().trim();
+        if (v != null &&
+            v.isNotEmpty &&
+            v != 'null' &&
+            v != 'None' &&
+            v != '—' &&
+            v != '-') {
+          return v;
+        }
+      }
+    }
+  }
+
+  final desc = r.description.trim();
+  if (desc.isNotEmpty && desc != 'null' && desc != 'None' && desc != '—') {
+    return desc;
+  }
+
+  return '—';
+}
+
 final Map<String, ModuleRecord> _pendingRecordCache = {};
 
 void cachePendingModuleRecord(ModuleRecord r) {
@@ -233,7 +329,23 @@ Map<String, String> pendingModuleRecordToTableRow(
     'sections': _sectionsLine(r),
     'accused': r.accused.trim().isEmpty ? '—' : r.accused.trim(),
     'io': io.isEmpty ? '—' : io,
-    'station': r.stationName.trim().isEmpty ? '—' : r.stationName.trim(),
+    'reason': _pendingReasonLine(r),
+    'station': r.stationName.trim().isNotEmpty
+        ? r.stationName.trim()
+        : (((r.extraFields['station_name'] ??
+                    r.extraFields['police_station'] ??
+                    r.extraFields['station'] ??
+                    '')
+                .toString()
+                .trim()
+                .isNotEmpty)
+            ? (r.extraFields['station_name'] ??
+                    r.extraFields['police_station'] ??
+                    r.extraFields['station'] ??
+                    '')
+                .toString()
+                .trim()
+            : '—'),
     'head': dynamicHead,
     'victim_head': dynamicHead,
     'victim_name': _victimNamesLine(r),

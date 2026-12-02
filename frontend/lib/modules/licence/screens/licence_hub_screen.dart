@@ -19,6 +19,8 @@ import '../../../utils/pdf_unicode_fonts.dart';
 import '../../../utils/excel_export_helper.dart';
 import '../../../utils/translation_helper.dart';
 import '../../../widgets/module_hub_screen_app_bar.dart';
+import '../../../widgets/modern_date_filter_calendar.dart';
+import '../../../widgets/sub_tab_host.dart';
 
 class LicenceHubScreen extends StatefulWidget {
   final String stationName;
@@ -69,35 +71,11 @@ class _LicenceHubScreenState extends State<LicenceHubScreen> {
 
   // ── Date Filter Helpers ───────────────────────────────────────────────────
 
-  void _applyDatePreset(String label, DateTimeRange? range) {
-    setState(() {
-      _datePresetLabel = range == null ? null : label;
-      _selectedDateRange = range;
-    });
-  }
-
   void _clearDateFilter() {
     setState(() {
       _datePresetLabel = null;
       _selectedDateRange = null;
     });
-  }
-
-  Future<void> _pickCustomDateRange() async {
-    final now = DateTime.now();
-    final picked = await showDateRangePicker(
-      context: context,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(now.year + 2),
-      initialDateRange: _selectedDateRange,
-    );
-    if (picked != null) {
-      setState(() {
-        _selectedDateRange = picked;
-        _datePresetLabel =
-            '${DateFormat('dd MMM').format(picked.start)} – ${DateFormat('dd MMM yyyy').format(picked.end)}';
-      });
-    }
   }
 
   // ── Filtering Logic ───────────────────────────────────────────────────────
@@ -345,6 +323,7 @@ class _LicenceHubScreenState extends State<LicenceHubScreen> {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          ...SubTabHost.strip(context),
           // 1. Top Metric Cards (Total Received, Approved, Rejected, Returned, Pending)
           Container(
             color: Colors.white,
@@ -382,7 +361,7 @@ class _LicenceHubScreenState extends State<LicenceHubScreen> {
                   child: TextField(
                     controller: _searchCtrl,
                     style: GoogleFonts.poppins(
-                        fontSize: 12.5, color: AppColors.navyDark),
+                        fontSize: 13.0, color: AppColors.navyDark),
                     decoration: InputDecoration(
                       isDense: true,
                       filled: true,
@@ -487,216 +466,20 @@ class _LicenceHubScreenState extends State<LicenceHubScreen> {
   // ── Date Preset Menu Widget ───────────────────────────────────────────────
 
   Widget _buildDateFilterMenu(BuildContext context) {
-    final hasFilter = _selectedDateRange != null;
-    final now = DateTime.now();
-
-    return PopupMenuButton<String>(
-      tooltip: TranslationHelper.translate(context, 'Filter by Date'),
-      onSelected: (val) {
-        switch (val) {
-          case 'all':
-            _clearDateFilter();
-            break;
-          case 'under_1_month':
-            _applyDatePreset(
-              'Under 1 month',
-              DateTimeRange(
-                start: now.subtract(const Duration(days: 30)),
-                end: now,
-              ),
-            );
-            break;
-          case '1_to_3_months':
-            _applyDatePreset(
-              '1 to 3 months',
-              DateTimeRange(
-                start: now.subtract(const Duration(days: 90)),
-                end: now.subtract(const Duration(days: 30)),
-              ),
-            );
-            break;
-          case '3_to_6_months':
-            _applyDatePreset(
-              '3 to 6 months',
-              DateTimeRange(
-                start: now.subtract(const Duration(days: 180)),
-                end: now.subtract(const Duration(days: 90)),
-              ),
-            );
-            break;
-          case '6_to_12_months':
-            _applyDatePreset(
-              '6 to 12 months',
-              DateTimeRange(
-                start: now.subtract(const Duration(days: 365)),
-                end: now.subtract(const Duration(days: 180)),
-              ),
-            );
-            break;
-          case 'more_than_1_year':
-            _applyDatePreset(
-              'More than 1 year',
-              DateTimeRange(
-                start: DateTime(2000),
-                end: now.subtract(const Duration(days: 365)),
-              ),
-            );
-            break;
-          case 'custom':
-            _pickCustomDateRange();
-            break;
-        }
+    return ModernDateFilterCalendar(
+      selectedDateRange: _selectedDateRange,
+      datePresetLabel: _datePresetLabel,
+      onDateRangeChanged: (range) {
+        setState(() {
+          _selectedDateRange = range;
+          if (range == null) _datePresetLabel = null;
+        });
       },
-      itemBuilder: (ctx) => [
-        PopupMenuItem(
-          value: 'all',
-          child: Row(
-            children: [
-              Icon(
-                _selectedDateRange == null
-                    ? Icons.check_circle_rounded
-                    : Icons.circle_outlined,
-                size: 16,
-                color: _selectedDateRange == null
-                    ? AppColors.navyMid
-                    : AppColors.lightSubText,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                TranslationHelper.translate(ctx, 'All Dates'),
-                style: GoogleFonts.poppins(
-                  fontSize: 13,
-                  fontWeight: _selectedDateRange == null
-                      ? FontWeight.w600
-                      : FontWeight.w500,
-                  color: AppColors.navyDark,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const PopupMenuDivider(),
-        _buildDateMenuItem(
-          ctx,
-          value: 'under_1_month',
-          label: 'Under 1 month',
-        ),
-        _buildDateMenuItem(
-          ctx,
-          value: '1_to_3_months',
-          label: '1 to 3 months',
-        ),
-        _buildDateMenuItem(
-          ctx,
-          value: '3_to_6_months',
-          label: '3 to 6 months',
-        ),
-        _buildDateMenuItem(
-          ctx,
-          value: '6_to_12_months',
-          label: '6 to 12 months',
-        ),
-        _buildDateMenuItem(
-          ctx,
-          value: 'more_than_1_year',
-          label: 'More than 1 year',
-        ),
-        const PopupMenuDivider(),
-        PopupMenuItem(
-          value: 'custom',
-          child: Row(
-            children: [
-              const Icon(
-                Icons.date_range_rounded,
-                size: 16,
-                color: AppColors.navyMid,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                TranslationHelper.translate(ctx, 'Custom Date Range...'),
-                style: GoogleFonts.poppins(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.navyMid,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-      child: Container(
-        height: 38,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        decoration: BoxDecoration(
-          color: hasFilter ? const Color(0xFFEFF6FF) : Colors.white,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color:
-                hasFilter ? const Color(0xFF3B82F6) : const Color(0xFFCBD5E1),
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.calendar_month_rounded,
-              size: 16,
-              color:
-                  hasFilter ? const Color(0xFF1E40AF) : AppColors.lightSubText,
-            ),
-            const SizedBox(width: 6),
-            Text(
-              _datePresetLabel ??
-                  TranslationHelper.translate(context, 'Date Filter'),
-              style: GoogleFonts.poppins(
-                fontSize: 12,
-                fontWeight: hasFilter ? FontWeight.w600 : FontWeight.w500,
-                color: hasFilter ? const Color(0xFF1E40AF) : AppColors.navyDark,
-              ),
-            ),
-            if (hasFilter) ...[
-              const SizedBox(width: 4),
-              InkWell(
-                onTap: _clearDateFilter,
-                child: const Icon(Icons.close_rounded,
-                    size: 14, color: Color(0xFFDC2626)),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  PopupMenuItem<String> _buildDateMenuItem(
-    BuildContext context, {
-    required String value,
-    required String label,
-  }) {
-    final isSelected = _datePresetLabel == label;
-
-    return PopupMenuItem<String>(
-      value: value,
-      child: Row(
-        children: [
-          Icon(
-            isSelected ? Icons.check_circle_rounded : Icons.circle_outlined,
-            size: 16,
-            color: isSelected ? AppColors.navyMid : AppColors.lightSubText,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              TranslationHelper.translate(context, label),
-              style: GoogleFonts.poppins(
-                fontSize: 13,
-                fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                color: isSelected ? AppColors.navyMid : AppColors.navyDark,
-              ),
-            ),
-          ),
-        ],
-      ),
+      onPresetLabelChanged: (preset) {
+        setState(() {
+          _datePresetLabel = preset;
+        });
+      },
     );
   }
 
@@ -769,7 +552,7 @@ class _LicenceHubScreenState extends State<LicenceHubScreen> {
                   child: Text(
                     opt.displayName,
                     style: GoogleFonts.poppins(
-                      fontSize: 12.5,
+                      fontSize: 12.0,
                       fontWeight:
                           isSelected ? FontWeight.w600 : FontWeight.w400,
                       color: AppColors.navyDark,
@@ -958,12 +741,22 @@ class _LicenceHubScreenState extends State<LicenceHubScreen> {
   Widget _buildTable(BuildContext context, List<ModuleRecord> records) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final tableMinWidth = math.max(880.0, constraints.maxWidth - 32);
+        final isMobile = constraints.maxWidth < 600;
+        final availW = constraints.maxWidth - (isMobile ? 24.0 : 32.0);
+        final tableMinWidth = math.max(isMobile ? 600.0 : 880.0, availW);
+
+        // On mobile phone view, compute name column widths so that the 4th column
+        // ('Licence/NOC') is visibly "half cut" (~65-75px peeking on the right edge),
+        // making it immediately obvious to the user that the table is horizontally scrollable.
+        final double nameColMaxW =
+            isMobile ? math.max(82.0, (availW - 145.0) / 2) : 200.0;
+        final double colSpacing = isMobile ? 12.0 : 28.0;
+        final double horizMargin = isMobile ? 10.0 : 24.0;
 
         return Scrollbar(
           thumbVisibility: true,
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
+            padding: EdgeInsets.all(isMobile ? 12 : 16),
             child: Container(
               width: double.infinity,
               decoration: BoxDecoration(
@@ -988,18 +781,19 @@ class _LicenceHubScreenState extends State<LicenceHubScreen> {
                     ),
                     child: DataTable(
                       showCheckboxColumn: false,
-                      columnSpacing: 28,
+                      columnSpacing: colSpacing,
+                      horizontalMargin: horizMargin,
                       headingRowColor:
-                          WidgetStateProperty.all(const Color(0xFFF8FAFC)),
+                          WidgetStateProperty.all(AppColors.navyMid),
                       headingTextStyle: GoogleFonts.poppins(
-                        fontSize: 12,
+                        fontSize: isMobile ? 11.5 : 12,
                         fontWeight: FontWeight.w700,
-                        color: AppColors.navyDark,
+                        color: Colors.white,
                       ),
                       dataRowMinHeight: 52,
                       dataRowMaxHeight: 64,
                       dataTextStyle: GoogleFonts.poppins(
-                        fontSize: 12,
+                        fontSize: isMobile ? 11.5 : 12,
                         color: AppColors.navyDark,
                       ),
                       columns: [
@@ -1008,16 +802,30 @@ class _LicenceHubScreenState extends State<LicenceHubScreen> {
                               Text(TranslationHelper.translate(context, 'Sr.')),
                         ),
                         DataColumn(
-                          label: Text(TranslationHelper.translate(
-                              context, 'Applicant Name')),
+                          label: ConstrainedBox(
+                            constraints: BoxConstraints(maxWidth: nameColMaxW),
+                            child: Text(
+                              TranslationHelper.translate(
+                                  context, 'Applicant Name'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
                         ),
                         DataColumn(
-                          label: Text(TranslationHelper.translate(
-                              context, 'Business Name')),
+                          label: ConstrainedBox(
+                            constraints: BoxConstraints(maxWidth: nameColMaxW),
+                            child: Text(
+                              TranslationHelper.translate(
+                                  context, 'Business Name'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
                         ),
                         DataColumn(
-                          label: Text(TranslationHelper.translate(
-                              context, 'Licence / NOC Type')),
+                          label: Text(TranslationHelper.translate(context,
+                              isMobile ? 'Licence/NOC' : 'Licence / NOC Type')),
                         ),
                         DataColumn(
                           label: Text(TranslationHelper.translate(
@@ -1070,24 +878,41 @@ class _LicenceHubScreenState extends State<LicenceHubScreen> {
                               ),
                             ),
                             DataCell(
-                              Text(
-                                applicantName.isNotEmpty ? applicantName : '—',
-                                style: GoogleFonts.poppins(
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.navyDark,
+                              ConstrainedBox(
+                                constraints:
+                                    BoxConstraints(maxWidth: nameColMaxW),
+                                child: Text(
+                                  applicantName.isNotEmpty
+                                      ? applicantName
+                                      : '—',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.poppins(
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.navyDark,
+                                  ),
                                 ),
                               ),
                             ),
                             DataCell(
-                              Text(
-                                businessName.isNotEmpty ? businessName : '—',
-                                style: GoogleFonts.poppins(
-                                  color: AppColors.navyDark,
+                              ConstrainedBox(
+                                constraints:
+                                    BoxConstraints(maxWidth: nameColMaxW),
+                                child: Text(
+                                  businessName.isNotEmpty ? businessName : '—',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.poppins(
+                                    color: AppColors.navyDark,
+                                  ),
                                 ),
                               ),
                             ),
                             DataCell(
                               Container(
+                                constraints: BoxConstraints(
+                                  maxWidth: isMobile ? 120.0 : 220.0,
+                                ),
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 8, vertical: 3),
                                 decoration: BoxDecoration(
@@ -1096,8 +921,10 @@ class _LicenceHubScreenState extends State<LicenceHubScreen> {
                                 ),
                                 child: Text(
                                   licenceType.isNotEmpty ? licenceType : '—',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: GoogleFonts.poppins(
-                                    fontSize: 11.5,
+                                    fontSize: 12.0,
                                     fontWeight: FontWeight.w500,
                                     color: AppColors.navyMid,
                                   ),
@@ -1141,7 +968,7 @@ class _LicenceHubScreenState extends State<LicenceHubScreen> {
                                       style: GoogleFonts.poppins(
                                         fontSize: 11.5,
                                         fontWeight: FontWeight.w600,
-                                        color: statusFg,
+                                        color: AppColors.navyDark,
                                       ),
                                     ),
                                   ],

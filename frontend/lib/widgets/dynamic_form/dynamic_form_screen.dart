@@ -19,6 +19,7 @@ import '../../screens/transfer_case_form_screen.dart';
 import 'dynamic_control_factory.dart'
     show panInputFormatters, panValidationError;
 import 'dynamic_field_model.dart';
+import 'dynamic_repeater_value.dart';
 import 'dynamic_section_builder.dart';
 import '../repeating_cascading_charges_selector.dart';
 import '../../services/dynamic_options_service.dart';
@@ -97,41 +98,103 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
   final Map<String, TextEditingController> _controllers = {};
   final Map<String, dynamic> _values = {};
 
-  // Accordion state: in Edit mode, single section open at a time.
-  // In View / Read-Only mode, all sections start expanded so the entire case record is immediately visible.
-  String? _expandedSectionKey;
+  // Every section starts open, in edit and view mode alike, so all entered
+  // data is visible; a section stays closed only when the user closes it.
   final Set<String> _collapsedReadOnlySections = {};
   bool _readOnlyAllCollapsed = false;
   bool _isHydrated = false;
   bool _isGeneratingPdf = false;
+  bool _isSubmitting = false;
+
+  // Common form steps: 0 Case & people, 1 Investigation, 2 Court & closure
+  int _formStep = 0;
+
+  /// Sub-step shown within the current step (0 = x.1).
+  int _formSub = 0;
+
+  /// Step layout: section cards drop their own border and margin, since
+  /// they sit inside the folder-tab panel.
+  bool _flatSectionCards = false;
+
+  /// Sections that had an empty required field at the last Submit (shown
+  /// with a red ! in the section list until filled).
+  final Set<String> _errorSections = {};
+
+  /// Sub-steps from the last build, to jump to a section with an error.
+  List<List<_SubStep>> _lastSteps = const [];
+
+  final Map<int, GlobalKey> _stepTabKeys = {};
+
+  void _goTo(int step, int sub) {
+    setState(() {
+      _untickBoxesWithoutDate();
+      _formStep = step;
+      _formSub = sub;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _stepTabKeys[step]?.currentContext;
+      if (ctx != null && ctx.mounted) {
+        Scrollable.ensureVisible(
+          ctx,
+          alignment: 0.5,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeInOut,
+        );
+      }
+    });
+  }
+
+  /// Checkboxes that need their date ("<key>_date", shown inside the
+  /// box's card once ticked): Murder Post-Mortem & FSL.
+  static const _boxesNeedingDate = [
+    'murder_postmortem',
+    'murder_pm_report',
+    'murder_viscera_fsl',
+    'murder_fsl_report',
+  ];
+
+  /// On leaving a section, a box above that was ticked but left without
+  /// its date is unticked again.
+  void _untickBoxesWithoutDate() {
+    for (final k in _boxesNeedingDate) {
+      final v = _values[k];
+      final ticked = v == true || v == 'true' || v == 'Yes' || v == 1;
+      if (!ticked) continue;
+      final dateKey = '${k}_date';
+      final date = (_controllers[dateKey]?.text ?? _values[dateKey] ?? '')
+          .toString()
+          .trim();
+      if (date.isNotEmpty) continue;
+      _values[k] = false;
+      _controllers[k]?.text = '';
+      _values.remove(dateKey);
+    }
+  }
+
+  // Accused whose arrest & custody are shown; null = the first one
+  String? _focusedAccused;
+
+  /// Step layout shows one section at a time, so its sections are always
+  /// open (closing one would only leave a blank page)
+  bool get _sectionsAlwaysOpen => !widget.sectionsInDisplayOrder;
 
   bool _isSectionExpanded(String sectionKey) {
-    if (widget.readOnly) {
-      if (_readOnlyAllCollapsed) return false;
-      return !_collapsedReadOnlySections.contains(sectionKey);
-    }
-    return _expandedSectionKey == sectionKey;
+    if (_sectionsAlwaysOpen) return true;
+    if (_readOnlyAllCollapsed) return false;
+    return !_collapsedReadOnlySections.contains(sectionKey);
   }
 
   void _toggleSection(String sectionKey) {
+    if (_sectionsAlwaysOpen) return;
     setState(() {
-      if (widget.readOnly) {
-        if (_readOnlyAllCollapsed) {
-          _readOnlyAllCollapsed = false;
-          _collapsedReadOnlySections.clear();
-        }
-        if (_collapsedReadOnlySections.contains(sectionKey)) {
-          _collapsedReadOnlySections.remove(sectionKey);
-        } else {
-          _collapsedReadOnlySections.add(sectionKey);
-        }
+      if (_readOnlyAllCollapsed) {
+        _readOnlyAllCollapsed = false;
+        _collapsedReadOnlySections.clear();
+      }
+      if (_collapsedReadOnlySections.contains(sectionKey)) {
+        _collapsedReadOnlySections.remove(sectionKey);
       } else {
-        if (_expandedSectionKey == sectionKey) {
-          _expandedSectionKey = null; // Collapse if tapped again
-        } else {
-          _expandedSectionKey =
-              sectionKey; // Open this section, auto-collapse all others
-        }
+        _collapsedReadOnlySections.add(sectionKey);
       }
     });
   }
@@ -139,12 +202,6 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
   bool get _chargesSectionExpanded =>
       _isSectionExpanded('Acts & Sections Filed');
   bool get _accusedSectionExpanded => _isSectionExpanded('Accused');
-  bool get _suspectedAccusedSectionExpanded =>
-      _isSectionExpanded('Suspected Accused');
-  bool get _unidentifiedAccusedSectionExpanded =>
-      _isSectionExpanded('Unidentified Accused');
-  bool get _unknownAccusedSectionExpanded =>
-      _isSectionExpanded('Unknown Accused');
   bool get _arrestSectionExpanded => _isSectionExpanded('Arrest');
   bool get _dischargeSectionExpanded => _isSectionExpanded('Discharge Accused');
   bool get _preventiveSectionExpanded =>
@@ -167,6 +224,36 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
 
   // Unknown Accused state
   final List<Map<String, dynamic>> _unknownAccusedList = [];
+
+  // Accused types ticked in the Accused card's type dropdown. A type that
+  // already has people in it counts as ticked even if not in this set.
+  final Set<String> _pickedAccusedTypes = {};
+
+  // The one accused type being added / edited now (the type dropdown picks
+  // one at a time). People of other types are kept, just not shown.
+  String? _activeAccusedType;
+
+  // The accused-type person open for editing. Other filled people collapse
+  // to their one-line header; adding a person opens it and folds the rest.
+  Map<String, dynamic>? _openPerson;
+
+  bool _personFilled(Map<String, dynamic> p) => [
+        'name',
+        'approximate_age',
+        'height',
+        'skin_colour',
+        'identification_mark',
+        'description',
+      ].any((k) => (p[k]?.toString().trim() ?? '').isNotEmpty);
+
+  /// Parent-controlled collapse for a person card (null = card decides,
+  /// as in read-only view).
+  bool? _personCollapsed(Map<String, dynamic> p) =>
+      widget.readOnly ? null : _personFilled(p) && !identical(p, _openPerson);
+
+  void _togglePerson(Map<String, dynamic> p) => setState(() {
+        _openPerson = (_personCollapsed(p) ?? false) ? p : null;
+      });
 
   // Arrest state
   final List<Map<String, dynamic>> _arrestRecordsList = [];
@@ -1721,8 +1808,17 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     if (val == null) return;
     final cleanKey = key.trim();
     if (cleanKey.isEmpty) return;
+    // A repeater's rows may come back as text (JSON, or the server's
+    // Python-style text): read as rows; other text is an older typed answer
+    final isRepeater = _formDef?.fields
+            .any((f) => f.fieldKey == cleanKey && f.fieldType == 'repeater') ??
+        false;
+    if (isRepeater && val is String) {
+      final saved = RepeaterValue.parse(val);
+      val = saved.legacyText ?? saved.rows;
+    }
     // Junk strings from older saves (serialized maps, 'null', '[]') are not shown
-    if (val is! List && val is! Map) {
+    if (!isRepeater && val is! List && val is! Map) {
       final rawTrimmed = val.toString().trim();
       if (rawTrimmed.startsWith('[{') ||
           rawTrimmed.startsWith('{') ||
@@ -1879,11 +1975,61 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
   }
 
   Future<void> _submitForm() async {
+    if (_isSubmitting) return;
     if (!_formKey.currentState!.validate()) {
+      DynamicFieldDef? firstErrorField;
+      for (final f in _formDef?.fields ?? <DynamicFieldDef>[]) {
+        if (f.isRequired && _isFieldVisible(f)) {
+          final ctrl = _controllers[f.fieldKey];
+          final val = ctrl?.text.trim() ?? _values[f.fieldKey];
+          final isEmpty = val == null ||
+              (val is String && val.trim().isEmpty) ||
+              (val is List && val.isEmpty);
+          if (isEmpty) {
+            firstErrorField = f;
+            break;
+          }
+        }
+      }
+
+      final missingSections = <String>{
+        for (final f in _formDef?.fields ?? <DynamicFieldDef>[])
+          if (f.isRequired &&
+              _isFieldVisible(f) &&
+              _fieldEmpty(f) &&
+              (f.section ?? '').isNotEmpty)
+            f.section!,
+      };
+      setState(() => _errorSections
+        ..clear()
+        ..addAll(missingSections));
+
+      if (firstErrorField != null) {
+        final sec = firstErrorField.section;
+        if (sec != null && sec.isNotEmpty) {
+          setState(() {
+            _collapsedReadOnlySections.remove(sec);
+            _readOnlyAllCollapsed = false;
+            _formStep = _stepOfSection(sec);
+            _formSub = 0;
+            for (var i = 0; i < _lastSteps.length; i++) {
+              final j = _lastSteps[i].indexWhere((x) => x.keys.contains(sec));
+              if (j >= 0) {
+                _formStep = i;
+                _formSub = j;
+                break;
+              }
+            }
+          });
+        }
+      }
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Please fill the required fields and fix the ones marked in red.',
+            firstErrorField != null
+                ? 'Please fill required field: ${firstErrorField.fieldLabel}'
+                : 'Please fill the required fields and fix the ones marked in red.',
             style: GoogleFonts.poppins(),
           ),
           backgroundColor: AppColors.dangerRed,
@@ -1892,795 +2038,810 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       return;
     }
 
-    final auth = context.read<AuthProvider>();
-    final caseNo = _controllers['cr_number']?.text.trim() ??
-        _controllers['crNo']?.text.trim() ??
-        _controllers['case_number']?.text.trim() ??
-        widget.existingRecord?.caseNumber ??
-        'CR/${DateTime.now().millisecondsSinceEpoch}';
+    setState(() => _isSubmitting = true);
+    try {
+      final auth = context.read<AuthProvider>();
+      final caseNo = _controllers['cr_number']?.text.trim() ??
+          _controllers['crNo']?.text.trim() ??
+          _controllers['case_number']?.text.trim() ??
+          widget.existingRecord?.caseNumber ??
+          'CR/${DateTime.now().millisecondsSinceEpoch}';
 
-    final title = _controllers['title']?.text.trim().isNotEmpty == true
-        ? _controllers['title']!.text.trim()
-        : '${widget.subCategory ?? widget.moduleLabel} $caseNo';
+      final title = _controllers['title']?.text.trim().isNotEmpty == true
+          ? _controllers['title']!.text.trim()
+          : '${widget.subCategory ?? widget.moduleLabel} $caseNo';
 
-    final loc = _controllers['crime_spot_address']?.text.trim() ??
-        _controllers['spotAddress']?.text.trim() ??
-        _controllers['location']?.text.trim() ??
-        '';
+      final loc = _controllers['crime_spot_address']?.text.trim() ??
+          _controllers['spotAddress']?.text.trim() ??
+          _controllers['location']?.text.trim() ??
+          '';
 
-    final complainant = _controllers['complainant_name']?.text.trim() ??
-        _controllers['complainant']?.text.trim() ??
-        '';
+      final complainant = _controllers['complainant_name']?.text.trim() ??
+          _controllers['complainant']?.text.trim() ??
+          '';
 
-    final accused = _accusedList.isNotEmpty
-        ? _accusedList
-            .map((a) => _sanitizeName(a['name']))
-            .where((n) => n.isNotEmpty)
-            .join(', ')
-        : _sanitizeName(_controllers['accused_name']?.text ??
-            _controllers['accused']?.text);
+      final accused = _accusedList.isNotEmpty
+          ? _accusedList
+              .map((a) => _sanitizeName(a['name']))
+              .where((n) => n.isNotEmpty)
+              .join(', ')
+          : _sanitizeName(_controllers['accused_name']?.text ??
+              _controllers['accused']?.text);
 
-    final List<Map<String, dynamic>> finalAccusedList = [];
-    if (_accusedList.isNotEmpty) {
-      for (final a in _accusedList) {
-        finalAccusedList.add(Map<String, dynamic>.from(a));
+      final List<Map<String, dynamic>> finalAccusedList = [];
+      if (_accusedList.isNotEmpty) {
+        for (final a in _accusedList) {
+          finalAccusedList.add(Map<String, dynamic>.from(a));
+        }
+      } else if (accused.isNotEmpty) {
+        finalAccusedList.add({
+          'name': accused,
+          'age': _controllers['accused_age']?.text.trim(),
+          'gender': _values['accused_gender'] ??
+              _controllers['accused_gender']?.text.trim() ??
+              '',
+          'occupation': _controllers['accused_occupation']?.text.trim(),
+          'mobile': _controllers['accused_mobile']?.text.trim(),
+          'aadhaar': _controllers['accused_aadhaar']?.text.trim(),
+          'pan': _controllers['accused_pan']?.text.trim(),
+          'religion': _controllers['accused_religion']?.text.trim(),
+          'caste': _controllers['accused_caste']?.text.trim(),
+          'address': _controllers['accused_address']?.text.trim(),
+          'role': 'accused',
+        });
       }
-    } else if (accused.isNotEmpty) {
-      finalAccusedList.add({
-        'name': accused,
-        'age': _controllers['accused_age']?.text.trim(),
-        'gender': _values['accused_gender'] ??
-            _controllers['accused_gender']?.text.trim() ??
-            '',
-        'occupation': _controllers['accused_occupation']?.text.trim(),
-        'mobile': _controllers['accused_mobile']?.text.trim(),
-        'aadhaar': _controllers['accused_aadhaar']?.text.trim(),
-        'pan': _controllers['accused_pan']?.text.trim(),
-        'religion': _controllers['accused_religion']?.text.trim(),
-        'caste': _controllers['accused_caste']?.text.trim(),
-        'address': _controllers['accused_address']?.text.trim(),
-        'role': 'accused',
-      });
-    }
 
-    // Prune any hidden fields before compiling payload
-    _pruneHiddenFields();
+      // Prune any hidden fields before compiling payload
+      _pruneHiddenFields();
 
-    // Compile dynamic extra fields values (dropping hidden fields)
-    final dynamicExtraVals = <String, dynamic>{};
-    for (final f in _formDef?.fields ?? <DynamicFieldDef>[]) {
-      if (f.fieldSource == 'custom' && _isFieldVisible(f)) {
-        final val = _controllers[f.fieldKey]?.text ?? _values[f.fieldKey];
-        if (val != null) {
-          dynamicExtraVals[f.fieldKey] = val;
+      // Compile dynamic extra fields values (dropping hidden fields)
+      final dynamicExtraVals = <String, dynamic>{};
+      for (final f in _formDef?.fields ?? <DynamicFieldDef>[]) {
+        if (f.fieldSource == 'custom' && _isFieldVisible(f)) {
+          // A repeater's rows live in _values; its text box copy is not kept
+          final val = f.fieldType == 'repeater'
+              ? _values[f.fieldKey]
+              : _controllers[f.fieldKey]?.text ?? _values[f.fieldKey];
+          if (val != null) {
+            dynamicExtraVals[f.fieldKey] = val;
+          }
         }
       }
-    }
 
-    // Capture all form field values (common and custom)
-    final allFormFields = <String, dynamic>{};
-    for (final entry in _controllers.entries) {
-      allFormFields[entry.key] = entry.value.text;
-    }
-    for (final entry in _values.entries) {
-      if (entry.value != null) {
-        allFormFields[entry.key] = entry.value;
+      // Capture all form field values (common and custom)
+      final allFormFields = <String, dynamic>{};
+      for (final entry in _controllers.entries) {
+        allFormFields[entry.key] = entry.value.text;
       }
-    }
-
-    // Arrest structure
-    final List<Map<String, dynamic>> finalArrestsList = [];
-    if (_arrestRecordsList.isNotEmpty) {
-      for (final a in _arrestRecordsList) {
-        finalArrestsList.add(Map<String, dynamic>.from(a));
+      for (final entry in _values.entries) {
+        if (entry.value != null) {
+          allFormFields[entry.key] = entry.value;
+        }
       }
-    } else {
-      final arrestedPerson =
-          _controllers['arrested_person_name']?.text.trim() ??
-              _values['arrested_person_name']?.toString().trim() ??
-              '';
-      if (arrestedPerson.isNotEmpty) {
-        finalArrestsList.add({
-          'arrested_person_name': arrestedPerson,
-          'person_name': arrestedPerson,
-          'name': arrestedPerson,
-          'arrest_datetime': _controllers['arrest_datetime']?.text.trim(),
-          'sec_47_48_bnss': _values['sec_47_48_bnss'] == true ||
-              _controllers['sec_47_48_bnss']?.text.toLowerCase() == 'true',
-          'relative_friend_name':
-              _controllers['relative_friend_name']?.text.trim(),
-          'relative_friend_relation':
-              _controllers['relative_friend_relation']?.text.trim(),
-          'release_on_notice': _values['release_on_notice'] == true ||
-              _controllers['release_on_notice']?.text.toLowerCase() == 'true',
-          'release_on_notice_datetime':
-              _controllers['release_on_notice_datetime']?.text.trim(),
-          'anticipatory_bail': _values['anticipatory_bail'] == true ||
-              _controllers['anticipatory_bail']?.text.toLowerCase() == 'true',
-          'anticipatory_bail_datetime':
-              _controllers['anticipatory_bail_datetime']?.text.trim(),
-          'death_of_accused': _values['death_of_accused'] == true ||
-              _controllers['death_of_accused']?.text.toLowerCase() == 'true',
-          'death_of_accused_datetime':
-              _controllers['death_of_accused_datetime']?.text.trim(),
-        });
+
+      // Arrest structure
+      final List<Map<String, dynamic>> finalArrestsList = [];
+      if (_arrestRecordsList.isNotEmpty) {
+        for (final a in _arrestRecordsList) {
+          finalArrestsList.add(Map<String, dynamic>.from(a));
+        }
+      } else {
+        final arrestedPerson =
+            _controllers['arrested_person_name']?.text.trim() ??
+                _values['arrested_person_name']?.toString().trim() ??
+                '';
+        if (arrestedPerson.isNotEmpty) {
+          finalArrestsList.add({
+            'arrested_person_name': arrestedPerson,
+            'person_name': arrestedPerson,
+            'name': arrestedPerson,
+            'arrest_datetime': _controllers['arrest_datetime']?.text.trim(),
+            'sec_47_48_bnss': _values['sec_47_48_bnss'] == true ||
+                _controllers['sec_47_48_bnss']?.text.toLowerCase() == 'true',
+            'relative_friend_name':
+                _controllers['relative_friend_name']?.text.trim(),
+            'relative_friend_relation':
+                _controllers['relative_friend_relation']?.text.trim(),
+            'release_on_notice': _values['release_on_notice'] == true ||
+                _controllers['release_on_notice']?.text.toLowerCase() == 'true',
+            'release_on_notice_datetime':
+                _controllers['release_on_notice_datetime']?.text.trim(),
+            'anticipatory_bail': _values['anticipatory_bail'] == true ||
+                _controllers['anticipatory_bail']?.text.toLowerCase() == 'true',
+            'anticipatory_bail_datetime':
+                _controllers['anticipatory_bail_datetime']?.text.trim(),
+            'death_of_accused': _values['death_of_accused'] == true ||
+                _controllers['death_of_accused']?.text.toLowerCase() == 'true',
+            'death_of_accused_datetime':
+                _controllers['death_of_accused_datetime']?.text.trim(),
+          });
+        }
       }
-    }
 
-    if (finalArrestsList.isNotEmpty) {
-      final first = finalArrestsList.first;
-      allFormFields['arrested_person_name'] = first['arrested_person_name'];
-      allFormFields['arrest_datetime'] = first['arrest_datetime'];
-      allFormFields['sec_47_48_bnss'] = first['sec_47_48_bnss'];
-      allFormFields['relative_friend_name'] = first['relative_friend_name'];
-      allFormFields['relative_friend_relation'] =
-          first['relative_friend_relation'];
-      allFormFields['release_on_notice'] = first['release_on_notice'];
-      allFormFields['release_on_notice_datetime'] =
-          first['release_on_notice_datetime'];
-      allFormFields['anticipatory_bail'] = first['anticipatory_bail'];
-      allFormFields['anticipatory_bail_datetime'] =
-          first['anticipatory_bail_datetime'];
-      allFormFields['death_of_accused'] = first['death_of_accused'];
-      allFormFields['death_of_accused_datetime'] =
-          first['death_of_accused_datetime'];
-    }
-    allFormFields['arrests'] = finalArrestsList;
-    allFormFields['arrest_records'] = finalArrestsList;
-
-    // Charges structure
-    final chargesMap = <String, Map<String, dynamic>>{};
-    var chSeq = 1;
-    for (final entry in _selectedCharges.entries) {
-      if (entry.value.isNotEmpty) {
-        chargesMap['charge-${chSeq++}'] = {
-          'act': entry.key,
-          'sections': entry.value.toList(),
-        };
+      if (finalArrestsList.isNotEmpty) {
+        final first = finalArrestsList.first;
+        allFormFields['arrested_person_name'] = first['arrested_person_name'];
+        allFormFields['arrest_datetime'] = first['arrest_datetime'];
+        allFormFields['sec_47_48_bnss'] = first['sec_47_48_bnss'];
+        allFormFields['relative_friend_name'] = first['relative_friend_name'];
+        allFormFields['relative_friend_relation'] =
+            first['relative_friend_relation'];
+        allFormFields['release_on_notice'] = first['release_on_notice'];
+        allFormFields['release_on_notice_datetime'] =
+            first['release_on_notice_datetime'];
+        allFormFields['anticipatory_bail'] = first['anticipatory_bail'];
+        allFormFields['anticipatory_bail_datetime'] =
+            first['anticipatory_bail_datetime'];
+        allFormFields['death_of_accused'] = first['death_of_accused'];
+        allFormFields['death_of_accused_datetime'] =
+            first['death_of_accused_datetime'];
       }
-    }
+      allFormFields['arrests'] = finalArrestsList;
+      allFormFields['arrest_records'] = finalArrestsList;
 
-    // Discharged Accused data
-    final dischargeByAccused = <String, bool>{};
-    final dischargeDetails = <String, Map<String, dynamic>>{};
-    final dischargesList = <Map<String, dynamic>>[];
-
-    for (final name in _dischargedAccusedList) {
-      final n = name.trim();
-      if (n.isNotEmpty) {
-        final dDate = _dischargeDateControllers[n]?.text.trim() ?? '';
-        dischargeByAccused[n] = true;
-        dischargeDetails[n] = {
-          'date': dDate,
-        };
-        dischargesList.add({
-          'name': n,
-          'is_discharged': true,
-          'discharge_date': dDate,
-          'date': dDate,
-        });
+      // Charges structure
+      final chargesMap = <String, Map<String, dynamic>>{};
+      var chSeq = 1;
+      for (final entry in _selectedCharges.entries) {
+        if (entry.value.isNotEmpty) {
+          chargesMap['charge-${chSeq++}'] = {
+            'act': entry.key,
+            'sections': entry.value.toList(),
+          };
+        }
       }
-    }
 
-    final List<Map<String, dynamic>> finalSuspectedList = [];
-    if (_suspectedAccusedList.isNotEmpty) {
-      for (final s in _suspectedAccusedList) {
-        finalSuspectedList.add(Map<String, dynamic>.from(s));
+      // Discharged Accused data
+      final dischargeByAccused = <String, bool>{};
+      final dischargeDetails = <String, Map<String, dynamic>>{};
+      final dischargesList = <Map<String, dynamic>>[];
+
+      for (final name in _dischargedAccusedList) {
+        final n = name.trim();
+        if (n.isNotEmpty) {
+          final dDate = _dischargeDateControllers[n]?.text.trim() ?? '';
+          dischargeByAccused[n] = true;
+          dischargeDetails[n] = {
+            'date': dDate,
+          };
+          dischargesList.add({
+            'name': n,
+            'is_discharged': true,
+            'discharge_date': dDate,
+            'date': dDate,
+          });
+        }
       }
-    } else {
-      final suspectedName =
-          _controllers['suspected_accused_name']?.text.trim() ??
-              _controllers['suspected_name']?.text.trim() ??
-              '';
-      if (suspectedName.isNotEmpty) {
-        finalSuspectedList.add({
-          'name': suspectedName,
-          'age': _controllers['suspected_accused_age']?.text.trim(),
-          'gender': _values['suspected_accused_gender'] ??
-              _controllers['suspected_accused_gender']?.text.trim() ??
-              '',
-          'occupation':
-              _controllers['suspected_accused_occupation']?.text.trim(),
-          'mobile': _controllers['suspected_accused_mobile']?.text.trim(),
-          'aadhaar': _controllers['suspected_accused_aadhaar']?.text.trim(),
-          'pan': _controllers['suspected_accused_pan']?.text.trim(),
-          'religion': _controllers['suspected_accused_religion']?.text.trim(),
-          'caste': _controllers['suspected_accused_caste']?.text.trim(),
-          'address': _controllers['suspected_accused_address']?.text.trim(),
-          'role': 'suspected_accused',
-        });
+
+      final List<Map<String, dynamic>> finalSuspectedList = [];
+      if (_suspectedAccusedList.isNotEmpty) {
+        for (final s in _suspectedAccusedList) {
+          finalSuspectedList.add(Map<String, dynamic>.from(s));
+        }
+      } else {
+        final suspectedName =
+            _controllers['suspected_accused_name']?.text.trim() ??
+                _controllers['suspected_name']?.text.trim() ??
+                '';
+        if (suspectedName.isNotEmpty) {
+          finalSuspectedList.add({
+            'name': suspectedName,
+            'age': _controllers['suspected_accused_age']?.text.trim(),
+            'gender': _values['suspected_accused_gender'] ??
+                _controllers['suspected_accused_gender']?.text.trim() ??
+                '',
+            'occupation':
+                _controllers['suspected_accused_occupation']?.text.trim(),
+            'mobile': _controllers['suspected_accused_mobile']?.text.trim(),
+            'aadhaar': _controllers['suspected_accused_aadhaar']?.text.trim(),
+            'pan': _controllers['suspected_accused_pan']?.text.trim(),
+            'religion': _controllers['suspected_accused_religion']?.text.trim(),
+            'caste': _controllers['suspected_accused_caste']?.text.trim(),
+            'address': _controllers['suspected_accused_address']?.text.trim(),
+            'role': 'suspected_accused',
+          });
+        }
       }
-    }
-    if (finalSuspectedList.isNotEmpty) {
-      final first = finalSuspectedList.first;
-      allFormFields['suspected_accused_name'] = first['name'];
-      allFormFields['suspected_accused_age'] = first['age'];
-      allFormFields['suspected_accused_gender'] = first['gender'];
-      allFormFields['suspected_accused_occupation'] = first['occupation'];
-      allFormFields['suspected_accused_mobile'] = first['mobile'];
-      allFormFields['suspected_accused_aadhaar'] = first['aadhaar'];
-      allFormFields['suspected_accused_pan'] = first['pan'];
-      allFormFields['suspected_accused_religion'] = first['religion'];
-      allFormFields['suspected_accused_caste'] = first['caste'];
-      allFormFields['suspected_accused_address'] = first['address'];
-    }
-    allFormFields['suspectedAccused'] = finalSuspectedList;
-    allFormFields['suspected_accused'] = finalSuspectedList;
-
-    // Unidentified Accused packaging
-    final List<Map<String, dynamic>> finalUnidentifiedList = [];
-    if (_unidentifiedAccusedList.isNotEmpty) {
-      for (final u in _unidentifiedAccusedList) {
-        finalUnidentifiedList.add(Map<String, dynamic>.from(u));
+      if (finalSuspectedList.isNotEmpty) {
+        final first = finalSuspectedList.first;
+        allFormFields['suspected_accused_name'] = first['name'];
+        allFormFields['suspected_accused_age'] = first['age'];
+        allFormFields['suspected_accused_gender'] = first['gender'];
+        allFormFields['suspected_accused_occupation'] = first['occupation'];
+        allFormFields['suspected_accused_mobile'] = first['mobile'];
+        allFormFields['suspected_accused_aadhaar'] = first['aadhaar'];
+        allFormFields['suspected_accused_pan'] = first['pan'];
+        allFormFields['suspected_accused_religion'] = first['religion'];
+        allFormFields['suspected_accused_caste'] = first['caste'];
+        allFormFields['suspected_accused_address'] = first['address'];
       }
-    } else {
-      final approxAge = _controllers['approximate_age']?.text.trim() ?? '';
-      final skinCol = _controllers['skin_colour']?.text.trim() ?? '';
-      final identMark = _controllers['identification_mark']?.text.trim() ?? '';
-      final desc = _controllers['description']?.text.trim() ?? '';
-      if (approxAge.isNotEmpty ||
-          skinCol.isNotEmpty ||
-          identMark.isNotEmpty ||
-          desc.isNotEmpty) {
-        finalUnidentifiedList.add({
-          'approximate_age': approxAge,
-          'gender': _values['unidentified_gender'] ??
-              _controllers['unidentified_gender']?.text.trim() ??
-              '',
-          'skin_colour': skinCol,
-          'possible_occupation':
-              _controllers['possible_occupation']?.text.trim() ?? '',
-          'identification_mark': identMark,
-          'height': _controllers['height']?.text.trim() ?? '',
-          'description': desc,
-          'address': _controllers['unidentified_address']?.text.trim() ?? '',
-          'role': 'unidentified_accused',
-        });
+      allFormFields['suspectedAccused'] = finalSuspectedList;
+      allFormFields['suspected_accused'] = finalSuspectedList;
+
+      // Unidentified Accused packaging
+      final List<Map<String, dynamic>> finalUnidentifiedList = [];
+      if (_unidentifiedAccusedList.isNotEmpty) {
+        for (final u in _unidentifiedAccusedList) {
+          finalUnidentifiedList.add(Map<String, dynamic>.from(u));
+        }
+      } else {
+        final approxAge = _controllers['approximate_age']?.text.trim() ?? '';
+        final skinCol = _controllers['skin_colour']?.text.trim() ?? '';
+        final identMark =
+            _controllers['identification_mark']?.text.trim() ?? '';
+        final desc = _controllers['description']?.text.trim() ?? '';
+        if (approxAge.isNotEmpty ||
+            skinCol.isNotEmpty ||
+            identMark.isNotEmpty ||
+            desc.isNotEmpty) {
+          finalUnidentifiedList.add({
+            'approximate_age': approxAge,
+            'gender': _values['unidentified_gender'] ??
+                _controllers['unidentified_gender']?.text.trim() ??
+                '',
+            'skin_colour': skinCol,
+            'possible_occupation':
+                _controllers['possible_occupation']?.text.trim() ?? '',
+            'identification_mark': identMark,
+            'height': _controllers['height']?.text.trim() ?? '',
+            'description': desc,
+            'address': _controllers['unidentified_address']?.text.trim() ?? '',
+            'role': 'unidentified_accused',
+          });
+        }
       }
-    }
-    if (finalUnidentifiedList.isNotEmpty) {
-      final first = finalUnidentifiedList.first;
-      allFormFields['approximate_age'] = first['approximate_age'];
-      allFormFields['unidentified_gender'] = first['gender'];
-      allFormFields['skin_colour'] = first['skin_colour'];
-      allFormFields['possible_occupation'] = first['possible_occupation'];
-      allFormFields['identification_mark'] = first['identification_mark'];
-      allFormFields['height'] = first['height'];
-      allFormFields['description'] = first['description'];
-    }
-    allFormFields['unidentifiedList'] = finalUnidentifiedList;
-    allFormFields['unidentified_accused'] = finalUnidentifiedList;
-
-    final isUnknown = _unknownAccusedList.isNotEmpty ||
-        _values['is_unknown_accused'] == true ||
-        _controllers['is_unknown_accused']?.text.toLowerCase() == 'true';
-    allFormFields['is_unknown_accused'] = isUnknown;
-    allFormFields['isUnknownAccused'] = isUnknown;
-    allFormFields['isUnknownUntraced'] = isUnknown;
-    allFormFields['unknown_accused'] = _unknownAccusedList;
-    allFormFields['unknownAccused'] = _unknownAccusedList;
-
-    // Procedural checklists (Panchanama)
-    final proceduralList = <Map<String, dynamic>>[];
-    final proceduralChecks = <String, bool>{};
-    final proceduralDates = <String, String>{};
-    for (final entry in _panchanamaKeyToName.entries) {
-      final key = entry.key;
-      final name = entry.value;
-      final isChecked = _values[key] == true ||
-          _controllers[key]?.text.toLowerCase() == 'true' ||
-          _values['chk$name'] == true;
-      final dt = _controllers['${key}_date']?.text.trim() ??
-          _values['${key}_date']?.toString().trim() ??
-          '';
-      if (isChecked) {
-        final effectiveDt = dt.isNotEmpty
-            ? dt
-            : DateFormat('dd/MM/yyyy HH:mm').format(DateTime.now());
-        proceduralChecks[name] = true;
-        proceduralDates[name] = effectiveDt;
-        proceduralList.add({
-          'item_name': name,
-          'is_checked': true,
-          'event_datetime': effectiveDt,
-        });
+      if (finalUnidentifiedList.isNotEmpty) {
+        final first = finalUnidentifiedList.first;
+        allFormFields['approximate_age'] = first['approximate_age'];
+        allFormFields['unidentified_gender'] = first['gender'];
+        allFormFields['skin_colour'] = first['skin_colour'];
+        allFormFields['possible_occupation'] = first['possible_occupation'];
+        allFormFields['identification_mark'] = first['identification_mark'];
+        allFormFields['height'] = first['height'];
+        allFormFields['description'] = first['description'];
       }
-    }
-    allFormFields['procedural_checklists'] = proceduralList;
-    allFormFields['proceduralChecks'] = proceduralChecks;
-    allFormFields['proceduralDates'] = proceduralDates;
+      allFormFields['unidentifiedList'] = finalUnidentifiedList;
+      allFormFields['unidentified_accused'] = finalUnidentifiedList;
 
-    // Preventive Action packaging
-    final List<Map<String, dynamic>> prevActionsToSubmit = [];
-    for (final item in _preventiveActionsList) {
-      final name = item['name']?.toString().trim() ?? '';
-      final actType = item['action_type']?.toString().trim() ?? '';
-      final actDate = item['action_date']?.toString().trim() ?? '';
-      final outward = item['outward_number']?.toString().trim() ?? '';
-      if (actType.isNotEmpty) {
-        final effectiveDate = actDate.isNotEmpty ? actDate : '';
-        prevActionsToSubmit.add({
-          'name': name,
-          'accusedName': name,
-          'person_name': name,
-          'existing_person_id': item['existing_person_id'] ?? item['person_id'],
-          'person_id': item['person_id'],
-          'action': actType,
-          'action_type': actType,
-          'actionDate': effectiveDate,
-          'action_date': effectiveDate,
-          'outwardNumber': outward,
-          'outward_number': outward,
-          'bond_date': item['bond_date'],
-          'bondDate': item['bond_date'],
-          'bond_cancellation_date': item['bond_cancellation_date'],
-          'bondCancellationDate': item['bond_cancellation_date'],
-          'preventive_number': item['preventive_number'],
-          'preventiveNumber': item['preventive_number'],
-        });
-      }
-    }
+      final isUnknown = _unknownAccusedList.isNotEmpty ||
+          _values['is_unknown_accused'] == true ||
+          _controllers['is_unknown_accused']?.text.toLowerCase() == 'true';
+      allFormFields['is_unknown_accused'] = isUnknown;
+      allFormFields['isUnknownAccused'] = isUnknown;
+      allFormFields['isUnknownUntraced'] = isUnknown;
+      allFormFields['unknown_accused'] = _unknownAccusedList;
+      allFormFields['unknownAccused'] = _unknownAccusedList;
 
-    // Fallback if list was empty but individual controllers were filled
-    if (prevActionsToSubmit.isEmpty) {
-      final prevType = _controllers['preventive_action_type']?.text.trim() ??
-          _values['preventive_action_type']?.toString().trim() ??
-          '';
-      final prevDate = _controllers['preventive_action_date']?.text.trim() ??
-          _values['preventive_action_date']?.toString().trim() ??
-          '';
-      final prevOutward = _controllers['preventive_outward_no']?.text.trim() ??
-          _values['preventive_outward_no']?.toString().trim() ??
-          '';
-      if (prevType.isNotEmpty) {
-        final effectiveDate = prevDate.isNotEmpty ? prevDate : '';
-        prevActionsToSubmit.add({
-          'name': accused,
-          'accusedName': accused,
-          'person_name': accused,
-          'action': prevType,
-          'action_type': prevType,
-          'actionDate': effectiveDate,
-          'action_date': effectiveDate,
-          'outwardNumber': prevOutward,
-          'outward_number': prevOutward,
-        });
-      }
-    }
-
-    if (prevActionsToSubmit.isNotEmpty) {
-      final first = prevActionsToSubmit.first;
-      allFormFields['preventive_action_type'] = first['action_type'];
-      allFormFields['preventive_action_date'] = first['action_date'];
-      allFormFields['preventive_outward_no'] = first['outward_number'];
-      allFormFields['preventive_action_outward_no'] = first['outward_number'];
-      allFormFields['preventive_actions'] = prevActionsToSubmit;
-      allFormFields['preventive_action_items'] = prevActionsToSubmit;
-      allFormFields['preventive'] = {
-        'items': prevActionsToSubmit,
-        'actions': prevActionsToSubmit,
-        'action': first['action_type'],
-        'action_type': first['action_type'],
-        'actionDate': first['action_date'],
-        'action_date': first['action_date'],
-        'outwardNumber': first['outward_number'],
-        'outward_number': first['outward_number'],
-      };
-    } else {
-      allFormFields['preventive_actions'] = [];
-      allFormFields['preventive_action_items'] = [];
-    }
-
-    // Remand & Custody packaging
-    final List<Map<String, dynamic>> custodyToSubmit = [];
-    for (final item in _custodyRecordsList) {
-      final name = item['name']?.toString().trim() ?? '';
-      if (name.isNotEmpty) {
-        custodyToSubmit.add({
-          'name': name,
-          'accusedName': name,
-          'person_name': name,
-          'pcr_days': item['pcr_days']?.toString().trim(),
-          'pcrDays': item['pcr_days']?.toString().trim(),
-          'mcr': item['mcr'] == true,
-          'isMcr': item['mcr'] == true,
-          'pr_bond': item['pr_bond'] == true,
-          'isPrBond': item['pr_bond'] == true,
-          'pr_bond_date': item['pr_bond_date']?.toString().trim(),
-          'prBondDate': item['pr_bond_date']?.toString().trim(),
-          'bail': item['bail'] == true,
-          'isBail': item['bail'] == true,
-          'surety_name': item['surety_name']?.toString().trim(),
-          'suretyName': item['surety_name']?.toString().trim(),
-          'surety_age': item['surety_age']?.toString().trim(),
-          'suretyAge': item['surety_age']?.toString().trim(),
-          'surety_gender': item['surety_gender']?.toString().trim(),
-          'suretyGender': item['surety_gender']?.toString().trim(),
-          'surety_occupation': item['surety_occupation']?.toString().trim(),
-          'suretyOccupation': item['surety_occupation']?.toString().trim(),
-          'surety_mobile': item['surety_mobile']?.toString().trim(),
-          'suretyMobile': item['surety_mobile']?.toString().trim(),
-          'surety_aadhaar': item['surety_aadhaar']?.toString().trim(),
-          'suretyAadhaar': item['surety_aadhaar']?.toString().trim(),
-          'surety_pan': item['surety_pan']?.toString().trim(),
-          'suretyPan': item['surety_pan']?.toString().trim(),
-          'surety_address': item['surety_address']?.toString().trim(),
-          'suretyAddress': item['surety_address']?.toString().trim(),
-          'surety_relation': item['surety_relation']?.toString().trim(),
-          'suretyRelation': item['surety_relation']?.toString().trim(),
-          'relation_with_accused': item['surety_relation']?.toString().trim(),
-          'jail': item['jail'] == true,
-          'isJail': item['jail'] == true,
-          'jail_date': item['jail_date']?.toString().trim(),
-          'jailDate': item['jail_date']?.toString().trim(),
-        });
-      }
-    }
-
-    if (custodyToSubmit.isNotEmpty) {
-      final first = custodyToSubmit.first;
-      allFormFields['pcr_days'] = first['pcr_days'];
-      allFormFields['mcr'] = first['mcr'];
-      allFormFields['pr_bond'] = first['pr_bond'];
-      allFormFields['pr_bond_date'] = first['pr_bond_date'];
-      allFormFields['bail'] = first['bail'];
-      allFormFields['surety_name'] = first['surety_name'];
-      allFormFields['surety_age'] = first['surety_age'];
-      allFormFields['surety_gender'] = first['surety_gender'];
-      allFormFields['surety_occupation'] = first['surety_occupation'];
-      allFormFields['surety_mobile'] = first['surety_mobile'];
-      allFormFields['surety_aadhaar'] = first['surety_aadhaar'];
-      allFormFields['surety_pan'] = first['surety_pan'];
-      allFormFields['surety_address'] = first['surety_address'];
-      allFormFields['surety_relation'] = first['surety_relation'];
-      allFormFields['jail'] = first['jail'];
-      allFormFields['jail_date'] = first['jail_date'];
-
-      allFormFields['custody_records'] = custodyToSubmit;
-      allFormFields['remand_custody'] = custodyToSubmit;
-      allFormFields['custodyInfo'] = custodyToSubmit;
-      allFormFields['custody'] = custodyToSubmit;
-    } else {
-      allFormFields['custody_records'] = [];
-      allFormFields['remand_custody'] = [];
-      allFormFields['custodyInfo'] = [];
-      allFormFields['custody'] = [];
-    }
-
-    // Scrutiny Pipeline packaging
-    final scrutinyMap = {
-      'sdpo_acp_send_date': _controllers['sdpo_acp_send_date']?.text.trim() ??
-          _values['sdpo_acp_send_date']?.toString().trim() ??
-          '',
-      'sdpoSend': _controllers['sdpo_acp_send_date']?.text.trim() ??
-          _values['sdpo_acp_send_date']?.toString().trim() ??
-          '',
-      'sdpo_acp_grant_date': _controllers['sdpo_acp_grant_date']?.text.trim() ??
-          _values['sdpo_acp_grant_date']?.toString().trim() ??
-          '',
-      'sdpoGrant': _controllers['sdpo_acp_grant_date']?.text.trim() ??
-          _values['sdpo_acp_grant_date']?.toString().trim() ??
-          '',
-      'addl_sp_dcp_send_date':
-          _controllers['addl_sp_dcp_send_date']?.text.trim() ??
-              _values['addl_sp_dcp_send_date']?.toString().trim() ??
-              '',
-      'dcpSend': _controllers['addl_sp_dcp_send_date']?.text.trim() ??
-          _values['addl_sp_dcp_send_date']?.toString().trim() ??
-          '',
-      'addl_sp_dcp_grant_date':
-          _controllers['addl_sp_dcp_grant_date']?.text.trim() ??
-              _values['addl_sp_dcp_grant_date']?.toString().trim() ??
-              '',
-      'dcpGrant': _controllers['addl_sp_dcp_grant_date']?.text.trim() ??
-          _values['addl_sp_dcp_grant_date']?.toString().trim() ??
-          '',
-      'addl_cp_send_date': _controllers['addl_cp_send_date']?.text.trim() ??
-          _values['addl_cp_send_date']?.toString().trim() ??
-          '',
-      'addlCpSend': _controllers['addl_cp_send_date']?.text.trim() ??
-          _values['addl_cp_send_date']?.toString().trim() ??
-          '',
-      'addl_cp_grant_date': _controllers['addl_cp_grant_date']?.text.trim() ??
-          _values['addl_cp_grant_date']?.toString().trim() ??
-          '',
-      'addlCpGrant': _controllers['addl_cp_grant_date']?.text.trim() ??
-          _values['addl_cp_grant_date']?.toString().trim() ??
-          '',
-      'app_send_date': _controllers['app_send_date']?.text.trim() ??
-          _values['app_send_date']?.toString().trim() ??
-          '',
-      'appSend': _controllers['app_send_date']?.text.trim() ??
-          _values['app_send_date']?.toString().trim() ??
-          '',
-      'app_grant_date': _controllers['app_grant_date']?.text.trim() ??
-          _values['app_grant_date']?.toString().trim() ??
-          '',
-      'appGrant': _controllers['app_grant_date']?.text.trim() ??
-          _values['app_grant_date']?.toString().trim() ??
-          '',
-    };
-    allFormFields['scrutiny'] = scrutinyMap;
-    allFormFields['scrutiny_pipeline'] = scrutinyMap;
-
-    // Build structured sub-documents
-    final compData = <String, dynamic>{
-      'name': complainant,
-      'age': _controllers['complainant_age']?.text.trim() ?? '',
-      'gender': _values['complainant_gender'] ??
-          _controllers['complainant_gender']?.text.trim() ??
-          'Male',
-      'occupation': _controllers['complainant_occupation']?.text.trim() ?? '',
-      'occ': _controllers['complainant_occupation']?.text.trim() ?? '',
-      'mobile': _controllers['complainant_mobile']?.text.trim() ?? '',
-      'aadhaar': _controllers['complainant_aadhaar']?.text.trim() ?? '',
-      'pan': _controllers['complainant_pan']?.text.trim() ?? '',
-      'religion': _controllers['complainant_religion']?.text.trim() ?? '',
-      'caste': _controllers['complainant_caste']?.text.trim() ?? '',
-      'address': _controllers['complainant_address']?.text.trim() ?? '',
-    };
-
-    final deceasedName = _controllers['deceased_name']?.text.trim() ?? '';
-    final deceasedData = <String, dynamic>{
-      'name': deceasedName,
-      'age': _controllers['deceased_age']?.text.trim() ?? '',
-      'gender': _values['deceased_gender'] ??
-          _controllers['deceased_gender']?.text.trim() ??
-          'Male',
-      'occupation': _controllers['deceased_occupation']?.text.trim() ?? '',
-      'occ': _controllers['deceased_occupation']?.text.trim() ?? '',
-      'mobile': _controllers['deceased_mobile']?.text.trim() ?? '',
-      'aadhaar': _controllers['deceased_aadhaar']?.text.trim() ?? '',
-      'pan': _controllers['deceased_pan']?.text.trim() ?? '',
-      'religion': _controllers['deceased_religion']?.text.trim() ?? '',
-      'caste': _controllers['deceased_caste']?.text.trim() ?? '',
-      'address': _controllers['deceased_address']?.text.trim() ?? '',
-    };
-
-    final caseRespData = <String, dynamic>{
-      'ioDesig': _controllers['io_designation']?.text.trim().isNotEmpty == true
-          ? _controllers['io_designation']!.text.trim()
-          : 'PSI',
-      'ioName': _controllers['io_name']?.text.trim().isNotEmpty == true
-          ? _controllers['io_name']!.text.trim()
-          : auth.displayName,
-      'regDesig':
-          _controllers['registered_by_designation']?.text.trim().isNotEmpty ==
-                  true
-              ? _controllers['registered_by_designation']!.text.trim()
-              : 'HC',
-      'regName':
-          _controllers['registered_by_name']?.text.trim().isNotEmpty == true
-              ? _controllers['registered_by_name']!.text.trim()
-              : auth.displayName,
-      'cctvValue': (_values['cctv_available'] == true ||
-              _values['cctv_checked'] == true ||
-              _controllers['cctv_available']?.text.toLowerCase() == 'true')
-          ? 'Yes'
-          : 'No',
-      'cctvDateTime':
-          _controllers['cctv_collected_datetime']?.text.trim() ?? '',
-    };
-
-    final courtData = <String, dynamic>{
-      'chargeSheetNumber': _controllers['charge_sheet_no']?.text.trim() ?? '',
-      'chargeSheetDate': _controllers['charge_sheet_date']?.text.trim() ?? '',
-      'ccStNumber': _controllers['cc_st_number']?.text.trim() ?? '',
-      'finalSummary': _values['final_summary'] ??
-          _controllers['final_summary']?.text.trim() ??
-          '',
-      'quashedHighCourt':
-          _controllers['quashed_high_court']?.text.trim() ?? 'No',
-    };
-
-    final List<Map<String, dynamic>> seizuresList = [];
-    final seizedDesc =
-        _controllers['seized_property_description']?.text.trim() ??
-            _controllers['seized_property_type']?.text.trim() ??
+      // Procedural checklists (Panchanama)
+      final proceduralList = <Map<String, dynamic>>[];
+      final proceduralChecks = <String, bool>{};
+      final proceduralDates = <String, String>{};
+      for (final entry in _panchanamaKeyToName.entries) {
+        final key = entry.key;
+        final name = entry.value;
+        final isChecked = _values[key] == true ||
+            _controllers[key]?.text.toLowerCase() == 'true' ||
+            _values['chk$name'] == true;
+        final dt = _controllers['${key}_date']?.text.trim() ??
+            _values['${key}_date']?.toString().trim() ??
             '';
-    if (seizedDesc.isNotEmpty || _values['seized_property_type'] != null) {
-      seizuresList.add({
-        'desc': seizedDesc.isNotEmpty ? seizedDesc : 'Incriminating Articles',
-        'property':
-            seizedDesc.isNotEmpty ? seizedDesc : 'Incriminating Articles',
-        'fromWhom':
-            _controllers['seized_from_person']?.text.trim() ?? 'Crime Spot',
-        'quantity': _controllers['seized_quantity']?.text.trim() ?? '1',
-        'estValue': _controllers['seized_value']?.text.trim() ?? '5000',
-        'status': _values['seized_status'] ??
-            _controllers['seized_status']?.text.trim() ??
-            'In Police Custody',
-        'custodyLoc': 'Police Station Malkhana',
-        'recoveryDate': DateFormat('dd/MM/yyyy').format(DateTime.now()),
-      });
-    }
+        if (isChecked) {
+          final effectiveDt = dt.isNotEmpty
+              ? dt
+              : DateFormat('dd/MM/yyyy HH:mm').format(DateTime.now());
+          proceduralChecks[name] = true;
+          proceduralDates[name] = effectiveDt;
+          proceduralList.add({
+            'item_name': name,
+            'is_checked': true,
+            'event_datetime': effectiveDt,
+          });
+        }
+      }
+      allFormFields['procedural_checklists'] = proceduralList;
+      allFormFields['proceduralChecks'] = proceduralChecks;
+      allFormFields['proceduralDates'] = proceduralDates;
 
-    // Build commonForm document map for full backward compatibility
-    final commonFormDoc = <String, dynamic>{
-      ...allFormFields,
-      'crNo': caseNo,
-      'regDate': DateFormat('dd/MM/yyyy').format(
-          isEdit ? widget.existingRecord!.incidentDate : DateTime.now()),
-      'incidentDate': DateFormat('dd/MM/yyyy').format(
-          isEdit ? widget.existingRecord!.incidentDate : DateTime.now()),
-      'spotVillage':
-          _controllers['village_town']?.text.trim().isNotEmpty == true
-              ? _controllers['village_town']!.text.trim()
-              : loc,
-      'spotArea': _controllers['area_name']?.text.trim() ?? '',
-      'spotAddress': loc,
-      'charges': chargesMap,
-      'complainant': compData,
-      'deceased': deceasedData,
-      'caseResponsibility': caseRespData,
-      'court': courtData,
-      'scrutiny': scrutinyMap,
-      'accused': finalAccusedList,
-      'suspectedAccused': finalSuspectedList,
-      'unidentifiedList': finalUnidentifiedList,
-      'unidentified_accused': finalUnidentifiedList,
-      'isUnknownAccused': isUnknown,
-      'is_unknown_accused': isUnknown,
-      'isUnknownUntraced': isUnknown,
-      'unknown_accused': _unknownAccusedList,
-      'unknownAccused': _unknownAccusedList,
-      'dischargeByAccused': dischargeByAccused,
-      'dischargeDetails': dischargeDetails,
-      'discharges': dischargesList,
-      'arrests': finalArrestsList,
-      'arrest_records': finalArrestsList,
-      'arrestRelease': finalArrestsList,
-      'preventive_actions': prevActionsToSubmit,
-      'preventive_action_items': prevActionsToSubmit,
-      'custody_records': custodyToSubmit,
-      'remand_custody': custodyToSubmit,
-      'custodyInfo': custodyToSubmit,
-      'seizures': seizuresList,
-      'proceduralChecks': proceduralChecks,
-      'proceduralDates': proceduralDates,
-      'dynamic_extra_fields': dynamicExtraVals,
-    };
+      // Preventive Action packaging
+      final List<Map<String, dynamic>> prevActionsToSubmit = [];
+      for (final item in _preventiveActionsList) {
+        final name = item['name']?.toString().trim() ?? '';
+        final actType = item['action_type']?.toString().trim() ?? '';
+        final actDate = item['action_date']?.toString().trim() ?? '';
+        final outward = item['outward_number']?.toString().trim() ?? '';
+        if (actType.isNotEmpty) {
+          final effectiveDate = actDate.isNotEmpty ? actDate : '';
+          prevActionsToSubmit.add({
+            'name': name,
+            'accusedName': name,
+            'person_name': name,
+            'existing_person_id':
+                item['existing_person_id'] ?? item['person_id'],
+            'person_id': item['person_id'],
+            'action': actType,
+            'action_type': actType,
+            'actionDate': effectiveDate,
+            'action_date': effectiveDate,
+            'outwardNumber': outward,
+            'outward_number': outward,
+            'bond_date': item['bond_date'],
+            'bondDate': item['bond_date'],
+            'bond_cancellation_date': item['bond_cancellation_date'],
+            'bondCancellationDate': item['bond_cancellation_date'],
+            'preventive_number': item['preventive_number'],
+            'preventiveNumber': item['preventive_number'],
+          });
+        }
+      }
 
-    final extraFields = Map<String, dynamic>.from(
-      widget.existingRecord?.extraFields ?? {},
-    );
-    extraFields.addAll(allFormFields);
-    extraFields['commonForm'] = commonFormDoc;
-    extraFields['charges'] = chargesMap;
-    extraFields['complainant'] = compData;
-    extraFields['deceased'] = deceasedData;
-    extraFields['caseResponsibility'] = caseRespData;
-    extraFields['court'] = courtData;
-    extraFields['scrutiny'] = scrutinyMap;
-    extraFields['accused'] = finalAccusedList;
-    extraFields['suspectedAccused'] = finalSuspectedList;
-    extraFields['unidentifiedList'] = finalUnidentifiedList;
-    extraFields['unidentified_accused'] = finalUnidentifiedList;
-    extraFields['is_unknown_accused'] = isUnknown;
-    extraFields['isUnknownAccused'] = isUnknown;
-    extraFields['isUnknownUntraced'] = isUnknown;
-    extraFields['unknown_accused'] = _unknownAccusedList;
-    extraFields['unknownAccused'] = _unknownAccusedList;
-    extraFields['extra_field_values'] = dynamicExtraVals;
-    extraFields['dischargeByAccused'] = dischargeByAccused;
-    extraFields['dischargeDetails'] = dischargeDetails;
-    extraFields['discharges'] = dischargesList;
-    extraFields['arrests'] = finalArrestsList;
-    extraFields['arrest_records'] = finalArrestsList;
-    extraFields['arrestRelease'] = finalArrestsList;
-    extraFields['preventive_actions'] = prevActionsToSubmit;
-    extraFields['preventive_action_items'] = prevActionsToSubmit;
-    extraFields['custody_records'] = custodyToSubmit;
-    extraFields['remand_custody'] = custodyToSubmit;
-    extraFields['custodyInfo'] = custodyToSubmit;
-    extraFields['seizures'] = seizuresList;
-    extraFields['proceduralChecks'] = proceduralChecks;
-    extraFields['proceduralDates'] = proceduralDates;
-    extraFields['is_discharged'] = _dischargedAccusedList.isNotEmpty;
-    extraFields['lastEditedBy'] = auth.displayName;
-    extraFields['lastEditedAt'] = DateTime.now().toIso8601String();
+      // Fallback if list was empty but individual controllers were filled
+      if (prevActionsToSubmit.isEmpty) {
+        final prevType = _controllers['preventive_action_type']?.text.trim() ??
+            _values['preventive_action_type']?.toString().trim() ??
+            '';
+        final prevDate = _controllers['preventive_action_date']?.text.trim() ??
+            _values['preventive_action_date']?.toString().trim() ??
+            '';
+        final prevOutward =
+            _controllers['preventive_outward_no']?.text.trim() ??
+                _values['preventive_outward_no']?.toString().trim() ??
+                '';
+        if (prevType.isNotEmpty) {
+          final effectiveDate = prevDate.isNotEmpty ? prevDate : '';
+          prevActionsToSubmit.add({
+            'name': accused,
+            'accusedName': accused,
+            'person_name': accused,
+            'action': prevType,
+            'action_type': prevType,
+            'actionDate': effectiveDate,
+            'action_date': effectiveDate,
+            'outwardNumber': prevOutward,
+            'outward_number': prevOutward,
+          });
+        }
+      }
 
-    // Independent modules (N.C., RTI, MPDA, A.D. ...) save through their own API
-    if (widget.onSubmitCustom != null) {
-      try {
-        final payload = Map<String, dynamic>.from(allFormFields);
-        final res = await widget.onSubmitCustom!(payload, isEdit);
-        if (!mounted) return;
-        if (res != null && res.containsKey('error')) {
+      if (prevActionsToSubmit.isNotEmpty) {
+        final first = prevActionsToSubmit.first;
+        allFormFields['preventive_action_type'] = first['action_type'];
+        allFormFields['preventive_action_date'] = first['action_date'];
+        allFormFields['preventive_outward_no'] = first['outward_number'];
+        allFormFields['preventive_action_outward_no'] = first['outward_number'];
+        allFormFields['preventive_actions'] = prevActionsToSubmit;
+        allFormFields['preventive_action_items'] = prevActionsToSubmit;
+        allFormFields['preventive'] = {
+          'items': prevActionsToSubmit,
+          'actions': prevActionsToSubmit,
+          'action': first['action_type'],
+          'action_type': first['action_type'],
+          'actionDate': first['action_date'],
+          'action_date': first['action_date'],
+          'outwardNumber': first['outward_number'],
+          'outward_number': first['outward_number'],
+        };
+      } else {
+        allFormFields['preventive_actions'] = [];
+        allFormFields['preventive_action_items'] = [];
+      }
+
+      // Remand & Custody packaging
+      final List<Map<String, dynamic>> custodyToSubmit = [];
+      for (final item in _custodyRecordsList) {
+        final name = item['name']?.toString().trim() ?? '';
+        if (name.isNotEmpty) {
+          custodyToSubmit.add({
+            'name': name,
+            'accusedName': name,
+            'person_name': name,
+            'pcr_days': item['pcr_days']?.toString().trim(),
+            'pcrDays': item['pcr_days']?.toString().trim(),
+            'mcr': item['mcr'] == true,
+            'isMcr': item['mcr'] == true,
+            'pr_bond': item['pr_bond'] == true,
+            'isPrBond': item['pr_bond'] == true,
+            'pr_bond_date': item['pr_bond_date']?.toString().trim(),
+            'prBondDate': item['pr_bond_date']?.toString().trim(),
+            'bail': item['bail'] == true,
+            'isBail': item['bail'] == true,
+            'surety_name': item['surety_name']?.toString().trim(),
+            'suretyName': item['surety_name']?.toString().trim(),
+            'surety_age': item['surety_age']?.toString().trim(),
+            'suretyAge': item['surety_age']?.toString().trim(),
+            'surety_gender': item['surety_gender']?.toString().trim(),
+            'suretyGender': item['surety_gender']?.toString().trim(),
+            'surety_occupation': item['surety_occupation']?.toString().trim(),
+            'suretyOccupation': item['surety_occupation']?.toString().trim(),
+            'surety_mobile': item['surety_mobile']?.toString().trim(),
+            'suretyMobile': item['surety_mobile']?.toString().trim(),
+            'surety_aadhaar': item['surety_aadhaar']?.toString().trim(),
+            'suretyAadhaar': item['surety_aadhaar']?.toString().trim(),
+            'surety_pan': item['surety_pan']?.toString().trim(),
+            'suretyPan': item['surety_pan']?.toString().trim(),
+            'surety_address': item['surety_address']?.toString().trim(),
+            'suretyAddress': item['surety_address']?.toString().trim(),
+            'surety_relation': item['surety_relation']?.toString().trim(),
+            'suretyRelation': item['surety_relation']?.toString().trim(),
+            'relation_with_accused': item['surety_relation']?.toString().trim(),
+            'jail': item['jail'] == true,
+            'isJail': item['jail'] == true,
+            'jail_date': item['jail_date']?.toString().trim(),
+            'jailDate': item['jail_date']?.toString().trim(),
+          });
+        }
+      }
+
+      if (custodyToSubmit.isNotEmpty) {
+        final first = custodyToSubmit.first;
+        allFormFields['pcr_days'] = first['pcr_days'];
+        allFormFields['mcr'] = first['mcr'];
+        allFormFields['pr_bond'] = first['pr_bond'];
+        allFormFields['pr_bond_date'] = first['pr_bond_date'];
+        allFormFields['bail'] = first['bail'];
+        allFormFields['surety_name'] = first['surety_name'];
+        allFormFields['surety_age'] = first['surety_age'];
+        allFormFields['surety_gender'] = first['surety_gender'];
+        allFormFields['surety_occupation'] = first['surety_occupation'];
+        allFormFields['surety_mobile'] = first['surety_mobile'];
+        allFormFields['surety_aadhaar'] = first['surety_aadhaar'];
+        allFormFields['surety_pan'] = first['surety_pan'];
+        allFormFields['surety_address'] = first['surety_address'];
+        allFormFields['surety_relation'] = first['surety_relation'];
+        allFormFields['jail'] = first['jail'];
+        allFormFields['jail_date'] = first['jail_date'];
+
+        allFormFields['custody_records'] = custodyToSubmit;
+        allFormFields['remand_custody'] = custodyToSubmit;
+        allFormFields['custodyInfo'] = custodyToSubmit;
+        allFormFields['custody'] = custodyToSubmit;
+      } else {
+        allFormFields['custody_records'] = [];
+        allFormFields['remand_custody'] = [];
+        allFormFields['custodyInfo'] = [];
+        allFormFields['custody'] = [];
+      }
+
+      // Scrutiny Pipeline packaging
+      final scrutinyMap = {
+        'sdpo_acp_send_date': _controllers['sdpo_acp_send_date']?.text.trim() ??
+            _values['sdpo_acp_send_date']?.toString().trim() ??
+            '',
+        'sdpoSend': _controllers['sdpo_acp_send_date']?.text.trim() ??
+            _values['sdpo_acp_send_date']?.toString().trim() ??
+            '',
+        'sdpo_acp_grant_date':
+            _controllers['sdpo_acp_grant_date']?.text.trim() ??
+                _values['sdpo_acp_grant_date']?.toString().trim() ??
+                '',
+        'sdpoGrant': _controllers['sdpo_acp_grant_date']?.text.trim() ??
+            _values['sdpo_acp_grant_date']?.toString().trim() ??
+            '',
+        'addl_sp_dcp_send_date':
+            _controllers['addl_sp_dcp_send_date']?.text.trim() ??
+                _values['addl_sp_dcp_send_date']?.toString().trim() ??
+                '',
+        'dcpSend': _controllers['addl_sp_dcp_send_date']?.text.trim() ??
+            _values['addl_sp_dcp_send_date']?.toString().trim() ??
+            '',
+        'addl_sp_dcp_grant_date':
+            _controllers['addl_sp_dcp_grant_date']?.text.trim() ??
+                _values['addl_sp_dcp_grant_date']?.toString().trim() ??
+                '',
+        'dcpGrant': _controllers['addl_sp_dcp_grant_date']?.text.trim() ??
+            _values['addl_sp_dcp_grant_date']?.toString().trim() ??
+            '',
+        'addl_cp_send_date': _controllers['addl_cp_send_date']?.text.trim() ??
+            _values['addl_cp_send_date']?.toString().trim() ??
+            '',
+        'addlCpSend': _controllers['addl_cp_send_date']?.text.trim() ??
+            _values['addl_cp_send_date']?.toString().trim() ??
+            '',
+        'addl_cp_grant_date': _controllers['addl_cp_grant_date']?.text.trim() ??
+            _values['addl_cp_grant_date']?.toString().trim() ??
+            '',
+        'addlCpGrant': _controllers['addl_cp_grant_date']?.text.trim() ??
+            _values['addl_cp_grant_date']?.toString().trim() ??
+            '',
+        'app_send_date': _controllers['app_send_date']?.text.trim() ??
+            _values['app_send_date']?.toString().trim() ??
+            '',
+        'appSend': _controllers['app_send_date']?.text.trim() ??
+            _values['app_send_date']?.toString().trim() ??
+            '',
+        'app_grant_date': _controllers['app_grant_date']?.text.trim() ??
+            _values['app_grant_date']?.toString().trim() ??
+            '',
+        'appGrant': _controllers['app_grant_date']?.text.trim() ??
+            _values['app_grant_date']?.toString().trim() ??
+            '',
+      };
+      allFormFields['scrutiny'] = scrutinyMap;
+      allFormFields['scrutiny_pipeline'] = scrutinyMap;
+
+      // Build structured sub-documents
+      final compData = <String, dynamic>{
+        'name': complainant,
+        'age': _controllers['complainant_age']?.text.trim() ?? '',
+        'gender': _values['complainant_gender'] ??
+            _controllers['complainant_gender']?.text.trim() ??
+            'Male',
+        'occupation': _controllers['complainant_occupation']?.text.trim() ?? '',
+        'occ': _controllers['complainant_occupation']?.text.trim() ?? '',
+        'mobile': _controllers['complainant_mobile']?.text.trim() ?? '',
+        'aadhaar': _controllers['complainant_aadhaar']?.text.trim() ?? '',
+        'pan': _controllers['complainant_pan']?.text.trim() ?? '',
+        'religion': _controllers['complainant_religion']?.text.trim() ?? '',
+        'caste': _controllers['complainant_caste']?.text.trim() ?? '',
+        'address': _controllers['complainant_address']?.text.trim() ?? '',
+      };
+
+      final deceasedName = _controllers['deceased_name']?.text.trim() ?? '';
+      final deceasedData = <String, dynamic>{
+        'name': deceasedName,
+        'age': _controllers['deceased_age']?.text.trim() ?? '',
+        'gender': _values['deceased_gender'] ??
+            _controllers['deceased_gender']?.text.trim() ??
+            'Male',
+        'occupation': _controllers['deceased_occupation']?.text.trim() ?? '',
+        'occ': _controllers['deceased_occupation']?.text.trim() ?? '',
+        'mobile': _controllers['deceased_mobile']?.text.trim() ?? '',
+        'aadhaar': _controllers['deceased_aadhaar']?.text.trim() ?? '',
+        'pan': _controllers['deceased_pan']?.text.trim() ?? '',
+        'religion': _controllers['deceased_religion']?.text.trim() ?? '',
+        'caste': _controllers['deceased_caste']?.text.trim() ?? '',
+        'address': _controllers['deceased_address']?.text.trim() ?? '',
+      };
+
+      final caseRespData = <String, dynamic>{
+        'ioDesig':
+            _controllers['io_designation']?.text.trim().isNotEmpty == true
+                ? _controllers['io_designation']!.text.trim()
+                : 'PSI',
+        'ioName': _controllers['io_name']?.text.trim().isNotEmpty == true
+            ? _controllers['io_name']!.text.trim()
+            : auth.displayName,
+        'regDesig':
+            _controllers['registered_by_designation']?.text.trim().isNotEmpty ==
+                    true
+                ? _controllers['registered_by_designation']!.text.trim()
+                : 'HC',
+        'regName':
+            _controllers['registered_by_name']?.text.trim().isNotEmpty == true
+                ? _controllers['registered_by_name']!.text.trim()
+                : auth.displayName,
+        'cctvValue': (_values['cctv_available'] == true ||
+                _values['cctv_checked'] == true ||
+                _controllers['cctv_available']?.text.toLowerCase() == 'true')
+            ? 'Yes'
+            : 'No',
+        'cctvDateTime':
+            _controllers['cctv_collected_datetime']?.text.trim() ?? '',
+      };
+
+      final courtData = <String, dynamic>{
+        'chargeSheetNumber': _controllers['charge_sheet_no']?.text.trim() ?? '',
+        'chargeSheetDate': _controllers['charge_sheet_date']?.text.trim() ?? '',
+        'ccStNumber': _controllers['cc_st_number']?.text.trim() ?? '',
+        'finalSummary': _values['final_summary'] ??
+            _controllers['final_summary']?.text.trim() ??
+            '',
+        'quashedHighCourt':
+            _controllers['quashed_high_court']?.text.trim() ?? 'No',
+      };
+
+      final List<Map<String, dynamic>> seizuresList = [];
+      final seizedDesc =
+          _controllers['seized_property_description']?.text.trim() ??
+              _controllers['seized_property_type']?.text.trim() ??
+              '';
+      if (seizedDesc.isNotEmpty || _values['seized_property_type'] != null) {
+        seizuresList.add({
+          'desc': seizedDesc.isNotEmpty ? seizedDesc : 'Incriminating Articles',
+          'property':
+              seizedDesc.isNotEmpty ? seizedDesc : 'Incriminating Articles',
+          'fromWhom':
+              _controllers['seized_from_person']?.text.trim() ?? 'Crime Spot',
+          'quantity': _controllers['seized_quantity']?.text.trim() ?? '1',
+          'estValue': _controllers['seized_value']?.text.trim() ?? '5000',
+          'status': _values['seized_status'] ??
+              _controllers['seized_status']?.text.trim() ??
+              'In Police Custody',
+          'custodyLoc': 'Police Station Malkhana',
+          'recoveryDate': DateFormat('dd/MM/yyyy').format(DateTime.now()),
+        });
+      }
+
+      // Build commonForm document map for full backward compatibility
+      final commonFormDoc = <String, dynamic>{
+        ...allFormFields,
+        'crNo': caseNo,
+        'regDate': DateFormat('dd/MM/yyyy').format(
+            isEdit ? widget.existingRecord!.incidentDate : DateTime.now()),
+        'incidentDate': DateFormat('dd/MM/yyyy').format(
+            isEdit ? widget.existingRecord!.incidentDate : DateTime.now()),
+        'spotVillage':
+            _controllers['village_town']?.text.trim().isNotEmpty == true
+                ? _controllers['village_town']!.text.trim()
+                : loc,
+        'spotArea': _controllers['area_name']?.text.trim() ?? '',
+        'spotAddress': loc,
+        'charges': chargesMap,
+        'complainant': compData,
+        'deceased': deceasedData,
+        'caseResponsibility': caseRespData,
+        'court': courtData,
+        'scrutiny': scrutinyMap,
+        'accused': finalAccusedList,
+        'suspectedAccused': finalSuspectedList,
+        'unidentifiedList': finalUnidentifiedList,
+        'unidentified_accused': finalUnidentifiedList,
+        'isUnknownAccused': isUnknown,
+        'is_unknown_accused': isUnknown,
+        'isUnknownUntraced': isUnknown,
+        'unknown_accused': _unknownAccusedList,
+        'unknownAccused': _unknownAccusedList,
+        'dischargeByAccused': dischargeByAccused,
+        'dischargeDetails': dischargeDetails,
+        'discharges': dischargesList,
+        'arrests': finalArrestsList,
+        'arrest_records': finalArrestsList,
+        'arrestRelease': finalArrestsList,
+        'preventive_actions': prevActionsToSubmit,
+        'preventive_action_items': prevActionsToSubmit,
+        'custody_records': custodyToSubmit,
+        'remand_custody': custodyToSubmit,
+        'custodyInfo': custodyToSubmit,
+        'seizures': seizuresList,
+        'proceduralChecks': proceduralChecks,
+        'proceduralDates': proceduralDates,
+        'dynamic_extra_fields': dynamicExtraVals,
+      };
+
+      final extraFields = Map<String, dynamic>.from(
+        widget.existingRecord?.extraFields ?? {},
+      );
+      extraFields.addAll(allFormFields);
+      extraFields['commonForm'] = commonFormDoc;
+      extraFields['charges'] = chargesMap;
+      extraFields['complainant'] = compData;
+      extraFields['deceased'] = deceasedData;
+      extraFields['caseResponsibility'] = caseRespData;
+      extraFields['court'] = courtData;
+      extraFields['scrutiny'] = scrutinyMap;
+      extraFields['accused'] = finalAccusedList;
+      extraFields['suspectedAccused'] = finalSuspectedList;
+      extraFields['unidentifiedList'] = finalUnidentifiedList;
+      extraFields['unidentified_accused'] = finalUnidentifiedList;
+      extraFields['is_unknown_accused'] = isUnknown;
+      extraFields['isUnknownAccused'] = isUnknown;
+      extraFields['isUnknownUntraced'] = isUnknown;
+      extraFields['unknown_accused'] = _unknownAccusedList;
+      extraFields['unknownAccused'] = _unknownAccusedList;
+      extraFields['extra_field_values'] = dynamicExtraVals;
+      extraFields['dischargeByAccused'] = dischargeByAccused;
+      extraFields['dischargeDetails'] = dischargeDetails;
+      extraFields['discharges'] = dischargesList;
+      extraFields['arrests'] = finalArrestsList;
+      extraFields['arrest_records'] = finalArrestsList;
+      extraFields['arrestRelease'] = finalArrestsList;
+      extraFields['preventive_actions'] = prevActionsToSubmit;
+      extraFields['preventive_action_items'] = prevActionsToSubmit;
+      extraFields['custody_records'] = custodyToSubmit;
+      extraFields['remand_custody'] = custodyToSubmit;
+      extraFields['custodyInfo'] = custodyToSubmit;
+      extraFields['seizures'] = seizuresList;
+      extraFields['proceduralChecks'] = proceduralChecks;
+      extraFields['proceduralDates'] = proceduralDates;
+      extraFields['is_discharged'] = _dischargedAccusedList.isNotEmpty;
+      extraFields['lastEditedBy'] = auth.displayName;
+      extraFields['lastEditedAt'] = DateTime.now().toIso8601String();
+
+      // Independent modules (N.C., RTI, MPDA, A.D. ...) save through their own API
+      if (widget.onSubmitCustom != null) {
+        try {
+          final payload = Map<String, dynamic>.from(allFormFields);
+          final res = await widget.onSubmitCustom!(payload, isEdit);
+          if (!mounted) return;
+          if (res != null && res.containsKey('error')) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  res['error'].toString(),
+                  style: GoogleFonts.poppins(),
+                ),
+                backgroundColor: AppColors.dangerRed,
+              ),
+            );
+          } else {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  isEdit ? 'Updated successfully!' : 'Saved successfully!',
+                  style: GoogleFonts.poppins(),
+                ),
+                backgroundColor: AppColors.successGreen,
+              ),
+            );
+            Navigator.pop(context, true);
+          }
+        } catch (e) {
+          if (!mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
-                res['error'].toString(),
+                'Error saving: $e',
                 style: GoogleFonts.poppins(),
               ),
               backgroundColor: AppColors.dangerRed,
             ),
           );
-        } else {
+        }
+        return;
+      }
+
+      final record = ModuleRecord(
+        id: isEdit
+            ? widget.existingRecord!.id
+            : '${DateTime.now().millisecondsSinceEpoch}',
+        moduleKey: widget.moduleKey,
+        title: title,
+        caseNumber: caseNo,
+        description: _controllers['brief_description']?.text ?? '',
+        complainant: complainant,
+        accused: accused,
+        location: loc,
+        incidentDate:
+            isEdit ? widget.existingRecord!.incidentDate : DateTime.now(),
+        priority: isEdit ? widget.existingRecord!.priority : 'Medium',
+        status: isEdit ? widget.existingRecord!.status : 'Pending',
+        assignedOfficer:
+            isEdit ? widget.existingRecord!.assignedOfficer : auth.displayName,
+        subCategory: widget.subCategory ?? widget.moduleLabel,
+        createdAt: isEdit ? widget.existingRecord!.createdAt : DateTime.now(),
+        extraFields: extraFields,
+        stationName: auth.stationName,
+        createdBy: auth.uid,
+        assignedOfficerUid: auth.uid,
+      );
+
+      try {
+        final success = await _caseService.saveCase(record, isCreate: !isEdit);
+        if (!mounted) return;
+
+        if (success) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
-                isEdit ? 'Updated successfully!' : 'Saved successfully!',
+                isEdit
+                    ? 'Case updated successfully!'
+                    : 'Case registered in Database!',
                 style: GoogleFonts.poppins(),
               ),
               backgroundColor: AppColors.successGreen,
             ),
           );
-          Navigator.pop(context, true);
+          Navigator.pop(context, record);
+        } else {
+          // The server's reason, e.g. a CR number already used in this tab
+          throw Exception(
+              _caseService.lastSaveError ?? 'Backend returned failure status.');
         }
       } catch (e) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Error saving: $e',
+              'Failed to save case: ${e.toString().replaceFirst('Exception: ', '')}',
               style: GoogleFonts.poppins(),
             ),
             backgroundColor: AppColors.dangerRed,
           ),
         );
       }
-      return;
-    }
-
-    final record = ModuleRecord(
-      id: isEdit
-          ? widget.existingRecord!.id
-          : '${DateTime.now().millisecondsSinceEpoch}',
-      moduleKey: widget.moduleKey,
-      title: title,
-      caseNumber: caseNo,
-      description: _controllers['brief_description']?.text ?? '',
-      complainant: complainant,
-      accused: accused,
-      location: loc,
-      incidentDate:
-          isEdit ? widget.existingRecord!.incidentDate : DateTime.now(),
-      priority: isEdit ? widget.existingRecord!.priority : 'Medium',
-      status: isEdit ? widget.existingRecord!.status : 'Pending',
-      assignedOfficer:
-          isEdit ? widget.existingRecord!.assignedOfficer : auth.displayName,
-      subCategory: widget.subCategory ?? widget.moduleLabel,
-      createdAt: isEdit ? widget.existingRecord!.createdAt : DateTime.now(),
-      extraFields: extraFields,
-      stationName: auth.stationName,
-      createdBy: auth.uid,
-      assignedOfficerUid: auth.uid,
-    );
-
-    try {
-      final success = await _caseService.saveCase(record, isCreate: !isEdit);
-      if (!mounted) return;
-
-      if (success) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              isEdit
-                  ? 'Case updated successfully!'
-                  : 'Case registered in Database!',
-              style: GoogleFonts.poppins(),
-            ),
-            backgroundColor: AppColors.successGreen,
-          ),
-        );
-        Navigator.pop(context, record);
-      } else {
-        // The server's reason, e.g. a CR number already used in this tab
-        throw Exception(
-            _caseService.lastSaveError ?? 'Backend returned failure status.');
+    } finally {
+      if (mounted) {
+        setState(() => _isSubmitting = false);
       }
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Failed to save case: ${e.toString().replaceFirst('Exception: ', '')}',
-            style: GoogleFonts.poppins(),
-          ),
-          backgroundColor: AppColors.dangerRed,
-        ),
-      );
     }
   }
 
@@ -2721,6 +2882,82 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
           ],
         ),
         actions: [
+          if (widget.existingRecord != null) ...[
+            if (widget.readOnly)
+              FilledButton.icon(
+                onPressed: () {
+                  Navigator.pushReplacement(
+                    context,
+                    AppTheme.fadeSlideRoute(
+                      page: DynamicFormScreen(
+                        categoryId: widget.categoryId,
+                        moduleLabel: widget.moduleLabel,
+                        moduleKey: widget.moduleKey,
+                        subCategory: widget.subCategory,
+                        existingRecord: widget.existingRecord,
+                        readOnly: false,
+                      ),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.edit_note_rounded,
+                    size: 16, color: Colors.white),
+                label: Text(
+                  'Edit',
+                  style: GoogleFonts.poppins(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.navyMid,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              )
+            else
+              OutlinedButton.icon(
+                onPressed: () {
+                  Navigator.pushReplacement(
+                    context,
+                    AppTheme.fadeSlideRoute(
+                      page: DynamicFormScreen(
+                        categoryId: widget.categoryId,
+                        moduleLabel: widget.moduleLabel,
+                        moduleKey: widget.moduleKey,
+                        subCategory: widget.subCategory,
+                        existingRecord: widget.existingRecord,
+                        readOnly: true,
+                      ),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.visibility_outlined,
+                    size: 16, color: AppColors.navyMid),
+                label: Text(
+                  'View Entered Only',
+                  style: GoogleFonts.poppins(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.navyMid,
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.navyMid,
+                  side: const BorderSide(color: AppColors.navyMid),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
+            const SizedBox(width: 8),
+          ],
           Container(
             margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -2782,6 +3019,18 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                           setState(() => _isGeneratingPdf = true);
                           try {
                             await ModulePdfHelper.generatePdf(record, context);
+                          } catch (e) {
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'Failed to generate PDF: ${e.toString().replaceFirst("Exception: ", "")}',
+                                    style: GoogleFonts.poppins(),
+                                  ),
+                                  backgroundColor: AppColors.dangerRed,
+                                ),
+                              );
+                            }
                           } finally {
                             if (mounted) {
                               setState(() => _isGeneratingPdf = false);
@@ -3223,6 +3472,144 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     });
   }
 
+  bool _recordHasCustodyData(Map<String, dynamic> record) {
+    final pcr =
+        (record['pcr_days'] ?? record['pcrDays'] ?? '').toString().trim();
+    final mcr = record['mcr'] == true ||
+        record['mcr'] == 'true' ||
+        record['isMcr'] == true ||
+        record['isMcr'] == 'true';
+    final prBond = record['pr_bond'] == true ||
+        record['pr_bond'] == 'true' ||
+        record['isPrBond'] == true ||
+        record['isPrBond'] == 'true';
+    final prBondDate = (record['pr_bond_date'] ?? record['prBondDate'] ?? '')
+        .toString()
+        .trim();
+    final bail = record['bail'] == true ||
+        record['bail'] == 'true' ||
+        record['isBail'] == true ||
+        record['isBail'] == 'true';
+    final jail = record['jail'] == true ||
+        record['jail'] == 'true' ||
+        record['isJail'] == true ||
+        record['isJail'] == 'true';
+    final jailDate =
+        (record['jail_date'] ?? record['jailDate'] ?? '').toString().trim();
+    final suretyName =
+        (record['surety_name'] ?? record['suretyName'] ?? '').toString().trim();
+    return (pcr.isNotEmpty && pcr != '0') ||
+        mcr ||
+        prBond ||
+        prBondDate.isNotEmpty ||
+        bail ||
+        jail ||
+        jailDate.isNotEmpty ||
+        suretyName.isNotEmpty;
+  }
+
+  bool get _hasAnyCustodyData {
+    if (_pcrDaysCtrl.text.trim().isNotEmpty &&
+        _pcrDaysCtrl.text.trim() != '0') {
+      return true;
+    }
+    if (_jailDateCtrl.text.trim().isNotEmpty) return true;
+    return _custodyRecordsList.any(_recordHasCustodyData);
+  }
+
+  bool _recordHasArrestData(Map<String, dynamic> r) {
+    final dt = (r['arrest_datetime'] ?? r['date'] ?? '').toString().trim();
+    final sec47 = r['sec_47_48_bnss'] == true || r['sec_47_48_bnss'] == 'true';
+    final relName = (r['relative_friend_name'] ?? '').toString().trim();
+    final ron =
+        r['release_on_notice'] == true || r['release_on_notice'] == 'true';
+    final ab =
+        r['anticipatory_bail'] == true || r['anticipatory_bail'] == 'true';
+    final doa =
+        r['death_of_accused'] == true || r['death_of_accused'] == 'true';
+    return dt.isNotEmpty || sec47 || relName.isNotEmpty || ron || ab || doa;
+  }
+
+  bool get _hasAnyArrestData {
+    return _arrestRecordsList.any(_recordHasArrestData);
+  }
+
+  bool get _hasAnyPreventiveData {
+    if (_preventiveDateCtrl.text.trim().isNotEmpty ||
+        _preventiveBondDateCtrl.text.trim().isNotEmpty) {
+      return true;
+    }
+    return _preventiveActionsList.any((it) {
+      final aType = (it['action_type'] ?? it['action'] ?? '').toString().trim();
+      final aDate = (it['action_date'] ?? it['date'] ?? '').toString().trim();
+      final aNum = (it['preventive_number'] ?? it['outward_number'] ?? '')
+          .toString()
+          .trim();
+      return aType.isNotEmpty || aDate.isNotEmpty || aNum.isNotEmpty;
+    });
+  }
+
+  bool get _hasAnyDischargeData {
+    if (_dischargedAccusedList.isNotEmpty) return true;
+    return _dischargeDateControllers.values
+        .any((c) => c.text.trim().isNotEmpty);
+  }
+
+  bool get _hasAnyLegalCharges {
+    final rawVal = _values['charges'];
+    if (rawVal is List && rawVal.isNotEmpty) return true;
+    if (rawVal is Map && rawVal.isNotEmpty) return true;
+    if (_selectedCharges.isNotEmpty) return true;
+    final extra = widget.initialData ?? const <String, dynamic>{};
+    final common = (extra['common_form'] is Map)
+        ? (extra['common_form'] as Map)
+        : (extra['commonForm'] is Map)
+            ? (extra['commonForm'] as Map)
+            : null;
+    final rawCharges = extra['charges'] ??
+        extra['acts_sections'] ??
+        common?['charges'] ??
+        common?['acts_sections'];
+    if (rawCharges is List && rawCharges.isNotEmpty) return true;
+    if (rawCharges is Map && rawCharges.isNotEmpty) return true;
+    return false;
+  }
+
+  bool get _hasAnyScrutinyData {
+    return _getScrutinyVal('sdpo_acp_send_date').isNotEmpty ||
+        _getScrutinyVal('sdpo_acp_grant_date').isNotEmpty ||
+        _getScrutinyVal('addl_sp_dcp_send_date').isNotEmpty ||
+        _getScrutinyVal('addl_sp_dcp_grant_date').isNotEmpty ||
+        _getScrutinyVal('addl_cp_send_date').isNotEmpty ||
+        _getScrutinyVal('addl_cp_grant_date').isNotEmpty ||
+        _getScrutinyVal('app_send_date').isNotEmpty ||
+        _getScrutinyVal('app_grant_date').isNotEmpty;
+  }
+
+  bool _isDynamicSectionEmpty(List<DynamicFieldDef> secFields) {
+    for (final f in secFields) {
+      final ctrl = _controllers[f.fieldKey];
+      if (ctrl != null) {
+        final txt = ctrl.text.trim();
+        if (txt.isNotEmpty && txt.toLowerCase() != 'false') {
+          return false;
+        }
+      }
+      final val = _values[f.fieldKey];
+      if (val != null) {
+        if (val is bool) {
+          if (val) return false;
+        } else {
+          final sVal = val.toString().trim();
+          if (sVal.isNotEmpty && sVal.toLowerCase() != 'false') {
+            return false;
+          }
+        }
+      }
+    }
+    return true;
+  }
+
   Widget _buildBody() {
     if (_isLoading) {
       if (!widget.showLoadingSpinner) return const SizedBox.shrink();
@@ -3387,14 +3774,19 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
           .where((e) => e.value.isNotEmpty)
           .toList()
         ..sort((x, y) => firstOrder(x.value).compareTo(firstOrder(y.value)));
-      // Sections whose fields name the same field_config 'card' share one
-      // card, each keeping its heading inside it; others get a card each
+      // Sections whose fields sharing the same field_config 'card' are grouped;
+      // others each get their own card.
       String cardOf(List<DynamicFieldDef> fs) =>
           fs.first.fieldConfig?['card']?.toString().trim() ?? '';
 
       final cards = <MapEntry<String, List<DynamicFieldDef>>>[];
       final sectionsInCard = <String, int>{};
       for (final e in sorted) {
+        if (widget.readOnly &&
+            _hideEmptyInViewMode &&
+            _isDynamicSectionEmpty(e.value)) {
+          continue;
+        }
         final card = cardOf(e.value);
         final i = card.isEmpty ? -1 : cards.indexWhere((c) => c.key == card);
         if (i >= 0) {
@@ -3408,6 +3800,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
         final idx = sectionCounter++;
         sectionCards.add(
           DynamicSectionCard(
+            showToggle: !_sectionsAlwaysOpen,
             key: ValueKey('sec_${entry.key}'),
             sectionIndex: widget.showSectionNumbers ? idx : null,
             title: entry.key,
@@ -3432,119 +3825,140 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       }
     }
 
+    // Common form: each section card by its key, placed in rows below
+    _flatSectionCards = !widget.sectionsInDisplayOrder;
+
+    // Builders: each card is made once its sub-step number (1.2) is known
+    final byKey = <String, Widget Function(Object? idx)>{};
+    final extraCards = <MapEntry<String, Widget Function(Object? idx)>>[];
     for (final secKey in widget.sectionsInDisplayOrder
         ? const <String>[]
         : orderedSectionKeys) {
       if (secKey == 'Acts & Sections Filed') {
-        if (showSection(secKey)) {
-          final idx = sectionCounter++;
-          sectionCards.add(_buildLegalChargesSection(sectionIndex: idx));
+        if (showSection(secKey) &&
+            !(widget.readOnly &&
+                _hideEmptyInViewMode &&
+                !_hasAnyLegalCharges)) {
+          byKey[secKey] =
+              (idx) => (_buildLegalChargesSection(sectionIndex: idx));
         }
       } else if (secKey == 'Special Section / Template Details') {
-        if (customFields.isNotEmpty) {
-          final idx = sectionCounter++;
-          sectionCards.add(
-            DynamicSectionCard(
-              key: ValueKey('sec_$secKey'),
-              sectionIndex: idx,
-              title:
-                  'Special Section / Template Details (${customFields.length})',
-              icon: Icons.featured_play_list_rounded,
-              fields: customFields,
-              controllers: _controllers,
-              values: _values,
-              onValueChanged: _onDynamicFieldValueChanged,
-              readOnly: widget.readOnly,
-              isExpanded: _isSectionExpanded(secKey),
-              onToggle: () => _toggleSection(secKey),
-              accusedOptions: accusedOptions,
-              hideEmptyFields: _hideEmptyInViewMode,
-              designationOptions: _designationOptions,
-              preventiveOptions: _formDef?.preventiveItems,
-              stationId: currentStation,
-              copyOnTickRules: _copyOnTickRules,
-              fieldMaxLengths: widget.fieldMaxLengths,
-              allFormFields: fields,
-            ),
-          );
+        final isEmpty = _isDynamicSectionEmpty(customFields);
+        if (customFields.isNotEmpty &&
+            !(widget.readOnly && _hideEmptyInViewMode && isEmpty)) {
+          byKey[secKey] = (idx) => DynamicSectionCard(
+                flat: _flatSectionCards,
+                showToggle: !_sectionsAlwaysOpen,
+                key: ValueKey('sec_$secKey'),
+                sectionIndex: idx,
+                title:
+                    'Special Section / Template Details (${customFields.length})',
+                icon: Icons.featured_play_list_rounded,
+                fields: customFields,
+                controllers: _controllers,
+                values: _values,
+                onValueChanged: _onDynamicFieldValueChanged,
+                readOnly: widget.readOnly,
+                isExpanded: _isSectionExpanded(secKey),
+                onToggle: () => _toggleSection(secKey),
+                accusedOptions: accusedOptions,
+                hideEmptyFields: _hideEmptyInViewMode,
+                designationOptions: _designationOptions,
+                preventiveOptions: _formDef?.preventiveItems,
+                stationId: currentStation,
+                copyOnTickRules: _copyOnTickRules,
+                fieldMaxLengths: widget.fieldMaxLengths,
+                allFormFields: fields,
+                columns: 4,
+              );
         }
       } else if (secKey == 'Remand & Custody') {
-        if (showSection(secKey)) {
-          final idx = sectionCounter++;
-          sectionCards.add(_buildRemandCustodySection(sectionIndex: idx));
+        if (showSection(secKey) &&
+            !(widget.readOnly && _hideEmptyInViewMode && !_hasAnyCustodyData)) {
+          byKey[secKey] = (idx) => (_buildRemandCustodySection(
+              sectionIndex: idx, onlyFor: _panelAccused()));
         }
       } else if (secKey == 'Preventive Action') {
-        if (showSection(secKey)) {
-          final idx = sectionCounter++;
-          sectionCards.add(_buildPreventiveActionSection(sectionIndex: idx));
+        if (showSection(secKey) &&
+            !(widget.readOnly &&
+                _hideEmptyInViewMode &&
+                !_hasAnyPreventiveData)) {
+          byKey[secKey] =
+              (idx) => (_buildPreventiveActionSection(sectionIndex: idx));
         }
       } else if (secKey == 'Discharge Accused') {
-        if (showSection(secKey)) {
-          final idx = sectionCounter++;
-          sectionCards.add(_buildDischargeAccusedSection(sectionIndex: idx));
+        if (showSection(secKey) &&
+            !(widget.readOnly &&
+                _hideEmptyInViewMode &&
+                !_hasAnyDischargeData)) {
+          byKey[secKey] =
+              (idx) => (_buildDischargeAccusedSection(sectionIndex: idx));
         }
       } else if (secKey == 'Accused') {
-        if (showSection(secKey)) {
-          final idx = sectionCounter++;
-          sectionCards.add(_buildAccusedSection(sectionIndex: idx));
+        // One Accused card holds all four accused types, picked from a
+        // multi-select dropdown inside it
+        final types = _accusedTypeKeys.where(showSection).toList();
+        if (types.isNotEmpty) {
+          byKey[secKey] =
+              (idx) => (_buildAccusedSection(sectionIndex: idx, types: types));
         }
-      } else if (secKey == 'Suspected Accused') {
-        if (showSection(secKey)) {
-          final idx = sectionCounter++;
-          sectionCards.add(_buildSuspectedAccusedSection(sectionIndex: idx));
-        }
-      } else if (secKey == 'Unidentified Accused') {
-        if (showSection(secKey)) {
-          final idx = sectionCounter++;
-          sectionCards.add(_buildUnidentifiedAccusedSection(sectionIndex: idx));
-        }
-      } else if (secKey == 'Unknown Accused') {
-        if (showSection(secKey)) {
-          final idx = sectionCounter++;
-          sectionCards.add(_buildUnknownAccusedSection(sectionIndex: idx));
-        }
+      } else if (secKey == 'Suspected Accused' ||
+          secKey == 'Unidentified Accused' ||
+          secKey == 'Unknown Accused') {
+        // Shown inside the Accused card
       } else if (secKey == 'Arrest') {
-        if (showSection(secKey)) {
-          final idx = sectionCounter++;
-          sectionCards.add(_buildArrestSection(sectionIndex: idx));
+        if (showSection(secKey) &&
+            !(widget.readOnly && _hideEmptyInViewMode && !_hasAnyArrestData)) {
+          byKey[secKey] = (idx) => (_buildArrestSection(
+              sectionIndex: idx, onlyFor: _panelAccused()));
         }
       } else if (secKey == 'Scrutiny') {
-        if (showSection(secKey)) {
-          final idx = sectionCounter++;
-          sectionCards.add(_buildScrutinySection(sectionIndex: idx));
+        if (showSection(secKey) &&
+            !(widget.readOnly &&
+                _hideEmptyInViewMode &&
+                !_hasAnyScrutinyData)) {
+          byKey[secKey] = (idx) => (_buildScrutinySection(sectionIndex: idx));
         }
       } else {
         final secFields = groupedBySection[secKey];
         if (secFields != null && secFields.isNotEmpty) {
-          final idx = sectionCounter++;
-          final displayTitle = secKey == 'Officer'
-              ? 'IO / Registered By'
-              : (secKey == 'Court Filing and Final Summary'
-                  ? 'Court Filing & Final Summary'
-                  : secKey);
-          sectionCards.add(
-            DynamicSectionCard(
-              key: ValueKey('sec_$secKey'),
-              sectionIndex: idx,
-              title: displayTitle,
-              icon: _iconForSection(secKey),
-              fields: secFields,
-              controllers: _controllers,
-              values: _values,
-              onValueChanged: _onDynamicFieldValueChanged,
-              readOnly: widget.readOnly,
-              isExpanded: _isSectionExpanded(secKey),
-              onToggle: () => _toggleSection(secKey),
-              accusedOptions: accusedOptions,
-              hideEmptyFields: _hideEmptyInViewMode,
-              designationOptions: _designationOptions,
-              preventiveOptions: _formDef?.preventiveItems,
-              stationId: currentStation,
-              copyOnTickRules: _copyOnTickRules,
-              fieldMaxLengths: widget.fieldMaxLengths,
-              allFormFields: fields,
-            ),
-          );
+          final isEmpty = _isDynamicSectionEmpty(secFields);
+          if (!(widget.readOnly && _hideEmptyInViewMode && isEmpty)) {
+            final displayTitle = secKey == 'Officer'
+                ? 'IO / Registered By'
+                : (secKey == 'Court Filing and Final Summary'
+                    ? 'Court Filing & Final Summary'
+                    : secKey);
+            byKey[secKey] = (idx) => DynamicSectionCard(
+                  flat: _flatSectionCards,
+                  showToggle: !_sectionsAlwaysOpen,
+                  key: ValueKey('sec_$secKey'),
+                  sectionIndex: idx,
+                  title: displayTitle,
+                  icon: _iconForSection(secKey),
+                  fields: secFields,
+                  controllers: _controllers,
+                  values: _values,
+                  onValueChanged: _onDynamicFieldValueChanged,
+                  readOnly: widget.readOnly,
+                  isExpanded: _isSectionExpanded(secKey),
+                  onToggle: () => _toggleSection(secKey),
+                  accusedOptions: accusedOptions,
+                  hideEmptyFields: _hideEmptyInViewMode,
+                  designationOptions: _designationOptions,
+                  preventiveOptions: _formDef?.preventiveItems,
+                  stationId: currentStation,
+                  copyOnTickRules: _copyOnTickRules,
+                  fieldMaxLengths: widget.fieldMaxLengths,
+                  allFormFields: fields,
+                  // PC: three fields per line (Panchnama, Complainant four;
+                  // IO / Registered By and Evidence two: IO on one line,
+                  // Registered By below it; NAFIS below E-Shakshya)
+                  columns: secKey == 'All Panchnama' || secKey == 'Complainant'
+                      ? 4
+                      : (secKey == 'Officer' || secKey == 'Evidence' ? 2 : 3),
+                );
+          }
         }
       }
     }
@@ -3561,9 +3975,15 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             lower == 'bond') {
           continue;
         }
-        final idx = sectionCounter++;
-        sectionCards.add(
-          DynamicSectionCard(
+        final isEmpty = _isDynamicSectionEmpty(entry.value);
+        if (widget.readOnly && _hideEmptyInViewMode && isEmpty) {
+          continue;
+        }
+        extraCards.add(MapEntry(
+          entry.key,
+          (idx) => DynamicSectionCard(
+            flat: _flatSectionCards,
+            showToggle: !_sectionsAlwaysOpen,
             key: ValueKey('sec_${entry.key}'),
             sectionIndex: idx,
             title: entry.key,
@@ -3583,18 +4003,115 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             copyOnTickRules: _copyOnTickRules,
             fieldMaxLengths: widget.fieldMaxLengths,
             allFormFields: fields,
+            // Post-Mortem & FSL: two tick boxes (with their dates) per line
+            columns: entry.key.toLowerCase().contains('post-mortem') ? 2 : 4,
           ),
-        );
+        ));
       }
     }
 
     final screenWidth = MediaQuery.sizeOf(context).width;
     final isCompact = screenWidth < 600;
 
+    final useSteps = !widget.sectionsInDisplayOrder;
+    final isWideLayout = screenWidth >= 1000;
+    final steps = useSteps
+        ? _commonFormSteps(byKey, extraCards, isWideLayout)
+        : const <List<_SubStep>>[];
+    _lastSteps = steps;
+    final shownSteps = [
+      for (var i = 0; i < steps.length; i++)
+        if (steps[i].isNotEmpty) i,
+    ];
+    final step = shownSteps.contains(_formStep)
+        ? _formStep
+        : (shownSteps.isEmpty ? 0 : shownSteps.first);
+    final sub = steps.isEmpty
+        ? 0
+        : _formSub.clamp(0, (steps[step].length - 1).clamp(0, 1 << 20));
+
+    // Step layout fits the screen: step tabs and sub-step chips on top,
+    // the section in the middle (scrolls on its own), and the Previous /
+    // Submit / Next bar always visible at the bottom
+    if (useSteps && shownSteps.isNotEmpty) {
+      // Every sub-step stays built, so its fields keep their values and
+      // still take part in validation while another is shown; only the
+      // shown one is visible, and it scrolls on its own
+      final sectionArea = Stack(
+        // Full width for the shown section (the others are offstage)
+        fit: StackFit.passthrough,
+        children: [
+          for (var i = 0; i < steps.length; i++)
+            for (var j = 0; j < steps[i].length; j++)
+              Visibility(
+                key: ValueKey('substep_${i}_$j'),
+                visible: i == step && j == sub,
+                maintainState: true,
+                child: steps[i][j].card,
+              ),
+        ],
+      );
+      final nav = _buildSubStepNav(steps, shownSteps, step, sub);
+      final pad = isCompact ? 10.0 : AppSpacing.md;
+
+      // Step tabs on top, then the section in a panel with folder tabs
+      // (1.1, 1.2, ...), then the Previous / Submit / Next bar
+      final Widget body = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (shownSteps.length > 1)
+            Padding(
+              padding: EdgeInsets.symmetric(
+                  horizontal:
+                      (steps[step].isEmpty || isCompact) ? 0 : _tabArrowGutter),
+              child: _buildStepTabs(shownSteps, step, isCompact),
+            ),
+          // Box only as tall as its section, the bar right under it; a long
+          // section scrolls inside the box and the bar stays on screen
+          Expanded(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Flexible(
+                    child: steps[step].isEmpty
+                        ? SingleChildScrollView(child: sectionArea)
+                        : _buildFolderTabPanel(
+                            steps[step], step, sub, sectionArea),
+                  ),
+                  Padding(
+                    padding: EdgeInsets.symmetric(
+                        horizontal: (steps[step].isEmpty || isCompact)
+                            ? 0
+                            : _tabArrowGutter),
+                    child: nav,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+
+      return Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1080),
+          child: Form(
+            key: _formKey,
+            child: Padding(padding: EdgeInsets.all(pad), child: body),
+          ),
+        ),
+      );
+    }
+
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1100),
+        // Step layout: one section at a time in a centred, readable column
+        constraints: BoxConstraints(maxWidth: useSteps ? 1080 : 1100),
         child: Form(
           key: _formKey,
           child: ListView(
@@ -3603,7 +4120,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
               vertical: isCompact ? 12.0 : AppSpacing.lg,
             ),
             children: [
-              ...sectionCards,
+              if (!useSteps) ...sectionCards,
               SizedBox(height: isCompact ? 16 : 24),
 
               // Submit Button
@@ -3626,7 +4143,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                         ],
                       ),
                       child: ElevatedButton.icon(
-                        onPressed: _submitForm,
+                        onPressed: _isSubmitting ? null : _submitForm,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: Colors.transparent,
                           shadowColor: Colors.transparent,
@@ -3634,14 +4151,25 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                               borderRadius:
                                   BorderRadius.circular(AppRadius.lg)),
                         ),
-                        icon: const Icon(Icons.check_circle_rounded,
-                            color: Colors.white),
+                        icon: _isSubmitting
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.check_circle_rounded,
+                                color: Colors.white),
                         label: Text(
-                          isEdit
-                              ? (widget.onSubmitCustom != null
-                                  ? 'Save Changes'
-                                  : 'Update Case Record')
-                              : 'Submit',
+                          _isSubmitting
+                              ? 'Saving...'
+                              : (isEdit
+                                  ? (widget.onSubmitCustom != null
+                                      ? 'Save Changes'
+                                      : 'Update Case Record')
+                                  : 'Submit'),
                           style: GoogleFonts.poppins(
                             fontSize: 15,
                             fontWeight: FontWeight.w700,
@@ -3661,9 +4189,1835 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     );
   }
 
+  // ── Common form layout: 3 steps, equal-width cards in rows ──────────────
+
+  // Step labels in the step header (shown bold, without a title above)
+  static const _stepHints = [
+    'FIR',
+    'Investigation',
+    'Charge Sheet',
+  ];
+
+  /// Step that holds a section: 0 case & people, 1 investigation, 2 closure.
+  int _stepOfSection(String section) {
+    final s = section.toLowerCase();
+    if (s.contains('scrutiny') ||
+        s.contains('court') ||
+        s.contains('final summary')) {
+      return 2;
+    }
+    const caseAndPeople = [
+      'crime registration',
+      'acts & sections',
+      'crime spot',
+      'complainant',
+      'accused',
+      'officer',
+      'responsibility',
+      'registered by',
+      'arrest',
+      'remand',
+      'custody',
+    ];
+    if (s.contains('discharge')) return 1;
+    return caseAndPeople.any(s.contains) ? 0 : 1;
+  }
+
+  /// Everyone who can have an arrest or custody record, in form order.
+  List<String> _panelPeople() {
+    final people = <String>[];
+    void add(String n) {
+      final t = n.trim();
+      if (t.isNotEmpty &&
+          !people.any((x) => x.toLowerCase() == t.toLowerCase())) {
+        people.add(t);
+      }
+    }
+
+    _getAvailableAccusedNames().forEach(add);
+    for (final r in _arrestRecordsList) {
+      add((r['arrested_person_name'] ?? r['person_name'] ?? r['name'] ?? '')
+          .toString());
+    }
+    _customCustodyPersons.forEach(add);
+    for (final r in _custodyRecordsList) {
+      add((r['name'] ?? r['person_name'] ?? '').toString());
+    }
+    return people;
+  }
+
+  /// The accused whose arrest & custody are shown (the first by default).
+  String? _panelAccused() {
+    final people = _panelPeople();
+    if (people.isEmpty) return null;
+    final f = _focusedAccused;
+    if (f != null && people.any((p) => p.toLowerCase() == f.toLowerCase())) {
+      return f;
+    }
+    return people.first;
+  }
+
+  /// Short names for the sub-step chips.
+  static const _subStepNames = {
+    'Crime Registration Info': 'Registration Info',
+    'Acts & Sections Filed': 'Acts & Sections',
+    'Officer': 'IO / Registered By',
+    'Arrest': 'Arrest & Custody',
+    'CCTV and CDR Investigation': 'CCTV & CDR',
+    'All Panchnama': 'Panchnama',
+    'Seizure Records': 'Seizure',
+    'Special Section / Template Details': 'Special Section',
+    'Court Filing and Final Summary': 'Court Filing & Summary',
+  };
+
+  /// The three steps, each split into numbered sub-steps (1.1, 1.2, ...),
+  /// one section card per sub-step. Sections the form does not have are
+  /// left out and the numbering closes up.
+  List<List<_SubStep>> _commonFormSteps(
+    Map<String, Widget Function(Object? idx)> byKey,
+    List<MapEntry<String, Widget Function(Object? idx)>> extraCards,
+    bool wide,
+  ) {
+    const plan = [
+      [
+        'Crime Registration Info',
+        'Acts & Sections Filed',
+        'Crime Spot',
+        'Complainant',
+        'Accused',
+        'Officer',
+        'Arrest',
+        'Absconding Accused',
+      ],
+      [
+        'CCTV and CDR Investigation',
+        'Vehicle Log Book',
+        'Evidence',
+        'All Panchnama',
+        'Seizure Records',
+        'Preventive Action',
+        'Discharge Accused',
+        'Special Section / Template Details',
+      ],
+      ['Scrutiny', 'Court Filing and Final Summary'],
+    ];
+
+    final steps = <List<_SubStep>>[];
+    for (var s = 0; s < plan.length; s++) {
+      final subs = <_SubStep>[];
+      String label() => '${s + 1}.${subs.length + 1}';
+      for (final key in plan[s]) {
+        if (key == 'Arrest') {
+          // Arrest and Remand & Custody share one sub-step, for the accused
+          // picked in the bar above them
+          final arrest = byKey['Arrest'];
+          final custody = byKey['Remand & Custody'];
+          if (arrest == null && custody == null) continue;
+          final l = label();
+          subs.add(_SubStep(
+            title: _subStepNames[key]!,
+            keys: const ['Arrest', 'Remand & Custody'],
+            card: _buildArrestCustodyPanel(arrest?.call(l), custody?.call(l)),
+          ));
+          continue;
+        }
+        final build = byKey[key];
+        if (build == null) continue;
+        subs.add(_SubStep(
+          title: _subStepNames[key] ?? key,
+          keys: key == 'Accused' ? _accusedTypeKeys : [key],
+          card: build(label()),
+        ));
+      }
+      if (s == 1) {
+        for (final e in extraCards) {
+          subs.add(
+              _SubStep(title: e.key, keys: [e.key], card: e.value(label())));
+        }
+      }
+      steps.add(subs);
+    }
+    return steps;
+  }
+
+  /// 1.7 Arrest & Custody: the accused on the left, and the picked one's
+  /// arrest and custody stacked on the right. Phones keep the picker bar
+  /// above the two cards.
+  Widget _buildArrestCustodyPanel(Widget? arrest, Widget? custody) {
+    final people = _panelPeople();
+    final current = _panelAccused();
+    // One record card for the picked accused: Arrest (with PCR / MCR) and
+    // Release side by side. Without an accused, the old cards explain why.
+    final Widget cards = (current != null && arrest != null)
+        ? _buildArrestRecordCard(current, withCustody: custody != null)
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (arrest != null) arrest,
+              if (arrest != null && custody != null) const SizedBox(height: 10),
+              if (custody != null) custody,
+            ],
+          );
+    if (MediaQuery.sizeOf(context).width < 840 || people.isEmpty) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [_buildAccusedPicker(), cards],
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(width: 170, child: _buildAccusedListPanel(people)),
+        const SizedBox(width: 14),
+        Expanded(child: cards),
+      ],
+    );
+  }
+
+  /// A new arrest record for [name], with the same keys as before.
+  Map<String, dynamic> _newArrestRecord(String name) => {
+        'arrested_person_name': name,
+        'person_name': name,
+        'name': name,
+        'arrest_datetime':
+            DateFormat('dd/MM/yyyy HH:mm').format(DateTime.now()),
+        'sec_47_48_bnss': false,
+        'relative_friend_name': '',
+        'relative_friend_relation': '',
+        'release_on_notice': false,
+        'release_on_notice_datetime': '',
+        'anticipatory_bail': false,
+        'anticipatory_bail_datetime': '',
+        'death_of_accused': false,
+        'death_of_accused_datetime': '',
+      };
+
+  int _arrestIndexOf(String name) => _arrestRecordsList.indexWhere((r) =>
+      (r['arrested_person_name'] ?? r['person_name'] ?? r['name'] ?? '')
+          .toString()
+          .trim()
+          .toLowerCase() ==
+      name.toLowerCase());
+
+  /// Arrested = the record has an arrest date. A record without one holds
+  /// only a release option (not arrested; the backend counts arrests by
+  /// arrest date too).
+  bool _recordArrested(Map<String, dynamic>? r) =>
+      r != null && (r['arrest_datetime']?.toString().trim() ?? '').isNotEmpty;
+
+  bool _recordHasRelease(Map<String, dynamic> r) =>
+      _releaseOptions.keys.any((k) => r[k] == true);
+
+  void _clearArrestDetails(Map<String, dynamic> r) {
+    r['arrest_datetime'] = '';
+    r['sec_47_48_bnss'] = false;
+    r['relative_friend_name'] = '';
+    r['relative_friend_relation'] = '';
+  }
+
+  void _clearRelease(Map<String, dynamic> r) {
+    for (final e in _releaseOptions.entries) {
+      r[e.key] = false;
+      r[e.value] = '';
+    }
+  }
+
+  /// Arrest and Release & legal status: only one can be ticked. Ticking
+  /// Arrest gives the record an arrest date and clears any release option;
+  /// unticking it drops the record.
+  void _setArrested(String name, bool on) {
+    setState(() {
+      final i = _arrestIndexOf(name);
+      if (on) {
+        _releaseOpen.remove(name.toLowerCase());
+        if (i < 0) {
+          _arrestRecordsList.add(_newArrestRecord(name));
+        } else {
+          final r = _arrestRecordsList[i];
+          _clearRelease(r);
+          r['arrest_datetime'] =
+              DateFormat('dd/MM/yyyy HH:mm').format(DateTime.now());
+        }
+      } else {
+        if (i >= 0) _arrestRecordsList.removeAt(i);
+        _dropCustody(name);
+      }
+      _syncPrimaryArrestControllers();
+    });
+  }
+
+  /// PCR / MCR belong to an arrest: cleared when the arrest is unticked.
+  void _dropCustody(String name) {
+    final before = _custodyRecordsList.length;
+    _custodyRecordsList.removeWhere((it) =>
+        (it['name'] ?? it['person_name'] ?? '').toString().toLowerCase() ==
+        name.toLowerCase());
+    if (_custodyRecordsList.length != before) _syncPrimaryCustodyControllers();
+  }
+
+  /// Ticking Release & legal status unticks Arrest (its details are
+  /// cleared) and opens the release options; unticking it clears them and
+  /// drops the record when it holds nothing else.
+  void _setRelease(String name, bool on) {
+    setState(() {
+      final key = name.toLowerCase();
+      var i = _arrestIndexOf(name);
+      if (on) {
+        _releaseOpen.add(key);
+        if (i < 0) {
+          final r = _newArrestRecord(name);
+          _clearArrestDetails(r);
+          _arrestRecordsList.add(r);
+        } else {
+          _clearArrestDetails(_arrestRecordsList[i]);
+        }
+        _dropCustody(name);
+      } else {
+        _releaseOpen.remove(key);
+        if (i >= 0) {
+          final r = _arrestRecordsList[i];
+          _clearRelease(r);
+          if (!_recordArrested(r)) _arrestRecordsList.removeAt(i);
+        }
+      }
+      _syncPrimaryArrestControllers();
+    });
+  }
+
+  TextStyle get _arrestLabelStyle => GoogleFonts.poppins(
+      fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.navyDark);
+
+  /// Date & time box of an arrest record field; tap to pick.
+  Widget _recordDateBox(Map<String, dynamic> record, String key, String hint,
+      {String? inlineLabel}) {
+    final raw = (record[key] ?? '').toString();
+    final v =
+        raw.isNotEmpty && inlineLabel != null ? '$inlineLabel: $raw' : raw;
+    return InkWell(
+      onTap: widget.readOnly
+          ? null
+          : () => _pickDateTimeForRecord(context, record, key),
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      child: Container(
+        height: 46,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          border: Border.all(color: AppColors.lightBorder),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                v.isNotEmpty ? v : hint,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.poppins(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: v.isNotEmpty
+                      ? AppColors.navyDark
+                      : const Color(0xFF94A3B8),
+                ),
+              ),
+            ),
+            const Icon(Icons.calendar_month_rounded,
+                size: 18, color: AppColors.navyMid),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Accused (lower-case names) whose Release & legal status box is ticked
+  /// but no option is picked yet.
+  final Set<String> _releaseOpen = {};
+
+  /// Release options of an arrest record (flag key -> its date key). Only
+  /// one can be picked at a time.
+  static const _releaseOptions = {
+    'release_on_notice': 'release_on_notice_datetime',
+    'anticipatory_bail': 'anticipatory_bail_datetime',
+    'death_of_accused': 'death_of_accused_datetime',
+  };
+
+  Widget _recordTextField(Map<String, dynamic> record, String key, String name,
+      String label, String hint) {
+    return TextFormField(
+      key: ValueKey('${key}_$name'),
+      initialValue: record[key]?.toString() ?? '',
+      enabled: !widget.readOnly,
+      style: GoogleFonts.poppins(fontSize: 13, color: AppColors.navyDark),
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: hint,
+        isDense: true,
+        filled: true,
+        fillColor: Colors.white,
+        border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(AppRadius.md)),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      ),
+      onChanged: (val) {
+        record[key] = val.trim();
+        _syncPrimaryArrestControllers();
+      },
+    );
+  }
+
+  static const _relationOptions = [
+    'Mother',
+    'Father',
+    'Husband',
+    'Wife',
+    'Sister',
+    'Brother',
+    'Friend',
+    'Other',
+  ];
+
+  /// Accused (names) whose "Relation with Accused" is set to Other, so the
+  /// type-in box stays open even while it is still empty.
+  final Set<String> _relationOtherOpen = {};
+
+  /// "Relation with Accused" dropdown, plus (when Other is picked) a box to
+  /// type the relation; the typed text is what gets saved under [key].
+  List<Widget> _relationWithAccusedFields(
+      Map<String, dynamic> record, String key, String name) {
+    final current = (record[key] ?? '').toString().trim();
+    final match = _relationOptions.firstWhere(
+        (o) => o != 'Other' && o.toLowerCase() == current.toLowerCase(),
+        orElse: () => '');
+    final isOther = match.isEmpty &&
+        (current.isNotEmpty || _relationOtherOpen.contains(name));
+    final selected = isOther ? 'Other' : (match.isEmpty ? null : match);
+
+    InputDecoration deco(String label, {String? hint}) => InputDecoration(
+          labelText: label,
+          hintText: hint,
+          isDense: true,
+          filled: true,
+          fillColor: Colors.white,
+          border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadius.md)),
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        );
+
+    final dropdown = DropdownButtonFormField<String>(
+      key: ValueKey('${key}_dd_$name'),
+      initialValue: selected,
+      isExpanded: true,
+      decoration: deco('Relation with Accused', hint: 'Select relation'),
+      style: GoogleFonts.poppins(fontSize: 13, color: AppColors.navyDark),
+      items: _relationOptions
+          .map((o) => DropdownMenuItem(value: o, child: Text(o)))
+          .toList(),
+      onChanged: widget.readOnly
+          ? null
+          : (v) => setState(() {
+                if (v == 'Other') {
+                  _relationOtherOpen.add(name);
+                  record[key] = '';
+                } else {
+                  _relationOtherOpen.remove(name);
+                  record[key] = v ?? '';
+                }
+                _syncPrimaryArrestControllers();
+              }),
+    );
+
+    if (!isOther) return [dropdown];
+    return [
+      dropdown,
+      TextFormField(
+        key: ValueKey('${key}_other_$name'),
+        initialValue: current,
+        enabled: !widget.readOnly,
+        style: GoogleFonts.poppins(fontSize: 13, color: AppColors.navyDark),
+        decoration: deco('Specify relation', hint: 'e.g. Uncle / Neighbour'),
+        onChanged: (val) {
+          record[key] = val.trim();
+          _syncPrimaryArrestControllers();
+        },
+      ),
+    ];
+  }
+
+  /// Intimation fields side by side on wide screens, stacked otherwise.
+  Widget _intimationFieldsLayout(List<Widget> fields, bool wide) {
+    if (wide) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (var i = 0; i < fields.length; i++) ...[
+            if (i > 0) const SizedBox(width: 12),
+            Expanded(child: fields[i]),
+          ],
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < fields.length; i++) ...[
+          if (i > 0) const SizedBox(height: 10),
+          fields[i],
+        ],
+      ],
+    );
+  }
+
+  /// Light grey box for fields that open under a choice (Intimation
+  /// details, the release date), so it is clear where they came from.
+  Widget _subFieldsBox({required Widget child}) => Container(
+        margin: const EdgeInsets.only(top: 10),
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: AppColors.lightBorder),
+        ),
+        child: child,
+      );
+
+  Widget _subHeading(String text) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Text(
+          text,
+          style: GoogleFonts.poppins(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: AppColors.lightSubText),
+        ),
+      );
+
+  /// Release / legal: one of Notice 35(3) BNSS, Anticipatory bail, Death of
+  /// accused (side by side); the chosen one's date & time opens below.
+  Widget _releaseChoices(Map<String, dynamic> record, double width) {
+    const labels = {
+      'release_on_notice': 'Notice 35(3) BNSS',
+      'anticipatory_bail': 'Anticipatory bail',
+      'death_of_accused': 'Death of accused',
+    };
+    String? picked;
+    for (final k in _releaseOptions.keys) {
+      if (record[k] == true) picked = k;
+    }
+
+    Widget choice(String flag) {
+      final on = picked == flag;
+      final dateKey = _releaseOptions[flag]!;
+      return InkWell(
+        onTap: widget.readOnly
+            ? null
+            : () => setState(() {
+                  if (on) {
+                    record[flag] = false;
+                  } else {
+                    for (final e in _releaseOptions.entries) {
+                      if (e.key == flag) continue;
+                      record[e.key] = false;
+                      record[e.value] = '';
+                    }
+                    record[flag] = true;
+                    if (record[dateKey]?.toString().isEmpty ?? true) {
+                      record[dateKey] =
+                          DateFormat('dd/MM/yyyy HH:mm').format(DateTime.now());
+                    }
+                  }
+                  _syncPrimaryArrestControllers();
+                }),
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        child: Container(
+          height: 44,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            color:
+                on ? AppColors.navyMid.withValues(alpha: 0.05) : Colors.white,
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            border: Border.all(
+                color: on ? AppColors.navyMid : AppColors.lightBorder,
+                width: on ? 1.5 : 1),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                on
+                    ? Icons.radio_button_checked_rounded
+                    : Icons.radio_button_unchecked_rounded,
+                size: 20,
+                color: on ? AppColors.navyMid : const Color(0xFF94A3B8),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(labels[flag]!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: _arrestLabelStyle),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final flags = _releaseOptions.keys.toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (width >= 520)
+          Row(children: [
+            for (var i = 0; i < flags.length; i++) ...[
+              if (i > 0) const SizedBox(width: 8),
+              Expanded(child: choice(flags[i])),
+            ],
+          ])
+        else
+          for (final f in flags)
+            Padding(
+                padding: const EdgeInsets.only(bottom: 8), child: choice(f)),
+        if (picked != null)
+          _subFieldsBox(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _subHeading('${labels[picked]} date & time'),
+                SizedBox(
+                  width: width >= 520 ? width / 2 : double.infinity,
+                  child: _recordDateBox(
+                      record, _releaseOptions[picked]!, 'DD/MM/YYYY HH:mm'),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// Arrest & Custody record of one accused (only one status at a time):
+  /// the name with an Arrest | Release / legal switch, then one full-width
+  /// panel for the picked status:
+  ///  - Arrest: Arrested date | Intimation 47/48 BNSS | PCR | MCR on one
+  ///    line (stacked when narrow); Intimation opens the relative's name
+  ///    and relation, MCR opens PR Bond / Jail / Bail and their details
+  ///  - Release / legal: Notice 35(3) BNSS | Anticipatory bail | Death of
+  ///    accused, the chosen one's date & time below
+  /// Same fields and saved data as before; switching clears the other side.
+  Widget _buildArrestRecordCard(String name, {required bool withCustody}) {
+    final idx = _arrestIndexOf(name);
+    final record = idx >= 0 ? _arrestRecordsList[idx] : null;
+    final arrested = _recordArrested(record);
+    final releaseOn = record != null &&
+        !arrested &&
+        (_releaseOpen.contains(name.toLowerCase()) ||
+            _recordHasRelease(record));
+
+    Widget segment(String label, bool on, VoidCallback onTap) {
+      return Material(
+        color: on ? Colors.white : Colors.transparent,
+        elevation: on ? 1 : 0,
+        shadowColor: AppColors.navyDark.withValues(alpha: 0.15),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(8),
+          side: on
+              ? const BorderSide(color: AppColors.lightBorder)
+              : BorderSide.none,
+        ),
+        child: InkWell(
+          onTap: widget.readOnly ? null : onTap,
+          borderRadius: BorderRadius.circular(8),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // A tick box shows each side can be clicked
+                Icon(
+                    on
+                        ? Icons.check_box_rounded
+                        : Icons.check_box_outline_blank_rounded,
+                    size: 19,
+                    color: on ? AppColors.navyMid : const Color(0xFF94A3B8)),
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: GoogleFonts.poppins(
+                    fontSize: 12.5,
+                    fontWeight: on ? FontWeight.w700 : FontWeight.w600,
+                    color: on ? AppColors.navyDark : AppColors.lightSubText,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final statusSwitch = Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF1F5F9),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          segment('Arrest', arrested, () => _setArrested(name, !arrested)),
+          const SizedBox(width: 3),
+          segment('Release / legal', releaseOn,
+              () => _setRelease(name, !releaseOn)),
+        ],
+      ),
+    );
+
+    Widget intimationBox(Map<String, dynamic> r) {
+      final intimated = r['sec_47_48_bnss'] == true;
+      return Container(
+        height: 48,
+        decoration: BoxDecoration(
+          color: intimated
+              ? AppColors.navyMid.withValues(alpha: 0.05)
+              : Colors.white,
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          border: Border.all(
+            color: intimated ? AppColors.navyMid : AppColors.lightBorder,
+            width: intimated ? 1.5 : 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Checkbox(
+              value: intimated,
+              activeColor: AppColors.navyMid,
+              visualDensity: VisualDensity.compact,
+              onChanged: widget.readOnly
+                  ? null
+                  : (v) => setState(() {
+                        r['sec_47_48_bnss'] = v ?? false;
+                        _syncPrimaryArrestControllers();
+                      }),
+            ),
+            Expanded(
+              child: Text(
+                'Intimation 47/48 BNSS',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.poppins(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.navyDark),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    Widget intimationDetails(Map<String, dynamic> r, double width) {
+      final nameF = _recordTextField(r, 'relative_friend_name', name,
+          'Relative / Friend Name', 'e.g. Ramesh');
+      return _subFieldsBox(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _subHeading('Intimation given to'),
+            _intimationFieldsLayout([
+              nameF,
+              ..._relationWithAccusedFields(
+                  r, 'relative_friend_relation', name),
+            ], width >= 420),
+          ],
+        ),
+      );
+    }
+
+    Widget arrestPanel(Map<String, dynamic> r, double width) {
+      final wide = width >= 640;
+      final date = _recordDateBox(r, 'arrest_datetime', 'Arrested date',
+          inlineLabel: 'Arrested');
+      final intim = intimationBox(r);
+      final details =
+          r['sec_47_48_bnss'] == true ? intimationDetails(r, width) : null;
+      if (!withCustody) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(children: [
+              Expanded(child: date),
+              const SizedBox(width: 14),
+              Expanded(child: intim),
+            ]),
+            if (details != null) details,
+          ],
+        );
+      }
+      final ci = _custodyRecordsList.indexWhere((it) =>
+          (it['name'] ?? it['person_name'] ?? '').toString().toLowerCase() ==
+          name.toLowerCase());
+      final custody = _CustodyAccusedCard(
+        key: ValueKey('custody_bare_$name'),
+        personName: name,
+        isCustom: _customCustodyPersons.contains(name),
+        readOnly: widget.readOnly,
+        initialData: ci >= 0 ? _custodyRecordsList[ci] : null,
+        genderOptions: _genderOptions,
+        relationChoices: _suretyRelationChoices,
+        isExpanded: true,
+        onToggleExpand: () {},
+        onChanged: (updated) => _onCustodyRecordChanged(name, updated),
+        bare: true,
+        // Wide: Arrested date | Intimation | PCR | MCR on one line
+        leadingCells: wide ? [date, intim] : const [],
+        belowFirstRow: wide ? details : null,
+      );
+      if (wide) return custody;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(children: [
+            Expanded(child: date),
+            const SizedBox(width: 12),
+            Expanded(child: intim),
+          ]),
+          if (details != null) details,
+          const SizedBox(height: 12),
+          custody,
+        ],
+      );
+    }
+
+    final initials = name
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .take(2)
+        .map((w) => w[0].toUpperCase())
+        .join();
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: _responsiveCardRadius(context),
+        border: Border.all(color: AppColors.lightBorder),
+      ),
+      padding: const EdgeInsets.all(14),
+      child: LayoutBuilder(builder: (context, c) {
+        final header = [
+          Container(
+            width: 34,
+            height: 34,
+            alignment: Alignment.center,
+            decoration: const BoxDecoration(
+                shape: BoxShape.circle, color: AppColors.navyMid),
+            child: Text(
+              initials,
+              style: GoogleFonts.poppins(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.poppins(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.navyDark),
+            ),
+          ),
+        ];
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (c.maxWidth >= 480)
+              Row(children: [...header, statusSwitch])
+            else ...[
+              Row(children: header),
+              const SizedBox(height: 10),
+              Align(alignment: Alignment.centerLeft, child: statusSwitch),
+            ],
+            const SizedBox(height: 12),
+            if (arrested)
+              arrestPanel(record!, c.maxWidth)
+            else if (releaseOn)
+              _releaseChoices(record, c.maxWidth)
+            else
+              Text(
+                'Pick Arrest or Release / legal to record details.',
+                style: GoogleFonts.poppins(
+                    fontSize: 12, color: AppColors.lightSubText),
+              ),
+          ],
+        );
+      }),
+    );
+  }
+
+  bool _personNamed(List<Map<String, dynamic>> list, String name) => list.any(
+      (p) =>
+          (p['name']?.toString().trim().toLowerCase() ?? '') ==
+          name.toLowerCase());
+
+  bool _isArrested(String name) {
+    final i = _arrestIndexOf(name);
+    return i >= 0 && _recordArrested(_arrestRecordsList[i]);
+  }
+
+  /// Narrow left list of the accused: a small initial, the name, and one
+  /// line "Accused · Arrested" with a green (arrested) or grey dot. Tap one
+  /// to show their arrest and custody.
+  Widget _buildAccusedListPanel(List<String> people) {
+    final current = _panelAccused();
+    final arrested = people.where(_isArrested).length;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: _responsiveCardRadius(context),
+        border: Border.all(color: AppColors.lightBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Accused',
+                  style: GoogleFonts.poppins(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.navyDark,
+                  ),
+                ),
+                Text(
+                  '$arrested of ${people.length} arrested',
+                  style: GoogleFonts.poppins(
+                      fontSize: 11, color: AppColors.lightSubText),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1, color: AppColors.lightBorder),
+          Padding(
+            padding: const EdgeInsets.all(5),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final name in people)
+                  Builder(builder: (context) {
+                    final selected =
+                        name.toLowerCase() == current?.toLowerCase();
+                    final isArrested = _isArrested(name);
+                    final type = _personNamed(_accusedList, name)
+                        ? 'Accused'
+                        : (_personNamed(_suspectedAccusedList, name)
+                            ? 'Suspect'
+                            : null);
+                    final status = [
+                      if (type != null) type,
+                      isArrested ? 'Arrested' : 'Not arrested',
+                    ].join(' · ');
+                    final initials = name
+                        .split(RegExp(r'\s+'))
+                        .where((w) => w.isNotEmpty)
+                        .take(2)
+                        .map((w) => w[0].toUpperCase())
+                        .join();
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 2),
+                      child: Material(
+                        color: selected
+                            ? AppColors.navyMid.withValues(alpha: 0.08)
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(AppRadius.md),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(AppRadius.md),
+                          onTap: () => setState(() => _focusedAccused = name),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 7, vertical: 7),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(AppRadius.md),
+                              border: Border.all(
+                                color: selected
+                                    ? AppColors.navyMid.withValues(alpha: 0.35)
+                                    : Colors.transparent,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 26,
+                                  height: 26,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: selected
+                                        ? AppColors.navyMid
+                                        : const Color(0xFFF1F5F9),
+                                  ),
+                                  child: Text(
+                                    initials,
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: selected
+                                          ? Colors.white
+                                          : const Color(0xFF475569),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: GoogleFonts.poppins(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppColors.navyDark,
+                                        ),
+                                      ),
+                                      Row(
+                                        children: [
+                                          Container(
+                                            width: 6,
+                                            height: 6,
+                                            decoration: BoxDecoration(
+                                              shape: BoxShape.circle,
+                                              color: isArrested
+                                                  ? const Color(0xFF16A34A)
+                                                  : const Color(0xFF94A3B8),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Expanded(
+                                            child: Text(
+                                              status,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: GoogleFonts.poppins(
+                                                fontSize: 10.5,
+                                                color: AppColors.lightSubText,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// "Arrest & custody for" bar: one choice per accused.
+  Widget _buildAccusedPicker() {
+    final people = _panelPeople();
+    if (people.length < 2) return const SizedBox.shrink();
+    final current = _panelAccused();
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: _responsiveCardRadius(context),
+        border: Border.all(color: AppColors.lightBorder),
+      ),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(
+            'Arrest & custody for',
+            style: GoogleFonts.poppins(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: AppColors.navyDark,
+            ),
+          ),
+          for (final name in people)
+            ChoiceChip(
+              label: Text(name),
+              selected: name.toLowerCase() == current?.toLowerCase(),
+              onSelected: (_) => setState(() => _focusedAccused = name),
+              showCheckmark: false,
+              labelStyle: GoogleFonts.poppins(
+                fontSize: 13,
+                color: name.toLowerCase() == current?.toLowerCase()
+                    ? Colors.white
+                    : AppColors.navyDark,
+              ),
+              selectedColor: AppColors.navyMid,
+              backgroundColor: Colors.white,
+              side: const BorderSide(color: AppColors.lightBorder),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// Step header: the steps as segmented tabs in a soft grey bar. The
+  /// current step is a raised white tab with a solid navy number; finished
+  /// steps show a green tick; later ones a plain number. Same on PC and
+  /// phone (narrow tabs shorten long names).
+  Widget _buildStepTabs(List<int> shown, int current, bool isCompact) {
+    const doneFg = Color(0xFF2E7D32);
+    const doneBg = Color(0xFFE8F5E9);
+    final at = shown.indexOf(current);
+
+    if (isCompact) {
+      Widget compactTab(int n) {
+        final isOn = n == at;
+        final isDone = n < at;
+        final badge = Container(
+          width: 20,
+          height: 20,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: isOn ? AppColors.navyMid : (isDone ? doneBg : Colors.white),
+            border: Border.all(
+              color: isOn
+                  ? AppColors.navyMid
+                  : (isDone
+                      ? doneFg.withValues(alpha: 0.5)
+                      : AppColors.lightBorder),
+            ),
+          ),
+          child: isDone
+              ? const Icon(Icons.check_rounded, size: 12, color: doneFg)
+              : Text(
+                  '${n + 1}',
+                  style: GoogleFonts.poppins(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: isOn ? Colors.white : AppColors.lightSubText,
+                  ),
+                ),
+        );
+        return KeyedSubtree(
+          key: _stepTabKeys.putIfAbsent(shown[n], GlobalKey.new),
+          child: Material(
+            color: isOn ? Colors.white : Colors.transparent,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+              side: isOn
+                  ? const BorderSide(color: AppColors.lightBorder)
+                  : BorderSide.none,
+            ),
+            elevation: isOn ? 1 : 0,
+            shadowColor: AppColors.navyDark.withValues(alpha: 0.15),
+            child: InkWell(
+              onTap: () => _goTo(shown[n], 0),
+              borderRadius: BorderRadius.circular(8),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    badge,
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          _stepHints[shown[n]],
+                          maxLines: 1,
+                          softWrap: false,
+                          style: GoogleFonts.poppins(
+                            fontSize: 11.5,
+                            fontWeight:
+                                isOn ? FontWeight.w700 : FontWeight.w600,
+                            color: isOn
+                                ? AppColors.navyDark
+                                : (isDone ? doneFg : AppColors.lightSubText),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+
+      return Container(
+        margin: const EdgeInsets.only(bottom: 16),
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          border: Border.all(color: AppColors.lightBorder),
+        ),
+        child: Container(
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF1F5F9),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Row(
+            children: [
+              for (var n = 0; n < shown.length; n++) ...[
+                if (n > 0) const SizedBox(width: 4),
+                Expanded(
+                  flex: _stepHints[shown[n]].length <= 4 ? 3 : 5,
+                  child: compactTab(n),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
+
+    Widget tab(int n) {
+      final isOn = n == at;
+      final isDone = n < at;
+      final badge = Container(
+        width: 24,
+        height: 24,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: isOn ? AppColors.navyMid : (isDone ? doneBg : Colors.white),
+          border: Border.all(
+            color: isOn
+                ? AppColors.navyMid
+                : (isDone
+                    ? doneFg.withValues(alpha: 0.5)
+                    : AppColors.lightBorder),
+          ),
+        ),
+        child: isDone
+            ? const Icon(Icons.check_rounded, size: 15, color: doneFg)
+            : Text(
+                '${n + 1}',
+                style: GoogleFonts.poppins(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: isOn ? Colors.white : AppColors.lightSubText,
+                ),
+              ),
+      );
+      return Expanded(
+        child: Material(
+          color: isOn ? Colors.white : Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+            side: isOn
+                ? const BorderSide(color: AppColors.lightBorder)
+                : BorderSide.none,
+          ),
+          elevation: isOn ? 1 : 0,
+          shadowColor: AppColors.navyDark.withValues(alpha: 0.15),
+          child: InkWell(
+            onTap: () => _goTo(shown[n], 0),
+            borderRadius: BorderRadius.circular(10),
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                  horizontal: 8, vertical: isCompact ? 8 : 10),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  badge,
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      _stepHints[shown[n]],
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.poppins(
+                        fontSize: isCompact ? 12.5 : 13.5,
+                        fontWeight: isOn ? FontWeight.w700 : FontWeight.w600,
+                        color: isOn
+                            ? AppColors.navyDark
+                            : (isDone ? doneFg : AppColors.lightSubText),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        border: Border.all(color: AppColors.lightBorder),
+      ),
+      child: Container(
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF1F5F9),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          children: [
+            for (var n = 0; n < shown.length; n++) ...[
+              if (n > 0) const SizedBox(width: 4),
+              tab(n),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ── Step layout on wide screens: slim step bar, section list on the left
+  // with a status mark per section, the section and its buttons on the right
+
+  bool _fieldEmpty(DynamicFieldDef f) =>
+      _isBlankValue(_controllers[f.fieldKey]?.text ?? _values[f.fieldKey]);
+
+  /// Empty in the eyes of a user: nothing typed, unticked, or a table whose
+  /// rows are all blank (a repeating group starts with one empty row, which
+  /// is not "filled").
+  bool _isBlankValue(dynamic val) {
+    if (val == null || val == false) return true;
+    if (val is String) {
+      final t = val.trim();
+      return t.isEmpty || t == 'Select' || t == '--';
+    }
+    if (val is List) return val.every(_isBlankValue);
+    if (val is Map) return val.values.every(_isBlankValue);
+    return false;
+  }
+
+  /// done / error / none for a sub-step, from its required fields (or, for
+  /// a section without required fields, whether anything is filled in).
+  _SubStatus _subStatus(_SubStep s) {
+    final fields = (_formDef?.fields ?? const <DynamicFieldDef>[])
+        .where((f) => s.keys.contains(f.section) && _isFieldVisible(f))
+        .toList();
+    final required = fields.where((f) => f.isRequired).toList();
+    final missing = required.where(_fieldEmpty).length;
+
+    var customFilled = false;
+    if (s.keys.contains('Acts & Sections Filed')) {
+      final c = _values['charges'];
+      customFilled = c is List && c.isNotEmpty;
+    }
+    if (s.keys.contains('Accused')) {
+      customFilled =
+          _accusedTypeKeys.any((t) => _accusedTypeList(t).isNotEmpty);
+    }
+
+    if (missing > 0 && s.keys.any(_errorSections.contains)) {
+      return _SubStatus.error;
+    }
+    if (required.isNotEmpty) {
+      return missing == 0 ? _SubStatus.done : _SubStatus.none;
+    }
+    final anyFilled = customFilled || fields.any((f) => !_fieldEmpty(f));
+    return anyFilled ? _SubStatus.done : _SubStatus.none;
+  }
+
+  static const double _folderTabHeight = 42;
+
+  /// One key per folder tab, to scroll the open tab into first place.
+  final Map<String, GlobalKey> _folderTabKeys = {};
+  String? _folderTabShown;
+
+  /// After the tabs are drawn: scroll the strip so the open tab is the
+  /// first one in view (1.3 open -> 1.3 at the left edge).
+  void _scrollOpenTabFirst(String id) {
+    if (_folderTabShown == id) return;
+    _folderTabShown = id;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _folderTabKeys[id]?.currentContext;
+      if (ctx == null || !ctx.mounted) return;
+      Scrollable.ensureVisible(
+        ctx,
+        alignment: 0,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  /// Section panel with folder tabs on top (1.1 Registration Info, 1.2 Acts
+  /// & Sections, ...): the open tab is white and joins the panel below it,
+  /// the others sit behind in grey. The panel holds the shown section,
+  /// which scrolls on its own.
+  Widget _buildFolderTabPanel(
+      List<_SubStep> subs, int step, int current, Widget sectionArea) {
+    final isDesktop = MediaQuery.sizeOf(context).width >= 1000;
+    const radius = Radius.circular(10);
+
+    Widget tab(int j) {
+      final selected = j == current;
+      final error = _subStatus(subs[j]) == _SubStatus.error;
+      return Padding(
+        key: _folderTabKeys.putIfAbsent('${step}_$j', GlobalKey.new),
+        padding: const EdgeInsets.only(right: 4),
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: Material(
+            // Open tab: solid navy, like the section chips before
+            color: selected ? AppColors.navyMid : const Color(0xFFEFF2F7),
+            shape: RoundedRectangleBorder(
+              borderRadius: const BorderRadius.vertical(top: radius),
+              side: BorderSide(
+                color: selected ? AppColors.navyMid : const Color(0xFFE2E8F0),
+              ),
+            ),
+            child: InkWell(
+              borderRadius: const BorderRadius.vertical(top: radius),
+              onTap: () => _goTo(step, j),
+              child: Container(
+                height: _folderTabHeight,
+                padding: EdgeInsets.symmetric(horizontal: isDesktop ? 16 : 12),
+                alignment: Alignment.center,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      subs[j].title,
+                      style: GoogleFonts.poppins(
+                        fontSize: 12.5,
+                        fontWeight:
+                            selected ? FontWeight.w600 : FontWeight.w500,
+                        color:
+                            selected ? Colors.white : const Color(0xFF64748B),
+                      ),
+                    ),
+                    if (error) ...[
+                      const SizedBox(width: 6),
+                      Icon(Icons.error_rounded,
+                          size: 15,
+                          color: selected ? Colors.white : AppColors.dangerRed),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    // Small round arrow beside the tabs: previous / next section
+    Widget arrow(IconData icon, String tip, VoidCallback? onTap) => Padding(
+          padding: const EdgeInsets.only(top: 7),
+          child: Tooltip(
+            message: tip,
+            child: Material(
+              color: Colors.white,
+              shape: CircleBorder(
+                side: BorderSide(
+                  color: onTap == null
+                      ? const Color(0xFFE2E8F0)
+                      : AppColors.lightBorder,
+                ),
+              ),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: onTap,
+                child: SizedBox(
+                  width: 28,
+                  height: 28,
+                  child: Icon(
+                    icon,
+                    size: 20,
+                    color: onTap == null
+                        ? const Color(0xFFCBD5E1)
+                        : AppColors.navyMid,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+    _scrollOpenTabFirst('${step}_$current');
+
+    final panel = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Room after the last tab, so the strip can always slide the open
+        // tab to the first place (even when all tabs would fit)
+        SizedBox(
+          height: _folderTabHeight,
+          child: LayoutBuilder(
+            builder: (context, constraints) => SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  for (var j = 0; j < subs.length; j++) tab(j),
+                  if (current > 0) SizedBox(width: constraints.maxWidth),
+                ],
+              ),
+            ),
+          ),
+        ),
+        // The box: only as tall as the shown section; a long section
+        // scrolls inside it
+        Flexible(
+          child: Container(
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              border: Border.all(color: AppColors.lightBorder),
+              borderRadius: const BorderRadius.only(
+                topRight: radius,
+                bottomLeft: radius,
+                bottomRight: radius,
+              ),
+            ),
+            child: SingleChildScrollView(child: sectionArea),
+          ),
+        ),
+      ],
+    );
+
+    // Arrows outside the panel, in gutters as wide as the indent of the
+    // step header and the bottom bar, so all three line up.
+    // The left arrow is hidden on the very first sub-step (current == 0)
+    // so the user is not confused by a disabled back arrow on page 1.
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: _tabArrowGutter,
+          child: current > 0
+              ? Align(
+                  alignment: Alignment.topLeft,
+                  child: arrow(Icons.chevron_left_rounded, 'Previous section',
+                      () => _goTo(step, current - 1)),
+                )
+              : const SizedBox.shrink(),
+        ),
+        Expanded(child: panel),
+        SizedBox(
+          width: _tabArrowGutter,
+          child: Align(
+            alignment: Alignment.topRight,
+            child: arrow(
+                Icons.chevron_right_rounded,
+                'Next section',
+                current < subs.length - 1
+                    ? () => _goTo(step, current + 1)
+                    : null),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Side gutter for the ‹ › arrows beside the tab panel; the step header
+  /// and the bottom bar are indented by the same amount.
+  static const double _tabArrowGutter = 38;
+
+  String get _submitLabel => _isSubmitting
+      ? 'Saving...'
+      : (isEdit
+          ? (widget.onSubmitCustom != null
+              ? 'Save Changes'
+              : 'Update Case Record')
+          : 'Submit');
+
+  /// Bottom bar of the step layout, in a white card under the section:
+  /// Previous on the left, where you are and a progress bar in the middle,
+  /// Next on the right. Submit sits beside Next (and replaces it on the very
+  /// last section), so it can be used at any time.
+  Widget _buildSubStepNav(
+      List<List<_SubStep>> steps, List<int> shown, int step, int sub,
+      {bool inPanel = false}) {
+    (int, int)? prev;
+    (int, int)? next;
+    if (sub > 0) {
+      prev = (step, sub - 1);
+    } else {
+      final at = shown.indexOf(step);
+      if (at > 0) prev = (shown[at - 1], steps[shown[at - 1]].length - 1);
+    }
+    if (sub < steps[step].length - 1) {
+      next = (step, sub + 1);
+    } else {
+      final at = shown.indexOf(step);
+      if (at >= 0 && at < shown.length - 1) next = (shown[at + 1], 0);
+    }
+    // Progress over all sections of all steps
+    var total = 0, done = 0;
+    for (final i in shown) {
+      if (i < step) done += steps[i].length;
+      total += steps[i].length;
+    }
+    done += sub + 1;
+
+    final w = MediaQuery.sizeOf(context).width;
+    final isDesktop = w >= 1000;
+    final isPhone = w < 600;
+    final isLast = next == null;
+
+    final btnShape = RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.md));
+    final btnPad = EdgeInsets.symmetric(
+        horizontal: isPhone ? 6 : 18, vertical: isPhone ? 8 : 13);
+    final btnText = GoogleFonts.poppins(
+        fontSize: isPhone ? 12 : 13, fontWeight: FontWeight.w600);
+
+    final prevBtn = prev == null
+        ? null
+        : OutlinedButton(
+            onPressed: () => _goTo(prev!.$1, prev.$2),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.navyDark,
+              side: const BorderSide(color: AppColors.lightBorder),
+              shape: btnShape,
+              padding: btnPad,
+              minimumSize: isPhone ? const Size(0, 38) : const Size(64, 44),
+              tapTargetSize: isPhone ? MaterialTapTargetSize.shrinkWrap : null,
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.arrow_back_rounded, size: isPhone ? 15 : 16),
+                SizedBox(width: isPhone ? 4 : 8),
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(isPhone ? 'Back' : 'Previous', style: btnText),
+                  ),
+                ),
+              ],
+            ),
+          );
+
+    final nextBtn = next == null
+        ? null
+        : ElevatedButton(
+            onPressed: () => _goTo(next!.$1, next.$2),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.navyMid,
+              foregroundColor: Colors.white,
+              elevation: 0,
+              shape: btnShape,
+              padding: btnPad,
+              minimumSize: isPhone ? const Size(0, 38) : const Size(64, 44),
+              tapTargetSize: isPhone ? MaterialTapTargetSize.shrinkWrap : null,
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text('Next', style: btnText),
+                  ),
+                ),
+                SizedBox(width: isPhone ? 4 : 8),
+                Icon(Icons.arrow_forward_rounded, size: isPhone ? 15 : 16),
+              ],
+            ),
+          );
+
+    final submitIcon = _isSubmitting
+        ? const SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(strokeWidth: 2))
+        : Icon(Icons.check_circle_outline_rounded, size: isPhone ? 15 : 16);
+    final effectiveSubmitLabel = isPhone && isEdit ? 'Update' : _submitLabel;
+    final submitChild = Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        submitIcon,
+        SizedBox(width: isPhone ? 4 : 8),
+        Flexible(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(effectiveSubmitLabel, style: btnText),
+          ),
+        ),
+      ],
+    );
+    final Widget? submitBtn = widget.readOnly
+        ? null
+        : isLast
+            ? ElevatedButton(
+                onPressed: _isSubmitting ? null : _submitForm,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.navyMid,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: btnShape,
+                  padding: btnPad,
+                  minimumSize: isPhone ? const Size(0, 38) : const Size(64, 44),
+                  tapTargetSize:
+                      isPhone ? MaterialTapTargetSize.shrinkWrap : null,
+                ),
+                child: submitChild,
+              )
+            : OutlinedButton(
+                onPressed: _isSubmitting ? null : _submitForm,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.navyMid,
+                  side: const BorderSide(color: AppColors.navyMid),
+                  shape: btnShape,
+                  padding: btnPad,
+                  minimumSize: isPhone ? const Size(0, 38) : const Size(64, 44),
+                  tapTargetSize:
+                      isPhone ? MaterialTapTargetSize.shrinkWrap : null,
+                ),
+                child: submitChild,
+              );
+
+    final progress = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          'Section $done of $total',
+          style: GoogleFonts.poppins(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: AppColors.navyDark,
+          ),
+        ),
+        const SizedBox(height: 6),
+        SizedBox(
+          width: isDesktop ? 180 : 120,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: total == 0 ? 0 : done / total,
+              minHeight: 5,
+              backgroundColor: const Color(0xFFE2E8F0),
+              color: AppColors.navyMid,
+            ),
+          ),
+        ),
+      ],
+    );
+
+    final rightButtons = <Widget>[
+      if (submitBtn != null && !isLast) ...[
+        submitBtn,
+        const SizedBox(width: 10),
+      ],
+      if (nextBtn != null) Flexible(child: nextBtn),
+      if (isLast && submitBtn != null) submitBtn,
+    ];
+
+    return Container(
+      margin: inPanel ? EdgeInsets.zero : const EdgeInsets.only(top: 10),
+      padding: EdgeInsets.symmetric(
+          horizontal: isPhone ? 10 : 16, vertical: isPhone ? 10 : 12),
+      decoration: inPanel
+          ? const BoxDecoration(color: Color(0xFFFAFBFC))
+          : BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(AppRadius.lg),
+              border: Border.all(color: AppColors.lightBorder),
+            ),
+      child: isPhone
+          // Phone: progress on top, buttons split evenly on one line without overflow
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(child: progress),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    if (prevBtn != null) ...[
+                      Expanded(child: prevBtn),
+                      const SizedBox(width: 6),
+                    ],
+                    if (submitBtn != null && !isLast) ...[
+                      Expanded(child: submitBtn),
+                      const SizedBox(width: 6),
+                    ],
+                    if (nextBtn != null) Expanded(child: nextBtn),
+                    if (isLast && submitBtn != null) Expanded(child: submitBtn),
+                  ],
+                ),
+              ],
+            )
+          : Row(
+              children: [
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: prevBtn ?? const SizedBox.shrink(),
+                  ),
+                ),
+                progress,
+                Expanded(
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: rightButtons,
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+
+  BoxDecoration _sectionCardDecoration(BuildContext context) {
+    if (_flatSectionCards) return const BoxDecoration(color: Colors.white);
+    return BoxDecoration(
+      color: Colors.white,
+      borderRadius: _responsiveCardRadius(context),
+      border: Border.all(color: AppColors.lightBorder),
+      boxShadow: [
+        BoxShadow(
+          color: AppColors.navyDark.withValues(alpha: 0.04),
+          blurRadius: 10,
+          offset: const Offset(0, 3),
+        ),
+      ],
+    );
+  }
+
   EdgeInsets _responsiveCardMargin(BuildContext context) {
-    final isCompact = MediaQuery.sizeOf(context).width < 600;
-    return EdgeInsets.only(bottom: isCompact ? 10.0 : 14.0);
+    if (_flatSectionCards) return EdgeInsets.zero;
+    final w = MediaQuery.sizeOf(context).width;
+    // PC: same spacing as the other section cards, so rows line up
+    if (w >= 1000) return const EdgeInsets.only(bottom: 6);
+    return EdgeInsets.only(bottom: w < 600 ? 10.0 : 14.0);
   }
 
   BorderRadius _responsiveCardRadius(BuildContext context) {
@@ -3682,7 +6036,12 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
   }
 
   EdgeInsets _responsiveHeaderPadding(BuildContext context) {
-    final isCompact = MediaQuery.sizeOf(context).width < 600;
+    final w = MediaQuery.sizeOf(context).width;
+    // PC: same header height as the other section cards
+    if (w >= 1000) {
+      return const EdgeInsets.symmetric(horizontal: 16, vertical: 10);
+    }
+    final isCompact = w < 600;
     return EdgeInsets.symmetric(
       horizontal: isCompact ? 12 : 16,
       vertical: isCompact ? 11 : 14,
@@ -3694,30 +6053,41 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     return EdgeInsets.all(isCompact ? 12.0 : 16.0);
   }
 
-  Widget _buildSectionIndexBadge(int? sectionIndex, [IconData? fallbackIcon]) {
+  Widget _buildSectionIndexBadge(Object? sectionIndex,
+      [IconData? fallbackIcon]) {
+    // PC: the same solid navy badge as the other section cards
+    final isDesktop = MediaQuery.sizeOf(context).width >= 1000;
     return Container(
-      width: 38,
-      height: 38,
+      // Grows for a longer label like "2.10"
+      constraints: BoxConstraints(
+        minWidth: isDesktop ? 32 : 38,
+        minHeight: isDesktop ? 32 : 38,
+        maxHeight: isDesktop ? 32 : 38,
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 5),
       decoration: BoxDecoration(
-        color: AppColors.navyMid.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(8),
+        color: isDesktop
+            ? AppColors.navyMid
+            : AppColors.navyMid.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(isDesktop ? 6 : 8),
       ),
       alignment: Alignment.center,
       child: sectionIndex != null
           ? Text(
               '$sectionIndex',
               style: GoogleFonts.poppins(
-                fontSize: 15,
+                fontSize: isDesktop ? 13.5 : 15,
                 fontWeight: FontWeight.w700,
-                color: AppColors.navyDark,
+                color: isDesktop ? Colors.white : AppColors.navyDark,
               ),
             )
           : Icon(fallbackIcon ?? Icons.article_outlined,
-              size: 20, color: AppColors.navyMid),
+              size: isDesktop ? 18 : 20,
+              color: isDesktop ? Colors.white : AppColors.navyMid),
     );
   }
 
-  Widget _buildLegalChargesSection({int? sectionIndex}) {
+  Widget _buildLegalChargesSection({Object? sectionIndex}) {
     List<dynamic>? initialCharges;
     try {
       if (widget.existingRecord != null) {
@@ -3803,70 +6173,69 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     }
     final countSuffix = chargeCount > 0 ? ' ($chargeCount)' : '';
 
+    if (widget.readOnly && _hideEmptyInViewMode && chargeCount == 0) {
+      return const SizedBox.shrink();
+    }
+
     return Container(
       key: const ValueKey('sec_Acts & Sections Filed'),
       margin: _responsiveCardMargin(context),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: _responsiveCardRadius(context),
-        border: Border.all(color: AppColors.lightBorder),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.navyDark.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
+      decoration: _sectionCardDecoration(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          InkWell(
-            onTap: () => _toggleSection('Acts & Sections Filed'),
-            borderRadius:
-                _responsiveHeaderBorderRadius(context, _chargesSectionExpanded),
-            child: Padding(
-              padding: _responsiveHeaderPadding(context),
-              child: Row(
-                children: [
-                  _buildSectionIndexBadge(sectionIndex, Icons.gavel_rounded),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'Acts & Sections Filed$countSuffix',
-                      style: GoogleFonts.poppins(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.navyDark,
-                      ),
-                    ),
-                  ),
-                  Tooltip(
-                    message: _chargesSectionExpanded ? 'Collapse' : 'Expand',
-                    child: Padding(
-                      padding: const EdgeInsets.all(8.0),
-                      child: AnimatedRotation(
-                        turns: _chargesSectionExpanded ? 0.5 : 0.0,
-                        duration: const Duration(milliseconds: 250),
-                        curve: Curves.easeInOutCubic,
-                        child: const Icon(
-                          Icons.keyboard_arrow_down_rounded,
-                          color: AppColors.navyMid,
-                          size: 22,
+          // Inside the tab panel the tab names the section: no header
+          if (!_flatSectionCards)
+            InkWell(
+              onTap: () => _toggleSection('Acts & Sections Filed'),
+              borderRadius: _responsiveHeaderBorderRadius(
+                  context, _chargesSectionExpanded),
+              child: Padding(
+                padding: _responsiveHeaderPadding(context),
+                child: Row(
+                  children: [
+                    _buildSectionIndexBadge(sectionIndex, Icons.gavel_rounded),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Acts & Sections Filed$countSuffix',
+                        style: GoogleFonts.poppins(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.navyDark,
                         ),
                       ),
                     ),
-                  ),
-                ],
+                    // No collapse arrow in the step layout (sections stay open)
+                    if (!_sectionsAlwaysOpen)
+                      Tooltip(
+                        message:
+                            _chargesSectionExpanded ? 'Collapse' : 'Expand',
+                        child: Padding(
+                          padding: const EdgeInsets.all(8.0),
+                          child: AnimatedRotation(
+                            turns: _chargesSectionExpanded ? 0.5 : 0.0,
+                            duration: const Duration(milliseconds: 250),
+                            curve: Curves.easeInOutCubic,
+                            child: const Icon(
+                              Icons.keyboard_arrow_down_rounded,
+                              color: AppColors.navyMid,
+                              size: 22,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
-          ),
           AnimatedCrossFade(
             firstChild: const SizedBox(width: double.infinity, height: 0),
             secondChild: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Divider(height: 1, color: AppColors.lightBorder),
+                if (!_flatSectionCards)
+                  const Divider(height: 1, color: AppColors.lightBorder),
                 Padding(
                   padding: _responsiveBodyPadding(context),
                   child: RepeatingCascadingChargesSelector(
@@ -4076,97 +6445,95 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     return names.toList()..sort();
   }
 
-  Widget _buildDischargeAccusedSection({int? sectionIndex}) {
+  Widget _buildDischargeAccusedSection({Object? sectionIndex}) {
+    if (widget.readOnly && _hideEmptyInViewMode && !_hasAnyDischargeData) {
+      return const SizedBox.shrink();
+    }
     final availableAccused = _getAvailableAccusedNames();
 
     return Container(
       margin: _responsiveCardMargin(context),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: _responsiveCardRadius(context),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.navyDark.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-        border: Border.all(color: AppColors.lightBorder),
-      ),
+      decoration: _sectionCardDecoration(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Section Header
-          InkWell(
-            onTap: () => _toggleSection('Discharge Accused'),
-            borderRadius: _responsiveHeaderBorderRadius(
-                context, _dischargeSectionExpanded),
-            child: Padding(
-              padding: _responsiveHeaderPadding(context),
-              child: Row(
-                children: [
-                  _buildSectionIndexBadge(
-                      sectionIndex, Icons.person_remove_rounded),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'Discharge Accused',
-                      style: GoogleFonts.poppins(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.navyDark,
-                      ),
-                    ),
-                  ),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: _dischargedAccusedList.isNotEmpty
-                          ? AppColors.dangerRed.withValues(alpha: 0.12)
-                          : AppColors.navyMid.withValues(alpha: 0.07),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      _dischargedAccusedList.isNotEmpty
-                          ? '${_dischargedAccusedList.length} discharged'
-                          : '${availableAccused.length} available',
-                      style: GoogleFonts.poppins(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: _dischargedAccusedList.isNotEmpty
-                            ? AppColors.dangerRed
-                            : AppColors.navyMid,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  Tooltip(
-                    message: _dischargeSectionExpanded ? 'Collapse' : 'Expand',
-                    child: Padding(
-                      padding: const EdgeInsets.all(8.0),
-                      child: AnimatedRotation(
-                        turns: _dischargeSectionExpanded ? 0.5 : 0.0,
-                        duration: const Duration(milliseconds: 250),
-                        curve: Curves.easeInOutCubic,
-                        child: const Icon(
-                          Icons.keyboard_arrow_down_rounded,
-                          color: AppColors.navyMid,
-                          size: 22,
+          // Inside the tab panel the tab names the section: no header
+          if (!_flatSectionCards)
+            InkWell(
+              onTap: () => _toggleSection('Discharge Accused'),
+              borderRadius: _responsiveHeaderBorderRadius(
+                  context, _dischargeSectionExpanded),
+              child: Padding(
+                padding: _responsiveHeaderPadding(context),
+                child: Row(
+                  children: [
+                    _buildSectionIndexBadge(
+                        sectionIndex, Icons.person_remove_rounded),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Discharge Accused',
+                        style: GoogleFonts.poppins(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.navyDark,
                         ),
                       ),
                     ),
-                  ),
-                ],
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: _dischargedAccusedList.isNotEmpty
+                            ? AppColors.dangerRed.withValues(alpha: 0.12)
+                            : AppColors.navyMid.withValues(alpha: 0.07),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        _dischargedAccusedList.isNotEmpty
+                            ? '${_dischargedAccusedList.length} discharged'
+                            : '${availableAccused.length} available',
+                        style: GoogleFonts.poppins(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: _dischargedAccusedList.isNotEmpty
+                              ? AppColors.dangerRed
+                              : AppColors.navyMid,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    // No collapse arrow in the step layout (sections stay open)
+                    if (!_sectionsAlwaysOpen)
+                      Tooltip(
+                        message:
+                            _dischargeSectionExpanded ? 'Collapse' : 'Expand',
+                        child: Padding(
+                          padding: const EdgeInsets.all(8.0),
+                          child: AnimatedRotation(
+                            turns: _dischargeSectionExpanded ? 0.5 : 0.0,
+                            duration: const Duration(milliseconds: 250),
+                            curve: Curves.easeInOutCubic,
+                            child: const Icon(
+                              Icons.keyboard_arrow_down_rounded,
+                              color: AppColors.navyMid,
+                              size: 22,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
-          ),
           AnimatedCrossFade(
             firstChild: const SizedBox(width: double.infinity, height: 0),
             secondChild: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Divider(height: 1, color: AppColors.lightBorder),
+                if (!_flatSectionCards)
+                  const Divider(height: 1, color: AppColors.lightBorder),
                 Padding(
                   padding: _responsiveBodyPadding(context),
                   child: Column(
@@ -4559,195 +6926,750 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     }
   }
 
-  Widget _buildAccusedSection({int? sectionIndex}) {
-    return Container(
-      margin: _responsiveCardMargin(context),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: _responsiveCardRadius(context),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.navyDark.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
+  Widget _accusedBody() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (_accusedList.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'No accused persons added yet.',
+                  style: GoogleFonts.poppins(
+                    fontSize: 12.5,
+                    color: AppColors.lightSubText,
+                    fontStyle: FontStyle.italic,
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+            ),
+          )
+        else ...[
+          ..._accusedList.asMap().entries.map((entry) {
+            final idx = entry.key;
+            final item = entry.value;
+            return _InlinePersonCard(
+              genderOptions: _genderOptions,
+              showMedical: true,
+              yesNoOptions: _yesNoOptions,
+              key: ObjectKey(item),
+              index: idx,
+              roleTitle: 'Accused',
+              data: item,
+              readOnly: widget.readOnly,
+              canRemove: !widget.readOnly,
+              collapsed: _personCollapsed(item),
+              onToggle: widget.readOnly ? null : () => _togglePerson(item),
+              onRemove: () {
+                setState(() {
+                  _accusedList.removeAt(idx);
+                  _syncPrimaryAccusedControllers();
+                });
+              },
+              onChanged: () {
+                // Typing keeps this card open
+                _openPerson = item;
+                if (idx == 0) {
+                  _syncPrimaryAccusedControllers();
+                }
+              },
+            );
+          }),
         ],
-        border: Border.all(color: AppColors.lightBorder),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header Bar
-          InkWell(
-            onTap: () => _toggleSection('Accused'),
-            borderRadius:
-                _responsiveHeaderBorderRadius(context, _accusedSectionExpanded),
-            child: Padding(
-              padding: _responsiveHeaderPadding(context),
+      ],
+    );
+  }
+
+  Widget _suspectedAccusedBody() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (_suspectedAccusedList.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'No suspected accused persons added yet.',
+                  style: GoogleFonts.poppins(
+                    fontSize: 12.5,
+                    color: AppColors.lightSubText,
+                    fontStyle: FontStyle.italic,
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+            ),
+          )
+        else ...[
+          ..._suspectedAccusedList.asMap().entries.map((entry) {
+            final idx = entry.key;
+            final item = entry.value;
+            return _InlinePersonCard(
+              genderOptions: _genderOptions,
+              key: ObjectKey(item),
+              index: idx,
+              roleTitle: 'Suspect',
+              data: item,
+              readOnly: widget.readOnly,
+              canRemove: !widget.readOnly,
+              collapsed: _personCollapsed(item),
+              onToggle: widget.readOnly ? null : () => _togglePerson(item),
+              onRemove: () {
+                setState(() {
+                  _suspectedAccusedList.removeAt(idx);
+                  _syncPrimarySuspectedAccusedControllers();
+                });
+              },
+              onChanged: () {
+                // Typing keeps this card open
+                _openPerson = item;
+                if (idx == 0) {
+                  _syncPrimarySuspectedAccusedControllers();
+                }
+              },
+            );
+          }),
+        ],
+      ],
+    );
+  }
+
+  Widget _unidentifiedAccusedBody() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (_unidentifiedAccusedList.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'No unidentified accused persons added yet.',
+                  style: GoogleFonts.poppins(
+                    fontSize: 12.5,
+                    color: AppColors.lightSubText,
+                    fontStyle: FontStyle.italic,
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+            ),
+          )
+        else ...[
+          ..._unidentifiedAccusedList.asMap().entries.map((entry) {
+            final idx = entry.key;
+            final item = entry.value;
+            return _InlineUnidentifiedAccusedCard(
+              genderOptions: _genderOptions,
+              key: ObjectKey(item),
+              index: idx,
+              data: item,
+              readOnly: widget.readOnly,
+              canRemove: !widget.readOnly,
+              collapsed: _personCollapsed(item),
+              onToggle: widget.readOnly ? null : () => _togglePerson(item),
+              onRemove: () {
+                setState(() {
+                  _unidentifiedAccusedList.removeAt(idx);
+                  _syncPrimaryUnidentifiedControllers();
+                });
+              },
+              onChanged: () {
+                // Typing keeps this card open
+                _openPerson = item;
+                if (idx == 0) {
+                  _syncPrimaryUnidentifiedControllers();
+                }
+              },
+            );
+          }),
+        ],
+      ],
+    );
+  }
+
+  Widget _unknownAccusedBody() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (_unknownAccusedList.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text(
+              'No unknown accused added yet. Click "+ Add" above to record unknown accused persons.',
+              style: GoogleFonts.poppins(
+                fontSize: 12.5,
+                color: AppColors.lightSubText,
+                fontStyle: FontStyle.italic,
+              ),
+            ),
+          )
+        else
+          ..._unknownAccusedList.asMap().entries.map((entry) {
+            final idx = entry.key;
+            final item = entry.value;
+            return Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(AppRadius.md),
+                border: Border.all(color: AppColors.lightBorder),
+              ),
               child: Row(
                 children: [
-                  _buildSectionIndexBadge(
-                      sectionIndex, Icons.person_pin_rounded),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'Accused',
-                      style: GoogleFonts.poppins(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.navyDark,
-                      ),
-                    ),
-                  ),
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    width: 26,
+                    height: 26,
                     decoration: BoxDecoration(
-                      color: const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(12),
+                      color: AppColors.navyMid.withValues(alpha: 0.1),
+                      shape: BoxShape.circle,
                     ),
-                    child: Text(
-                      '${_accusedList.length} accused',
-                      style: GoogleFonts.poppins(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.navyMid,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  Tooltip(
-                    message: _accusedSectionExpanded ? 'Collapse' : 'Expand',
-                    child: Padding(
-                      padding: const EdgeInsets.all(8.0),
-                      child: AnimatedRotation(
-                        turns: _accusedSectionExpanded ? 0.5 : 0.0,
-                        duration: const Duration(milliseconds: 250),
-                        curve: Curves.easeInOutCubic,
-                        child: const Icon(
-                          Icons.keyboard_arrow_down_rounded,
+                    child: Center(
+                      child: Text(
+                        '${idx + 1}',
+                        style: GoogleFonts.poppins(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
                           color: AppColors.navyMid,
-                          size: 22,
                         ),
                       ),
                     ),
                   ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      item['name']?.toString().isNotEmpty == true
+                          ? item['name'].toString()
+                          : 'Unknown Accused #${idx + 1}',
+                      style: GoogleFonts.poppins(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.navyDark,
+                      ),
+                    ),
+                  ),
+                  if (!widget.readOnly)
+                    IconButton(
+                      icon: const Icon(Icons.delete_outline_rounded,
+                          size: 18, color: AppColors.dangerRed),
+                      onPressed: () {
+                        setState(() {
+                          _unknownAccusedList.removeAt(idx);
+                        });
+                      },
+                      tooltip: 'Remove',
+                      splashRadius: 16,
+                    ),
                 ],
+              ),
+            );
+          }),
+      ],
+    );
+  }
+
+  // ── Accused card: one card for all four accused types ─────────────────
+  static const _accusedTypeKeys = [
+    'Accused',
+    'Suspected Accused',
+    'Unidentified Accused',
+    'Unknown Accused',
+  ];
+
+  List<Map<String, dynamic>> _accusedTypeList(String type) {
+    switch (type) {
+      case 'Suspected Accused':
+        return _suspectedAccusedList;
+      case 'Unidentified Accused':
+        return _unidentifiedAccusedList;
+      case 'Unknown Accused':
+        return _unknownAccusedList;
+      default:
+        return _accusedList;
+    }
+  }
+
+  Widget _accusedTypeBody(String type) {
+    switch (type) {
+      case 'Suspected Accused':
+        return _suspectedAccusedBody();
+      case 'Unidentified Accused':
+        return _unidentifiedAccusedBody();
+      case 'Unknown Accused':
+        return _unknownAccusedBody();
+      default:
+        return _accusedBody();
+    }
+  }
+
+  void _syncAccusedType(String type) {
+    switch (type) {
+      case 'Suspected Accused':
+        _syncPrimarySuspectedAccusedControllers();
+      case 'Unidentified Accused':
+        _syncPrimaryUnidentifiedControllers();
+      case 'Unknown Accused':
+        break;
+      default:
+        _syncPrimaryAccusedControllers();
+    }
+  }
+
+  /// Adds a blank person of this accused type and opens it (folding the
+  /// others), from the "+ Add" next to the type's heading.
+  void _addAccusedOf(String type) {
+    setState(() {
+      final list = _accusedTypeList(type);
+      if (type == 'Unknown Accused') {
+        list.add({
+          'name': 'Unknown Accused #${list.length + 1}',
+          'role': 'unknown_accused',
+        });
+      } else if (type == 'Unidentified Accused') {
+        list.add(_openPerson = {'approximate_age': '', 'gender': ''});
+      } else {
+        list.add(_openPerson = {'name': '', 'gender': ''});
+      }
+      _syncAccusedType(type);
+    });
+  }
+
+  bool _isAccusedTypeShown(String type) =>
+      _pickedAccusedTypes.contains(type) || _accusedTypeList(type).isNotEmpty;
+
+  /// Ticks or unticks a type. Ticking opens it with one blank person;
+  /// unticking a type that has people asks before clearing them.
+  Future<void> _setAccusedType(String type, bool on) async {
+    final list = _accusedTypeList(type);
+    if (on) {
+      setState(() {
+        _pickedAccusedTypes.add(type);
+        if (list.isEmpty) {
+          list.add(type == 'Unknown Accused'
+              ? {'name': 'Unknown Accused #1', 'role': 'unknown_accused'}
+              : (_openPerson = {'name': '', 'gender': ''}));
+          _syncAccusedType(type);
+        }
+      });
+      return;
+    }
+    final hasData = list.any((p) => p.entries.any((e) =>
+        e.key != 'role' &&
+        e.value != null &&
+        e.value.toString().trim().isNotEmpty &&
+        !(type == 'Unknown Accused' && e.key == 'name')));
+    if (hasData) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('Remove $type?'),
+          content: Text(
+              'This removes the ${list.length} ${type.toLowerCase()} entered '
+              'in this form.'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancel')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                style:
+                    TextButton.styleFrom(foregroundColor: AppColors.dangerRed),
+                child: const Text('Remove')),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
+    setState(() {
+      _pickedAccusedTypes.remove(type);
+      list.clear();
+      _syncAccusedType(type);
+    });
+  }
+
+  /// The accused type open in the card: the one picked, else the first type
+  /// that has people, else none.
+  String? _currentAccusedType(List<String> types) {
+    if (_activeAccusedType != null && types.contains(_activeAccusedType)) {
+      return _activeAccusedType;
+    }
+    for (final t in types) {
+      if (_isAccusedTypeShown(t)) return t;
+    }
+    return null;
+  }
+
+  /// Picks the accused type to add now (one at a time). A type with no
+  /// people yet opens with one blank person; other types keep theirs.
+  void _pickAccusedType(String type) {
+    setState(() => _activeAccusedType = type);
+    if (_accusedTypeList(type).isEmpty) _setAccusedType(type, true);
+  }
+
+  /// Single-select dropdown: pick one accused type at a time. Each choice
+  /// shows how many people it already has.
+  Widget _buildAccusedTypePicker(List<String> types) {
+    final current = _currentAccusedType(types);
+    final picked = current == null ? const <String>[] : [current];
+    final fieldText = current ?? 'Select accused type';
+    return MenuAnchor(
+      style: MenuStyle(
+        backgroundColor: const WidgetStatePropertyAll(Colors.white),
+        shape: WidgetStatePropertyAll(RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadius.md))),
+      ),
+      menuChildren: [
+        for (final t in types)
+          MenuItemButton(
+            onPressed: () => _pickAccusedType(t),
+            leadingIcon: Icon(
+              t == current
+                  ? Icons.radio_button_checked_rounded
+                  : Icons.radio_button_unchecked_rounded,
+              size: 20,
+              color: t == current ? AppColors.navyMid : const Color(0xFF94A3B8),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.only(right: 16),
+              child: Text(
+                _accusedTypeList(t).isEmpty
+                    ? t
+                    : '$t (${_accusedTypeList(t).length})',
+                style: GoogleFonts.poppins(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: AppColors.navyDark),
               ),
             ),
           ),
+      ],
+      builder: (context, controller, _) => InkWell(
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        onTap: widget.readOnly
+            ? null
+            : () => controller.isOpen ? controller.close() : controller.open(),
+        child: InputDecorator(
+          isFocused: controller.isOpen,
+          decoration: InputDecoration(
+            isDense: true,
+            filled: true,
+            fillColor: Colors.white,
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            suffixIcon: Icon(
+              controller.isOpen
+                  ? Icons.arrow_drop_up_rounded
+                  : Icons.arrow_drop_down_rounded,
+              color: AppColors.navyMid,
+            ),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              borderSide: const BorderSide(color: AppColors.lightBorder),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              borderSide: const BorderSide(color: AppColors.lightBorder),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              borderSide:
+                  const BorderSide(color: AppColors.navyMid, width: 1.5),
+            ),
+          ),
+          child: Text(
+            fieldText,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: GoogleFonts.poppins(
+              fontSize: 12.5,
+              fontWeight: picked.isEmpty ? FontWeight.w400 : FontWeight.w500,
+              color:
+                  picked.isEmpty ? const Color(0xFF94A3B8) : AppColors.navyDark,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// "Added so far": everyone entered under any accused type, as chips
+  /// ("Accused · Gauri", "Suspect · Ramesh"). The dropdown shows one type at
+  /// a time; a chip switches to its type and opens that person, so people of
+  /// other types stay in view. Hidden until someone has been filled in.
+  Widget _buildAddedAccusedStrip(List<String> types, String? current) {
+    const short = {
+      'Accused': 'Accused',
+      'Suspected Accused': 'Suspect',
+      'Unidentified Accused': 'Unidentified',
+      'Unknown Accused': 'Unknown',
+    };
+    final chips = <Widget>[];
+    for (final type in types) {
+      final list = _accusedTypeList(type);
+      // Unknown Accused: one chip with how many ("Unknown · 2"); the others
+      // one chip per filled person
+      final entries = <(Map<String, dynamic>?, String)>[];
+      if (type == 'Unknown Accused') {
+        if (list.isNotEmpty) entries.add((null, '${list.length}'));
+      } else {
+        for (var i = 0; i < list.length; i++) {
+          if (!_personFilled(list[i])) continue;
+          final name = (list[i]['name']?.toString().trim() ?? '');
+          entries.add((list[i], name.isNotEmpty ? name : '#${i + 1}'));
+        }
+      }
+      for (final (person, label) in entries) {
+        final isOpen =
+            type == current && person != null && identical(person, _openPerson);
+        chips.add(InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: () => setState(() {
+            _activeAccusedType = type;
+            _openPerson = person;
+          }),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: type == current
+                  ? AppColors.navyMid.withValues(alpha: 0.08)
+                  : Colors.white,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: isOpen
+                    ? AppColors.navyMid
+                    : (type == current
+                        ? AppColors.navyMid.withValues(alpha: 0.35)
+                        : AppColors.lightBorder),
+              ),
+            ),
+            child: Text.rich(
+              TextSpan(children: [
+                TextSpan(
+                  text: '${short[type] ?? type} · ',
+                  style: GoogleFonts.poppins(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.lightSubText),
+                ),
+                TextSpan(
+                  text: label,
+                  style: GoogleFonts.poppins(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.navyDark),
+                ),
+              ]),
+            ),
+          ),
+        ));
+      }
+    }
+    if (chips.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(
+            'Added so far',
+            style: GoogleFonts.poppins(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: const Color(0xFF334155)),
+          ),
+          ...chips,
+        ],
+      ),
+    );
+  }
+
+  /// Body of the Accused card: the type dropdown, then each ticked type's
+  /// people under its own heading.
+  Widget _mergedAccusedBody(List<String> types) {
+    // Editing: only the type picked in the dropdown. Viewing: every type
+    // that has people.
+    final current = _currentAccusedType(types);
+    final shown = widget.readOnly
+        ? types.where(_isAccusedTypeShown).toList()
+        : [if (current != null) current];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!widget.readOnly) ...[
+          Text(
+            'Accused type',
+            style: GoogleFonts.poppins(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: const Color(0xFF334155),
+            ),
+          ),
+          const SizedBox(height: 4),
+          _buildAccusedTypePicker(types),
+          _buildAddedAccusedStrip(types, current),
+        ],
+        if (shown.isEmpty && widget.readOnly)
+          Text(
+            'No accused added.',
+            style: GoogleFonts.poppins(
+              fontSize: 12.5,
+              color: AppColors.lightSubText,
+              fontStyle: FontStyle.italic,
+            ),
+          ),
+        for (final t in shown) ...[
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Container(
+                width: 4,
+                height: 16,
+                decoration: BoxDecoration(
+                  color: AppColors.navyMid,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  t.toUpperCase(),
+                  style: GoogleFonts.poppins(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.8,
+                    color: AppColors.navyMid,
+                  ),
+                ),
+              ),
+              Text(
+                '${_accusedTypeList(t).length}',
+                style: GoogleFonts.poppins(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.lightSubText,
+                ),
+              ),
+              if (!widget.readOnly) ...[
+                const SizedBox(width: 8),
+                TextButton.icon(
+                  onPressed: () => _addAccusedOf(t),
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.navyMid,
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: const Size(0, 30),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: Text(
+                    'Add',
+                    style: GoogleFonts.poppins(
+                        fontSize: 12.5, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 8),
+          _accusedTypeBody(t),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildAccusedSection(
+      {Object? sectionIndex, List<String> types = const ['Accused']}) {
+    final total = types.fold<int>(0, (n, t) => n + _accusedTypeList(t).length);
+    return Container(
+      margin: _responsiveCardMargin(context),
+      decoration: _sectionCardDecoration(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Header Bar
+          // Inside the tab panel the tab names the section: no header
+          if (!_flatSectionCards)
+            InkWell(
+              onTap: () => _toggleSection('Accused'),
+              borderRadius: _responsiveHeaderBorderRadius(
+                  context, _accusedSectionExpanded),
+              child: Padding(
+                padding: _responsiveHeaderPadding(context),
+                child: Row(
+                  children: [
+                    _buildSectionIndexBadge(
+                        sectionIndex, Icons.person_pin_rounded),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Accused',
+                        style: GoogleFonts.poppins(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.navyDark,
+                        ),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF1F5F9),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        '$total accused',
+                        style: GoogleFonts.poppins(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.navyMid,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    // No collapse arrow in the step layout (sections stay open)
+                    if (!_sectionsAlwaysOpen)
+                      Tooltip(
+                        message:
+                            _accusedSectionExpanded ? 'Collapse' : 'Expand',
+                        child: Padding(
+                          padding: const EdgeInsets.all(8.0),
+                          child: AnimatedRotation(
+                            turns: _accusedSectionExpanded ? 0.5 : 0.0,
+                            duration: const Duration(milliseconds: 250),
+                            curve: Curves.easeInOutCubic,
+                            child: const Icon(
+                              Icons.keyboard_arrow_down_rounded,
+                              color: AppColors.navyMid,
+                              size: 22,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
           AnimatedCrossFade(
             firstChild: const SizedBox(width: double.infinity, height: 0),
             secondChild: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Divider(height: 1, color: AppColors.lightBorder),
+                if (!_flatSectionCards)
+                  const Divider(height: 1, color: AppColors.lightBorder),
                 Padding(
                   padding: _responsiveBodyPadding(context),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (_accusedList.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'No accused persons added yet.',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 12.5,
-                                  color: AppColors.lightSubText,
-                                  fontStyle: FontStyle.italic,
-                                ),
-                              ),
-                              const SizedBox(height: 10),
-                              if (!widget.readOnly)
-                                OutlinedButton.icon(
-                                  onPressed: () {
-                                    setState(() {
-                                      _accusedList
-                                          .add({'name': '', 'gender': ''});
-                                      _syncPrimaryAccusedControllers();
-                                    });
-                                  },
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: AppColors.navyMid,
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 16, vertical: 12),
-                                    shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(
-                                            AppRadius.md)),
-                                    side: const BorderSide(
-                                        color: AppColors.navyMid),
-                                  ),
-                                  icon: const Icon(Icons.add_rounded, size: 18),
-                                  label: Text(
-                                    'Add Accused',
-                                    style: GoogleFonts.poppins(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w600),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        )
-                      else ...[
-                        ..._accusedList.asMap().entries.map((entry) {
-                          final idx = entry.key;
-                          final item = entry.value;
-                          return _InlinePersonCard(
-                            genderOptions: _genderOptions,
-                            showMedical: true,
-                            yesNoOptions: _yesNoOptions,
-                            key: ObjectKey(item),
-                            index: idx,
-                            roleTitle: 'Accused',
-                            data: item,
-                            readOnly: widget.readOnly,
-                            canRemove: !widget.readOnly,
-                            onRemove: () {
-                              setState(() {
-                                _accusedList.removeAt(idx);
-                                _syncPrimaryAccusedControllers();
-                              });
-                            },
-                            onChanged: () {
-                              if (idx == 0) {
-                                _syncPrimaryAccusedControllers();
-                              }
-                            },
-                          );
-                        }),
-                        if (!widget.readOnly) ...[
-                          const SizedBox(height: 4),
-                          OutlinedButton.icon(
-                            onPressed: () {
-                              setState(() {
-                                _accusedList.add({'name': '', 'gender': ''});
-                                _syncPrimaryAccusedControllers();
-                              });
-                            },
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppColors.navyMid,
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 16, vertical: 12),
-                              shape: RoundedRectangleBorder(
-                                  borderRadius:
-                                      BorderRadius.circular(AppRadius.md)),
-                              side: const BorderSide(color: AppColors.navyMid),
-                            ),
-                            icon: const Icon(Icons.add_rounded, size: 18),
-                            label: Text(
-                              'Add Another Accused',
-                              style: GoogleFonts.poppins(
-                                  fontSize: 12.5, fontWeight: FontWeight.w600),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ],
-                  ),
+                  child: _mergedAccusedBody(types),
                 ),
               ],
             ),
@@ -4790,210 +7712,6 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     }
   }
 
-  Widget _buildSuspectedAccusedSection({int? sectionIndex}) {
-    return Container(
-      margin: _responsiveCardMargin(context),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: _responsiveCardRadius(context),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.navyDark.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-        border: Border.all(color: AppColors.lightBorder),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header Bar
-          InkWell(
-            onTap: () => _toggleSection('Suspected Accused'),
-            borderRadius: _responsiveHeaderBorderRadius(
-                context, _suspectedAccusedSectionExpanded),
-            child: Padding(
-              padding: _responsiveHeaderPadding(context),
-              child: Row(
-                children: [
-                  _buildSectionIndexBadge(
-                      sectionIndex, Icons.person_search_rounded),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'Suspected Accused',
-                      style: GoogleFonts.poppins(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.navyDark,
-                      ),
-                    ),
-                  ),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      '${_suspectedAccusedList.length} suspected',
-                      style: GoogleFonts.poppins(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.navyMid,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  Tooltip(
-                    message: _suspectedAccusedSectionExpanded
-                        ? 'Collapse'
-                        : 'Expand',
-                    child: Padding(
-                      padding: const EdgeInsets.all(8.0),
-                      child: AnimatedRotation(
-                        turns: _suspectedAccusedSectionExpanded ? 0.5 : 0.0,
-                        duration: const Duration(milliseconds: 250),
-                        curve: Curves.easeInOutCubic,
-                        child: const Icon(
-                          Icons.keyboard_arrow_down_rounded,
-                          color: AppColors.navyMid,
-                          size: 22,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          AnimatedCrossFade(
-            firstChild: const SizedBox(width: double.infinity, height: 0),
-            secondChild: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Divider(height: 1, color: AppColors.lightBorder),
-                Padding(
-                  padding: _responsiveBodyPadding(context),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (_suspectedAccusedList.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'No suspected accused persons added yet.',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 12.5,
-                                  color: AppColors.lightSubText,
-                                  fontStyle: FontStyle.italic,
-                                ),
-                              ),
-                              const SizedBox(height: 10),
-                              if (!widget.readOnly)
-                                OutlinedButton.icon(
-                                  onPressed: () {
-                                    setState(() {
-                                      _suspectedAccusedList
-                                          .add({'name': '', 'gender': ''});
-                                      _syncPrimarySuspectedAccusedControllers();
-                                    });
-                                  },
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: AppColors.navyMid,
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 16, vertical: 12),
-                                    shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(
-                                            AppRadius.md)),
-                                    side: const BorderSide(
-                                        color: AppColors.navyMid),
-                                  ),
-                                  icon: const Icon(Icons.add_rounded, size: 18),
-                                  label: Text(
-                                    'Add Suspected Accused',
-                                    style: GoogleFonts.poppins(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w600),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        )
-                      else ...[
-                        ..._suspectedAccusedList.asMap().entries.map((entry) {
-                          final idx = entry.key;
-                          final item = entry.value;
-                          return _InlinePersonCard(
-                            genderOptions: _genderOptions,
-                            key: ObjectKey(item),
-                            index: idx,
-                            roleTitle: 'Suspect',
-                            data: item,
-                            readOnly: widget.readOnly,
-                            canRemove: !widget.readOnly,
-                            onRemove: () {
-                              setState(() {
-                                _suspectedAccusedList.removeAt(idx);
-                                _syncPrimarySuspectedAccusedControllers();
-                              });
-                            },
-                            onChanged: () {
-                              if (idx == 0) {
-                                _syncPrimarySuspectedAccusedControllers();
-                              }
-                            },
-                          );
-                        }),
-                        if (!widget.readOnly) ...[
-                          const SizedBox(height: 4),
-                          OutlinedButton.icon(
-                            onPressed: () {
-                              setState(() {
-                                _suspectedAccusedList
-                                    .add({'name': '', 'gender': ''});
-                                _syncPrimarySuspectedAccusedControllers();
-                              });
-                            },
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppColors.navyMid,
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 16, vertical: 12),
-                              shape: RoundedRectangleBorder(
-                                  borderRadius:
-                                      BorderRadius.circular(AppRadius.md)),
-                              side: const BorderSide(color: AppColors.navyMid),
-                            ),
-                            icon: const Icon(Icons.add_rounded, size: 18),
-                            label: Text(
-                              'Add Another Suspected Accused',
-                              style: GoogleFonts.poppins(
-                                  fontSize: 12.5, fontWeight: FontWeight.w600),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            crossFadeState: _suspectedAccusedSectionExpanded
-                ? CrossFadeState.showSecond
-                : CrossFadeState.showFirst,
-            duration: const Duration(milliseconds: 250),
-            sizeCurve: Curves.easeInOutCubic,
-          ),
-        ],
-      ),
-    );
-  }
-
   // ── Unidentified Accused Section & Helpers ───────────────────────────
   void _syncPrimaryUnidentifiedControllers() {
     if (_unidentifiedAccusedList.isNotEmpty) {
@@ -5015,214 +7733,6 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       _controllers['unidentified_address']?.text =
           first['address']?.toString() ?? '';
     }
-  }
-
-  Widget _buildUnidentifiedAccusedSection({int? sectionIndex}) {
-    return Container(
-      margin: _responsiveCardMargin(context),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: _responsiveCardRadius(context),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.navyDark.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-        border: Border.all(color: AppColors.lightBorder),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header Bar
-          InkWell(
-            onTap: () => _toggleSection('Unidentified Accused'),
-            borderRadius: _responsiveHeaderBorderRadius(
-                context, _unidentifiedAccusedSectionExpanded),
-            child: Padding(
-              padding: _responsiveHeaderPadding(context),
-              child: Row(
-                children: [
-                  _buildSectionIndexBadge(
-                      sectionIndex, Icons.fingerprint_rounded),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'Unidentified Accused',
-                      style: GoogleFonts.poppins(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.navyDark,
-                      ),
-                    ),
-                  ),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      '${_unidentifiedAccusedList.length} unidentified',
-                      style: GoogleFonts.poppins(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.navyMid,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  Tooltip(
-                    message: _unidentifiedAccusedSectionExpanded
-                        ? 'Collapse'
-                        : 'Expand',
-                    child: Padding(
-                      padding: const EdgeInsets.all(8.0),
-                      child: AnimatedRotation(
-                        turns: _unidentifiedAccusedSectionExpanded ? 0.5 : 0.0,
-                        duration: const Duration(milliseconds: 250),
-                        curve: Curves.easeInOutCubic,
-                        child: const Icon(
-                          Icons.keyboard_arrow_down_rounded,
-                          color: AppColors.navyMid,
-                          size: 22,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          AnimatedCrossFade(
-            firstChild: const SizedBox(width: double.infinity, height: 0),
-            secondChild: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Divider(height: 1, color: AppColors.lightBorder),
-                Padding(
-                  padding: _responsiveBodyPadding(context),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (_unidentifiedAccusedList.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'No unidentified accused persons added yet.',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 12.5,
-                                  color: AppColors.lightSubText,
-                                  fontStyle: FontStyle.italic,
-                                ),
-                              ),
-                              const SizedBox(height: 10),
-                              if (!widget.readOnly)
-                                OutlinedButton.icon(
-                                  onPressed: () {
-                                    setState(() {
-                                      _unidentifiedAccusedList.add({
-                                        'approximate_age': '',
-                                        'gender': ''
-                                      });
-                                      _syncPrimaryUnidentifiedControllers();
-                                    });
-                                  },
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: AppColors.navyMid,
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 16, vertical: 12),
-                                    shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(
-                                            AppRadius.md)),
-                                    side: const BorderSide(
-                                        color: AppColors.navyMid),
-                                  ),
-                                  icon: const Icon(Icons.add_rounded, size: 18),
-                                  label: Text(
-                                    'Add Unidentified Accused',
-                                    style: GoogleFonts.poppins(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w600),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        )
-                      else ...[
-                        ..._unidentifiedAccusedList
-                            .asMap()
-                            .entries
-                            .map((entry) {
-                          final idx = entry.key;
-                          final item = entry.value;
-                          return _InlineUnidentifiedAccusedCard(
-                            genderOptions: _genderOptions,
-                            key: ObjectKey(item),
-                            index: idx,
-                            data: item,
-                            readOnly: widget.readOnly,
-                            canRemove: !widget.readOnly,
-                            onRemove: () {
-                              setState(() {
-                                _unidentifiedAccusedList.removeAt(idx);
-                                _syncPrimaryUnidentifiedControllers();
-                              });
-                            },
-                            onChanged: () {
-                              if (idx == 0) {
-                                _syncPrimaryUnidentifiedControllers();
-                              }
-                            },
-                          );
-                        }),
-                        if (!widget.readOnly) ...[
-                          const SizedBox(height: 4),
-                          OutlinedButton.icon(
-                            onPressed: () {
-                              setState(() {
-                                _unidentifiedAccusedList
-                                    .add({'approximate_age': '', 'gender': ''});
-                                _syncPrimaryUnidentifiedControllers();
-                              });
-                            },
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppColors.navyMid,
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 16, vertical: 12),
-                              shape: RoundedRectangleBorder(
-                                  borderRadius:
-                                      BorderRadius.circular(AppRadius.md)),
-                              side: const BorderSide(color: AppColors.navyMid),
-                            ),
-                            icon: const Icon(Icons.add_rounded, size: 18),
-                            label: Text(
-                              'Add Another Unidentified Accused',
-                              style: GoogleFonts.poppins(
-                                  fontSize: 12.5, fontWeight: FontWeight.w600),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            crossFadeState: _unidentifiedAccusedSectionExpanded
-                ? CrossFadeState.showSecond
-                : CrossFadeState.showFirst,
-            duration: const Duration(milliseconds: 250),
-            sizeCurve: Curves.easeInOutCubic,
-          ),
-        ],
-      ),
-    );
   }
 
   // ── Arrest Section & Helpers ─────────────────────────────────────────
@@ -5372,7 +7882,10 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     }
   }
 
-  Widget _buildArrestSection({int? sectionIndex}) {
+  Widget _buildArrestSection({Object? sectionIndex, String? onlyFor}) {
+    if (widget.readOnly && _hideEmptyInViewMode && !_hasAnyArrestData) {
+      return const SizedBox.shrink();
+    }
     // 1. Gather all unique accused/suspect names
     final availableAccused = _getAvailableAccusedNames();
     final allDisplayNames = <String>[...availableAccused];
@@ -5388,89 +7901,105 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
         allDisplayNames.add(n);
       }
     }
+    // Only the accused picked in the arrest & custody panel
+    if (onlyFor != null) {
+      allDisplayNames
+          .retainWhere((n) => n.toLowerCase() == onlyFor.toLowerCase());
+    }
+
+    final displayNamesToRender = (widget.readOnly && _hideEmptyInViewMode)
+        ? allDisplayNames.where((name) {
+            final existingIdx = _arrestRecordsList.indexWhere(
+              (it) =>
+                  (it['arrested_person_name'] ??
+                          it['person_name'] ??
+                          it['name'] ??
+                          '')
+                      .toString()
+                      .toLowerCase() ==
+                  name.toLowerCase(),
+            );
+            if (existingIdx < 0) return false;
+            return _recordHasArrestData(_arrestRecordsList[existingIdx]);
+          }).toList()
+        : allDisplayNames;
 
     return Container(
       margin: _responsiveCardMargin(context),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: _responsiveCardRadius(context),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.navyDark.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-        border: Border.all(color: AppColors.lightBorder),
-      ),
+      decoration: _sectionCardDecoration(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Header Bar
-          InkWell(
-            onTap: () => _toggleSection('Arrest'),
-            borderRadius:
-                _responsiveHeaderBorderRadius(context, _arrestSectionExpanded),
-            child: Padding(
-              padding: _responsiveHeaderPadding(context),
-              child: Row(
-                children: [
-                  _buildSectionIndexBadge(
-                      sectionIndex, Icons.front_hand_rounded),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'Arrest',
-                      style: GoogleFonts.poppins(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.navyDark,
-                      ),
-                    ),
-                  ),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      '${_arrestRecordsList.length} arrested',
-                      style: GoogleFonts.poppins(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.navyMid,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  Tooltip(
-                    message: _arrestSectionExpanded ? 'Collapse' : 'Expand',
-                    child: Padding(
-                      padding: const EdgeInsets.all(8.0),
-                      child: AnimatedRotation(
-                        turns: _arrestSectionExpanded ? 0.5 : 0.0,
-                        duration: const Duration(milliseconds: 250),
-                        curve: Curves.easeInOutCubic,
-                        child: const Icon(
-                          Icons.keyboard_arrow_down_rounded,
-                          color: AppColors.navyMid,
-                          size: 22,
+          // Inside the tab panel the tab names the section: no header
+          if (!_flatSectionCards)
+            InkWell(
+              onTap: () => _toggleSection('Arrest'),
+              borderRadius: _responsiveHeaderBorderRadius(
+                  context, _arrestSectionExpanded),
+              child: Padding(
+                padding: _responsiveHeaderPadding(context),
+                child: Row(
+                  children: [
+                    _buildSectionIndexBadge(
+                        sectionIndex, Icons.front_hand_rounded),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Arrest',
+                        style: GoogleFonts.poppins(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.navyDark,
                         ),
                       ),
                     ),
-                  ),
-                ],
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF1F5F9),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        '${_arrestRecordsList.length} arrested',
+                        style: GoogleFonts.poppins(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.navyMid,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    // No collapse arrow in the step layout (sections stay open)
+                    if (!_sectionsAlwaysOpen)
+                      Tooltip(
+                        message: _arrestSectionExpanded ? 'Collapse' : 'Expand',
+                        child: Padding(
+                          padding: const EdgeInsets.all(8.0),
+                          child: AnimatedRotation(
+                            turns: _arrestSectionExpanded ? 0.5 : 0.0,
+                            duration: const Duration(milliseconds: 250),
+                            curve: Curves.easeInOutCubic,
+                            child: const Icon(
+                              Icons.keyboard_arrow_down_rounded,
+                              color: AppColors.navyMid,
+                              size: 22,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
-          ),
           AnimatedCrossFade(
             firstChild: const SizedBox(width: double.infinity, height: 0),
             secondChild: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Divider(height: 1, color: AppColors.lightBorder),
+                if (!_flatSectionCards)
+                  const Divider(height: 1, color: AppColors.lightBorder),
                 Padding(
                   padding: _responsiveBodyPadding(context),
                   child: Column(
@@ -5513,7 +8042,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                           ),
                         ),
                         const SizedBox(height: 10),
-                        ...allDisplayNames.map((name) {
+                        ...displayNamesToRender.map((name) {
                           final existingIdx = _arrestRecordsList.indexWhere(
                             (it) =>
                                 (it['arrested_person_name'] ??
@@ -5911,79 +8440,15 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                                                           _syncPrimaryArrestControllers();
                                                         },
                                                       );
-                                                      final relRelationField =
-                                                          TextFormField(
-                                                        key: ValueKey(
-                                                            'rel_rel_$name'),
-                                                        initialValue: record[
-                                                                    'relative_friend_relation']
-                                                                ?.toString() ??
-                                                            '',
-                                                        enabled:
-                                                            !widget.readOnly,
-                                                        style:
-                                                            GoogleFonts.poppins(
-                                                                fontSize: 13,
-                                                                color: AppColors
-                                                                    .navyDark),
-                                                        decoration:
-                                                            InputDecoration(
-                                                          labelText:
-                                                              'Relation with Accused',
-                                                          hintText:
-                                                              'e.g. Brother / Father',
-                                                          prefixIcon: const Icon(
-                                                              Icons
-                                                                  .family_restroom_rounded,
-                                                              size: 16,
-                                                              color: AppColors
-                                                                  .navyMid),
-                                                          border: OutlineInputBorder(
-                                                              borderRadius:
-                                                                  BorderRadius
-                                                                      .circular(
-                                                                          AppRadius
-                                                                              .md)),
-                                                          filled: true,
-                                                          fillColor:
-                                                              Colors.white,
-                                                          contentPadding:
-                                                              const EdgeInsets
-                                                                  .symmetric(
-                                                                  horizontal:
-                                                                      12,
-                                                                  vertical: 10),
-                                                        ),
-                                                        onChanged: (val) {
-                                                          record['relative_friend_relation'] =
-                                                              val.trim();
-                                                          _syncPrimaryArrestControllers();
-                                                        },
-                                                      );
-
-                                                      if (isWide) {
-                                                        return Row(
-                                                          children: [
-                                                            Expanded(
-                                                                child:
-                                                                    relNameField),
-                                                            const SizedBox(
-                                                                width: 12),
-                                                            Expanded(
-                                                                child:
-                                                                    relRelationField),
-                                                          ],
-                                                        );
-                                                      } else {
-                                                        return Column(
-                                                          children: [
+                                                      return _intimationFieldsLayout(
+                                                          [
                                                             relNameField,
-                                                            const SizedBox(
-                                                                height: 10),
-                                                            relRelationField,
+                                                            ..._relationWithAccusedFields(
+                                                                record,
+                                                                'relative_friend_relation',
+                                                                name),
                                                           ],
-                                                        );
-                                                      }
+                                                          isWide);
                                                     },
                                                   ),
                                                 ),
@@ -6009,15 +8474,11 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                                           margin:
                                               const EdgeInsets.only(bottom: 8),
                                           decoration: BoxDecoration(
-                                            color: Colors.white,
+                                            color: const Color(0xFFF8FAFC),
                                             borderRadius: BorderRadius.circular(
                                                 AppRadius.md),
                                             border: Border.all(
-                                              color:
-                                                  record['release_on_notice'] ==
-                                                          true
-                                                      ? const Color(0xFFD97706)
-                                                      : AppColors.lightBorder,
+                                              color: AppColors.lightBorder,
                                             ),
                                           ),
                                           child: Column(
@@ -6026,8 +8487,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                                                 value: record[
                                                         'release_on_notice'] ==
                                                     true,
-                                                activeColor:
-                                                    const Color(0xFFD97706),
+                                                activeColor: AppColors.navyMid,
                                                 title: Text(
                                                   'Release on Notice',
                                                   style: GoogleFonts.poppins(
@@ -6084,16 +8544,15 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                                                           horizontal: 12,
                                                           vertical: 10),
                                                       decoration: BoxDecoration(
-                                                        color: const Color(
-                                                            0xFFFEF3C7),
+                                                        color: Colors.white,
                                                         borderRadius:
                                                             BorderRadius
                                                                 .circular(
                                                                     AppRadius
                                                                         .md),
                                                         border: Border.all(
-                                                            color: const Color(
-                                                                0xFFFCD34D)),
+                                                            color: AppColors
+                                                                .lightBorder),
                                                       ),
                                                       child: Row(
                                                         children: [
@@ -6101,8 +8560,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                                                               Icons
                                                                   .access_time_rounded,
                                                               size: 16,
-                                                              color: Color(
-                                                                  0xFFD97706)),
+                                                              color: AppColors
+                                                                  .navyMid),
                                                           const SizedBox(
                                                               width: 8),
                                                           Expanded(
@@ -6119,8 +8578,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                                                                 fontWeight:
                                                                     FontWeight
                                                                         .w500,
-                                                                color: const Color(
-                                                                    0xFF92400E),
+                                                                color: AppColors
+                                                                    .navyDark,
                                                               ),
                                                             ),
                                                           ),
@@ -6128,8 +8587,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                                                               Icons
                                                                   .calendar_month_rounded,
                                                               size: 16,
-                                                              color: Color(
-                                                                  0xFFD97706)),
+                                                              color: AppColors
+                                                                  .navyMid),
                                                         ],
                                                       ),
                                                     ),
@@ -6144,15 +8603,11 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                                           margin:
                                               const EdgeInsets.only(bottom: 8),
                                           decoration: BoxDecoration(
-                                            color: Colors.white,
+                                            color: const Color(0xFFF8FAFC),
                                             borderRadius: BorderRadius.circular(
                                                 AppRadius.md),
                                             border: Border.all(
-                                              color:
-                                                  record['anticipatory_bail'] ==
-                                                          true
-                                                      ? const Color(0xFF9333EA)
-                                                      : AppColors.lightBorder,
+                                              color: AppColors.lightBorder,
                                             ),
                                           ),
                                           child: Column(
@@ -6161,8 +8616,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                                                 value: record[
                                                         'anticipatory_bail'] ==
                                                     true,
-                                                activeColor:
-                                                    const Color(0xFF9333EA),
+                                                activeColor: AppColors.navyMid,
                                                 title: Text(
                                                   'Anticipatory Bail',
                                                   style: GoogleFonts.poppins(
@@ -6219,16 +8673,15 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                                                           horizontal: 12,
                                                           vertical: 10),
                                                       decoration: BoxDecoration(
-                                                        color: const Color(
-                                                            0xFFF3E8FF),
+                                                        color: Colors.white,
                                                         borderRadius:
                                                             BorderRadius
                                                                 .circular(
                                                                     AppRadius
                                                                         .md),
                                                         border: Border.all(
-                                                            color: const Color(
-                                                                0xFFD8B4FE)),
+                                                            color: AppColors
+                                                                .lightBorder),
                                                       ),
                                                       child: Row(
                                                         children: [
@@ -6236,8 +8689,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                                                               Icons
                                                                   .access_time_rounded,
                                                               size: 16,
-                                                              color: Color(
-                                                                  0xFF9333EA)),
+                                                              color: AppColors
+                                                                  .navyMid),
                                                           const SizedBox(
                                                               width: 8),
                                                           Expanded(
@@ -6254,8 +8707,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                                                                 fontWeight:
                                                                     FontWeight
                                                                         .w500,
-                                                                color: const Color(
-                                                                    0xFF6B21A8),
+                                                                color: AppColors
+                                                                    .navyDark,
                                                               ),
                                                             ),
                                                           ),
@@ -6263,8 +8716,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                                                               Icons
                                                                   .calendar_month_rounded,
                                                               size: 16,
-                                                              color: Color(
-                                                                  0xFF9333EA)),
+                                                              color: AppColors
+                                                                  .navyMid),
                                                         ],
                                                       ),
                                                     ),
@@ -6277,15 +8730,11 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                                         // Death of Accused
                                         Container(
                                           decoration: BoxDecoration(
-                                            color: Colors.white,
+                                            color: const Color(0xFFF8FAFC),
                                             borderRadius: BorderRadius.circular(
                                                 AppRadius.md),
                                             border: Border.all(
-                                              color:
-                                                  record['death_of_accused'] ==
-                                                          true
-                                                      ? AppColors.dangerRed
-                                                      : AppColors.lightBorder,
+                                              color: AppColors.lightBorder,
                                             ),
                                           ),
                                           child: Column(
@@ -6294,14 +8743,13 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                                                 value: record[
                                                         'death_of_accused'] ==
                                                     true,
-                                                activeColor:
-                                                    AppColors.dangerRed,
+                                                activeColor: AppColors.navyMid,
                                                 title: Text(
                                                   'Death of Accused',
                                                   style: GoogleFonts.poppins(
                                                     fontSize: 13,
                                                     fontWeight: FontWeight.w600,
-                                                    color: AppColors.dangerRed,
+                                                    color: AppColors.navyDark,
                                                   ),
                                                 ),
                                                 controlAffinity:
@@ -6352,16 +8800,15 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                                                           horizontal: 12,
                                                           vertical: 10),
                                                       decoration: BoxDecoration(
-                                                        color: const Color(
-                                                            0xFFFEE2E2),
+                                                        color: Colors.white,
                                                         borderRadius:
                                                             BorderRadius
                                                                 .circular(
                                                                     AppRadius
                                                                         .md),
                                                         border: Border.all(
-                                                            color: const Color(
-                                                                0xFFFCA5A5)),
+                                                            color: AppColors
+                                                                .lightBorder),
                                                       ),
                                                       child: Row(
                                                         children: [
@@ -6370,7 +8817,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                                                                   .access_time_rounded,
                                                               size: 16,
                                                               color: AppColors
-                                                                  .dangerRed),
+                                                                  .navyMid),
                                                           const SizedBox(
                                                               width: 8),
                                                           Expanded(
@@ -6387,8 +8834,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                                                                 fontWeight:
                                                                     FontWeight
                                                                         .w500,
-                                                                color: const Color(
-                                                                    0xFF991B1B),
+                                                                color: AppColors
+                                                                    .navyDark,
                                                               ),
                                                             ),
                                                           ),
@@ -6397,7 +8844,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                                                                   .calendar_month_rounded,
                                                               size: 16,
                                                               color: AppColors
-                                                                  .dangerRed),
+                                                                  .navyMid),
                                                         ],
                                                       ),
                                                     ),
@@ -6432,223 +8879,13 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
   }
 
   // ── Unknown Accused Repeating List Section ──────────────────────────────
-  Widget _buildUnknownAccusedSection({int? sectionIndex}) {
-    return Container(
-      margin: _responsiveCardMargin(context),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: _responsiveCardRadius(context),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.navyDark.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-        border: Border.all(color: AppColors.lightBorder),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header Bar
-          InkWell(
-            onTap: () => _toggleSection('Unknown Accused'),
-            borderRadius: _responsiveHeaderBorderRadius(
-                context, _unknownAccusedSectionExpanded),
-            child: Padding(
-              padding: _responsiveHeaderPadding(context),
-              child: Row(
-                children: [
-                  _buildSectionIndexBadge(
-                      sectionIndex, Icons.help_outline_rounded),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'Unknown Accused',
-                      style: GoogleFonts.poppins(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.navyDark,
-                      ),
-                    ),
-                  ),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      '${_unknownAccusedList.length} unknown accused',
-                      style: GoogleFonts.poppins(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.navyMid,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  Tooltip(
-                    message:
-                        _unknownAccusedSectionExpanded ? 'Collapse' : 'Expand',
-                    child: Padding(
-                      padding: const EdgeInsets.all(8.0),
-                      child: AnimatedRotation(
-                        turns: _unknownAccusedSectionExpanded ? 0.5 : 0.0,
-                        duration: const Duration(milliseconds: 250),
-                        curve: Curves.easeInOutCubic,
-                        child: const Icon(
-                          Icons.keyboard_arrow_down_rounded,
-                          color: AppColors.navyMid,
-                          size: 22,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          AnimatedCrossFade(
-            firstChild: const SizedBox(width: double.infinity, height: 0),
-            secondChild: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Divider(height: 1, color: AppColors.lightBorder),
-                Padding(
-                  padding: _responsiveBodyPadding(context),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (_unknownAccusedList.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          child: Text(
-                            'No unknown accused added yet. Click "+ Add Unknown Accused" below to record unknown accused persons.',
-                            style: GoogleFonts.poppins(
-                              fontSize: 12.5,
-                              color: AppColors.lightSubText,
-                              fontStyle: FontStyle.italic,
-                            ),
-                          ),
-                        )
-                      else
-                        ..._unknownAccusedList.asMap().entries.map((entry) {
-                          final idx = entry.key;
-                          final item = entry.value;
-                          return Container(
-                            margin: const EdgeInsets.only(bottom: 8),
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 14, vertical: 10),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF8FAFC),
-                              borderRadius: BorderRadius.circular(AppRadius.md),
-                              border: Border.all(color: AppColors.lightBorder),
-                            ),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 26,
-                                  height: 26,
-                                  decoration: BoxDecoration(
-                                    color: AppColors.navyMid
-                                        .withValues(alpha: 0.1),
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: Center(
-                                    child: Text(
-                                      '${idx + 1}',
-                                      style: GoogleFonts.poppins(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w700,
-                                        color: AppColors.navyMid,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    item['name']?.toString().isNotEmpty == true
-                                        ? item['name'].toString()
-                                        : 'Unknown Accused #${idx + 1}',
-                                    style: GoogleFonts.poppins(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600,
-                                      color: AppColors.navyDark,
-                                    ),
-                                  ),
-                                ),
-                                if (!widget.readOnly)
-                                  IconButton(
-                                    icon: const Icon(
-                                        Icons.delete_outline_rounded,
-                                        size: 18,
-                                        color: AppColors.dangerRed),
-                                    onPressed: () {
-                                      setState(() {
-                                        _unknownAccusedList.removeAt(idx);
-                                      });
-                                    },
-                                    tooltip: 'Remove',
-                                    splashRadius: 16,
-                                  ),
-                              ],
-                            ),
-                          );
-                        }),
-                      if (!widget.readOnly) ...[
-                        const SizedBox(height: 8),
-                        OutlinedButton.icon(
-                          onPressed: () {
-                            setState(() {
-                              _unknownAccusedList.add({
-                                'name':
-                                    'Unknown Accused #${_unknownAccusedList.length + 1}',
-                                'role': 'unknown_accused',
-                              });
-                            });
-                          },
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: AppColors.navyMid,
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 16, vertical: 12),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(AppRadius.md),
-                            ),
-                            side: const BorderSide(color: AppColors.navyMid),
-                          ),
-                          icon: const Icon(Icons.add_rounded, size: 18),
-                          label: Text(
-                            'Add Unknown Accused',
-                            style: GoogleFonts.poppins(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            crossFadeState: _unknownAccusedSectionExpanded
-                ? CrossFadeState.showSecond
-                : CrossFadeState.showFirst,
-            duration: const Duration(milliseconds: 250),
-            sizeCurve: Curves.easeInOutCubic,
-          ),
-        ],
-      ),
-    );
-  }
-
   // ── Preventive Action for Multiple Accused Section ────────────────────────
-  Widget _buildPreventiveActionSection({int? sectionIndex}) {
+  Widget _buildPreventiveActionSection({Object? sectionIndex}) {
+    if (widget.readOnly && _hideEmptyInViewMode && !_hasAnyPreventiveData) {
+      return const SizedBox.shrink();
+    }
     final availableAccused = _getAvailableAccusedNames();
-    final allPeople = <String>{
+    final rawPeople = <String>{
       ...availableAccused,
       ..._customPreventivePersons,
       for (final it in _preventiveActionsList)
@@ -6657,96 +8894,113 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
           (it['name'] ?? it['person_name']).toString().trim(),
     }.toList();
 
+    final allPeople = (widget.readOnly && _hideEmptyInViewMode)
+        ? rawPeople.where((name) {
+            final existingIdx = _preventiveActionsList.indexWhere(
+              (it) =>
+                  (it['name'] ?? it['person_name'] ?? '')
+                      .toString()
+                      .toLowerCase() ==
+                  name.toLowerCase(),
+            );
+            if (existingIdx < 0) return false;
+            final it = _preventiveActionsList[existingIdx];
+            final aType =
+                (it['action_type'] ?? it['action'] ?? '').toString().trim();
+            final aDate =
+                (it['action_date'] ?? it['date'] ?? '').toString().trim();
+            final aNum = (it['preventive_number'] ?? it['outward_number'] ?? '')
+                .toString()
+                .trim();
+            return aType.isNotEmpty || aDate.isNotEmpty || aNum.isNotEmpty;
+          }).toList()
+        : rawPeople;
+
     final choices = _formDef?.preventiveItems ?? const <String>[];
 
     return Container(
       key: const ValueKey('sec_Preventive Action'),
       margin: _responsiveCardMargin(context),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: _responsiveCardRadius(context),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.navyDark.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-        border: Border.all(color: AppColors.lightBorder),
-      ),
+      decoration: _sectionCardDecoration(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Section Header with Toggle
-          InkWell(
-            onTap: () => _toggleSection('Preventive Action'),
-            borderRadius: _responsiveHeaderBorderRadius(
-                context, _preventiveSectionExpanded),
-            child: Padding(
-              padding: _responsiveHeaderPadding(context),
-              child: Row(
-                children: [
-                  _buildSectionIndexBadge(sectionIndex, Icons.shield_rounded),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      _formDef?.sectionTitles['preventive_action'] ??
-                          _formDef?.preventiveConfig?['section_title'] ??
-                          'Preventive Action',
-                      style: GoogleFonts.poppins(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.navyDark,
-                      ),
-                    ),
-                  ),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: _preventiveActionsList.isNotEmpty
-                          ? AppColors.navyMid.withValues(alpha: 0.12)
-                          : AppColors.navyMid.withValues(alpha: 0.07),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      _preventiveActionsList.isNotEmpty
-                          ? '${_preventiveActionsList.length} action${_preventiveActionsList.length > 1 ? 's' : ''}'
-                          : '${allPeople.length} accused',
-                      style: GoogleFonts.poppins(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.navyMid,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  Tooltip(
-                    message: _preventiveSectionExpanded ? 'Collapse' : 'Expand',
-                    child: Padding(
-                      padding: const EdgeInsets.all(8.0),
-                      child: AnimatedRotation(
-                        turns: _preventiveSectionExpanded ? 0.5 : 0.0,
-                        duration: const Duration(milliseconds: 250),
-                        curve: Curves.easeInOutCubic,
-                        child: const Icon(
-                          Icons.keyboard_arrow_down_rounded,
-                          color: AppColors.navyMid,
-                          size: 22,
+          // Inside the tab panel the tab names the section: no header
+          if (!_flatSectionCards)
+            InkWell(
+              onTap: () => _toggleSection('Preventive Action'),
+              borderRadius: _responsiveHeaderBorderRadius(
+                  context, _preventiveSectionExpanded),
+              child: Padding(
+                padding: _responsiveHeaderPadding(context),
+                child: Row(
+                  children: [
+                    _buildSectionIndexBadge(sectionIndex, Icons.shield_rounded),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        _formDef?.sectionTitles['preventive_action'] ??
+                            _formDef?.preventiveConfig?['section_title'] ??
+                            'Preventive Action',
+                        style: GoogleFonts.poppins(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.navyDark,
                         ),
                       ),
                     ),
-                  ),
-                ],
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: _preventiveActionsList.isNotEmpty
+                            ? AppColors.navyMid.withValues(alpha: 0.12)
+                            : AppColors.navyMid.withValues(alpha: 0.07),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        _preventiveActionsList.isNotEmpty
+                            ? '${_preventiveActionsList.length} action${_preventiveActionsList.length > 1 ? 's' : ''}'
+                            : '${allPeople.length} accused',
+                        style: GoogleFonts.poppins(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.navyMid,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    // No collapse arrow in the step layout (sections stay open)
+                    if (!_sectionsAlwaysOpen)
+                      Tooltip(
+                        message:
+                            _preventiveSectionExpanded ? 'Collapse' : 'Expand',
+                        child: Padding(
+                          padding: const EdgeInsets.all(8.0),
+                          child: AnimatedRotation(
+                            turns: _preventiveSectionExpanded ? 0.5 : 0.0,
+                            duration: const Duration(milliseconds: 250),
+                            curve: Curves.easeInOutCubic,
+                            child: const Icon(
+                              Icons.keyboard_arrow_down_rounded,
+                              color: AppColors.navyMid,
+                              size: 22,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
-          ),
           AnimatedCrossFade(
             firstChild: const SizedBox(width: double.infinity, height: 0),
             secondChild: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Divider(height: 1, color: AppColors.lightBorder),
+                if (!_flatSectionCards)
+                  const Divider(height: 1, color: AppColors.lightBorder),
                 Padding(
                   padding: _responsiveBodyPadding(context),
                   child: Column(
@@ -6881,8 +9135,20 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     }
   }
 
+  /// dd/MM/yyyy -> date, or null.
+  static DateTime? _parseDmy(String? text) {
+    final parts = (text ?? '').trim().split('/');
+    if (parts.length != 3) return null;
+    final d = int.tryParse(parts[0]);
+    final m = int.tryParse(parts[1]);
+    final y = int.tryParse(parts[2]);
+    if (d == null || m == null || y == null) return null;
+    return DateTime(y, m, d);
+  }
+
   Future<void> _pickDateForController(
-      BuildContext context, TextEditingController ctrl) async {
+      BuildContext context, TextEditingController ctrl,
+      {DateTime? firstDate}) async {
     DateTime initial = DateTime.now();
     final cur = ctrl.text.trim();
     if (cur.isNotEmpty) {
@@ -6894,10 +9160,12 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
         initial = DateTime(y, m, d);
       }
     }
+    final first = firstDate ?? DateTime(1900);
+    if (initial.isBefore(first)) initial = first;
     final picked = await showDatePicker(
       context: context,
       initialDate: initial,
-      firstDate: DateTime(1900),
+      firstDate: first,
       lastDate: DateTime(2100),
     );
     if (picked != null) {
@@ -6905,106 +9173,116 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     }
   }
 
-  Future<void> _pickCustodyDate(
-          BuildContext context, TextEditingController ctrl) =>
-      _pickDateForController(context, ctrl);
-
   // ── Remand & Custody for Multiple Accused Section ──────────────────────────
-  Widget _buildRemandCustodySection({int? sectionIndex}) {
+  Widget _buildRemandCustodySection({Object? sectionIndex, String? onlyFor}) {
+    if (widget.readOnly && _hideEmptyInViewMode && !_hasAnyCustodyData) {
+      return const SizedBox.shrink();
+    }
     final availableAccused = _getAvailableAccusedNames();
     final allPeople = <String>{...availableAccused, ..._customCustodyPersons};
     for (final it in _custodyRecordsList) {
       final n = (it['name'] ?? it['person_name'] ?? '').toString().trim();
       if (n.isNotEmpty) allPeople.add(n);
     }
-    final allPeopleList = allPeople.toList();
+    final allPeopleList = allPeople.where((name) {
+      if (onlyFor != null && name.toLowerCase() != onlyFor.toLowerCase()) {
+        return false;
+      }
+      if (widget.readOnly && _hideEmptyInViewMode) {
+        final existingIdx = _custodyRecordsList.indexWhere(
+          (it) =>
+              (it['name'] ?? it['person_name'] ?? '')
+                  .toString()
+                  .toLowerCase() ==
+              name.toLowerCase(),
+        );
+        if (existingIdx < 0) return false;
+        return _recordHasCustodyData(_custodyRecordsList[existingIdx]);
+      }
+      return true;
+    }).toList();
 
     return Container(
       margin: _responsiveCardMargin(context),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: _responsiveCardRadius(context),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.navyDark.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-        border: Border.all(color: AppColors.lightBorder),
-      ),
+      decoration: _sectionCardDecoration(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Section Header with Toggle
-          InkWell(
-            onTap: () => _toggleSection('Remand & Custody'),
-            borderRadius:
-                _responsiveHeaderBorderRadius(context, _custodySectionExpanded),
-            child: Padding(
-              padding: _responsiveHeaderPadding(context),
-              child: Row(
-                children: [
-                  _buildSectionIndexBadge(
-                      sectionIndex, Icons.lock_clock_rounded),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'Custody & Remand',
-                      style: GoogleFonts.poppins(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.navyDark,
-                      ),
-                    ),
-                  ),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: _custodyRecordsList.isNotEmpty
-                          ? AppColors.navyMid.withValues(alpha: 0.12)
-                          : AppColors.navyMid.withValues(alpha: 0.07),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      _custodyRecordsList.isNotEmpty
-                          ? '${_custodyRecordsList.length} recorded'
-                          : '${allPeopleList.length} accused',
-                      style: GoogleFonts.poppins(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.navyMid,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  Tooltip(
-                    message: _custodySectionExpanded ? 'Collapse' : 'Expand',
-                    child: Padding(
-                      padding: const EdgeInsets.all(8.0),
-                      child: AnimatedRotation(
-                        turns: _custodySectionExpanded ? 0.5 : 0.0,
-                        duration: const Duration(milliseconds: 250),
-                        curve: Curves.easeInOutCubic,
-                        child: const Icon(
-                          Icons.keyboard_arrow_down_rounded,
-                          color: AppColors.navyMid,
-                          size: 22,
+          // Inside the tab panel the tab names the section: no header
+          if (!_flatSectionCards)
+            InkWell(
+              onTap: () => _toggleSection('Remand & Custody'),
+              borderRadius: _responsiveHeaderBorderRadius(
+                  context, _custodySectionExpanded),
+              child: Padding(
+                padding: _responsiveHeaderPadding(context),
+                child: Row(
+                  children: [
+                    _buildSectionIndexBadge(
+                        sectionIndex, Icons.lock_clock_rounded),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Custody & Remand',
+                        style: GoogleFonts.poppins(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.navyDark,
                         ),
                       ),
                     ),
-                  ),
-                ],
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: _custodyRecordsList.isNotEmpty
+                            ? AppColors.navyMid.withValues(alpha: 0.12)
+                            : AppColors.navyMid.withValues(alpha: 0.07),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        _custodyRecordsList.isNotEmpty
+                            ? '${_custodyRecordsList.length} recorded'
+                            : '${allPeopleList.length} accused',
+                        style: GoogleFonts.poppins(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.navyMid,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    // No collapse arrow in the step layout (sections stay open)
+                    if (!_sectionsAlwaysOpen)
+                      Tooltip(
+                        message:
+                            _custodySectionExpanded ? 'Collapse' : 'Expand',
+                        child: Padding(
+                          padding: const EdgeInsets.all(8.0),
+                          child: AnimatedRotation(
+                            turns: _custodySectionExpanded ? 0.5 : 0.0,
+                            duration: const Duration(milliseconds: 250),
+                            curve: Curves.easeInOutCubic,
+                            child: const Icon(
+                              Icons.keyboard_arrow_down_rounded,
+                              color: AppColors.navyMid,
+                              size: 22,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
-          ),
           AnimatedCrossFade(
             firstChild: const SizedBox(width: double.infinity, height: 0),
             secondChild: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Divider(height: 1, color: AppColors.lightBorder),
+                if (!_flatSectionCards)
+                  const Divider(height: 1, color: AppColors.lightBorder),
                 Padding(
                   padding: _responsiveBodyPadding(context),
                   child: Column(
@@ -7049,7 +9327,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                               ? _custodyRecordsList[existingIdx]
                               : null;
                           final isCustom = _customCustodyPersons.contains(name);
-                          final isExpanded = _expandedCustodyAccused == name;
+                          final isExpanded = onlyFor != null ||
+                              _expandedCustodyAccused == name;
 
                           return _CustodyAccusedCard(
                             key: ValueKey('custody_accused_$name'),
@@ -7073,29 +9352,6 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                                 : null,
                           );
                         }),
-                      ],
-                      if (!widget.readOnly) ...[
-                        const SizedBox(height: 4),
-                        OutlinedButton.icon(
-                          onPressed: _showAddCustomCustodyAccusedDialog,
-                          icon: const Icon(Icons.person_add_rounded, size: 16),
-                          label: Text(
-                            '+ Add other person for Remand & Custody',
-                            style: GoogleFonts.poppins(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: AppColors.navyMid,
-                            side: const BorderSide(color: AppColors.navyMid),
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 14, vertical: 10),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(AppRadius.md),
-                            ),
-                          ),
-                        ),
                       ],
                     ],
                   ),
@@ -7164,70 +9420,6 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     }
   }
 
-  void _showAddCustomCustodyAccusedDialog() {
-    final textCtrl = TextEditingController();
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadius.lg)),
-        title: Text(
-          'Add Accused / Arrested Person',
-          style: GoogleFonts.poppins(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              color: AppColors.navyDark),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Enter the name of the accused or arrested person for Remand & Custody:',
-              style: GoogleFonts.poppins(
-                  fontSize: 12, color: AppColors.lightSubText),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: textCtrl,
-              autofocus: true,
-              style:
-                  GoogleFonts.poppins(fontSize: 14, color: AppColors.navyDark),
-              decoration: InputDecoration(
-                hintText: 'e.g. Rahul Sharma',
-                prefixIcon: const Icon(Icons.person_outline_rounded,
-                    size: 20, color: AppColors.navyMid),
-                border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(AppRadius.md)),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text('Cancel',
-                style: GoogleFonts.poppins(color: AppColors.lightSubText)),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              final val = textCtrl.text.trim();
-              if (val.isNotEmpty) {
-                setState(() {
-                  _customCustodyPersons.add(val);
-                  _expandedCustodyAccused = val;
-                });
-              }
-              Navigator.pop(ctx);
-            },
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.navyMid),
-            child: const Text('Add'),
-          ),
-        ],
-      ),
-    );
-  }
-
   String _getScrutinyVal(String key) {
     final ctrl = _controllers[key];
     if (ctrl != null && ctrl.text.trim().isNotEmpty) {
@@ -7236,7 +9428,10 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     return _values[key]?.toString().trim() ?? '';
   }
 
-  Widget _buildScrutinySection({int? sectionIndex}) {
+  Widget _buildScrutinySection({Object? sectionIndex}) {
+    if (widget.readOnly && _hideEmptyInViewMode && !_hasAnyScrutinyData) {
+      return const SizedBox.shrink();
+    }
     final sdpoSend = _getScrutinyVal('sdpo_acp_send_date');
     final sdpoGrant = _getScrutinyVal('sdpo_acp_grant_date');
     final dcpSend = _getScrutinyVal('addl_sp_dcp_send_date');
@@ -7273,84 +9468,78 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     return Container(
       key: const ValueKey('sec_Scrutiny'),
       margin: _responsiveCardMargin(context),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: _responsiveCardRadius(context),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.navyDark.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-        border: Border.all(color: AppColors.lightBorder),
-      ),
+      decoration: _sectionCardDecoration(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Section Header
-          InkWell(
-            onTap: () => _toggleSection('Scrutiny'),
-            borderRadius: _responsiveHeaderBorderRadius(
-                context, _scrutinySectionExpanded),
-            child: Padding(
-              padding: _responsiveHeaderPadding(context),
-              child: Row(
-                children: [
-                  _buildSectionIndexBadge(
-                      sectionIndex, Icons.rule_folder_rounded),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'Scrutiny',
-                      style: GoogleFonts.poppins(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.navyDark,
-                      ),
-                    ),
-                  ),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: activeCount > 0
-                          ? AppColors.navyMid.withValues(alpha: 0.12)
-                          : AppColors.navyMid.withValues(alpha: 0.07),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      activeCount == 4
-                          ? 'Completed (4/4)'
-                          : '$activeCount of 4 Recorded',
-                      style: GoogleFonts.poppins(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.navyMid,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  Tooltip(
-                    message: _scrutinySectionExpanded ? 'Collapse' : 'Expand',
-                    child: Padding(
-                      padding: const EdgeInsets.all(8.0),
-                      child: AnimatedRotation(
-                        turns: _scrutinySectionExpanded ? 0.5 : 0.0,
-                        duration: const Duration(milliseconds: 250),
-                        curve: Curves.easeInOutCubic,
-                        child: const Icon(
-                          Icons.keyboard_arrow_down_rounded,
-                          color: AppColors.navyMid,
-                          size: 22,
+          // Inside the tab panel the tab names the section: no header
+          if (!_flatSectionCards)
+            InkWell(
+              onTap: () => _toggleSection('Scrutiny'),
+              borderRadius: _responsiveHeaderBorderRadius(
+                  context, _scrutinySectionExpanded),
+              child: Padding(
+                padding: _responsiveHeaderPadding(context),
+                child: Row(
+                  children: [
+                    _buildSectionIndexBadge(
+                        sectionIndex, Icons.rule_folder_rounded),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Scrutiny',
+                        style: GoogleFonts.poppins(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.navyDark,
                         ),
                       ),
                     ),
-                  ),
-                ],
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: activeCount > 0
+                            ? AppColors.navyMid.withValues(alpha: 0.12)
+                            : AppColors.navyMid.withValues(alpha: 0.07),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        activeCount == 4
+                            ? 'Completed (4/4)'
+                            : '$activeCount of 4 Recorded',
+                        style: GoogleFonts.poppins(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.navyMid,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    // No collapse arrow in the step layout (sections stay open)
+                    if (!_sectionsAlwaysOpen)
+                      Tooltip(
+                        message:
+                            _scrutinySectionExpanded ? 'Collapse' : 'Expand',
+                        child: Padding(
+                          padding: const EdgeInsets.all(8.0),
+                          child: AnimatedRotation(
+                            turns: _scrutinySectionExpanded ? 0.5 : 0.0,
+                            duration: const Duration(milliseconds: 250),
+                            curve: Curves.easeInOutCubic,
+                            child: const Icon(
+                              Icons.keyboard_arrow_down_rounded,
+                              color: AppColors.navyMid,
+                              size: 22,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
-          ),
 
           // Body Animated CrossFade
           AnimatedCrossFade(
@@ -7358,7 +9547,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             secondChild: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Divider(height: 1, color: AppColors.lightBorder),
+                if (!_flatSectionCards)
+                  const Divider(height: 1, color: AppColors.lightBorder),
                 Padding(
                   padding: _responsiveBodyPadding(context),
                   child: Column(
@@ -7435,9 +9625,71 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     bool isLast = false,
   }) {
     final isCompact = MediaQuery.sizeOf(context).width < 600;
+    const muted = Color(0xFF94A3B8);
+
+    final titleBlock = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: GoogleFonts.poppins(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w700,
+            color: isEnabled ? AppColors.navyDark : muted,
+          ),
+        ),
+        Text(
+          subtitle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: GoogleFonts.poppins(
+            fontSize: 10.5,
+            color: isEnabled ? AppColors.lightSubText : muted,
+          ),
+        ),
+      ],
+    );
+
+    final badge = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: !isEnabled
+            ? const Color(0xFFE2E8F0)
+            : (hasDate
+                ? const Color(0xFFE0F2FE)
+                : AppColors.navyMid.withValues(alpha: 0.08)),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            !isEnabled
+                ? Icons.lock_outline_rounded
+                : (hasDate
+                    ? Icons.check_circle_outline_rounded
+                    : Icons.edit_calendar_rounded),
+            size: 12,
+            color: !isEnabled ? const Color(0xFF64748B) : AppColors.navyMid,
+          ),
+          const SizedBox(width: 3),
+          Text(
+            !isEnabled ? 'Locked' : (hasDate ? 'Recorded' : 'Active'),
+            style: GoogleFonts.poppins(
+              fontSize: 9.5,
+              fontWeight: FontWeight.w600,
+              color: !isEnabled ? const Color(0xFF64748B) : AppColors.navyMid,
+            ),
+          ),
+        ],
+      ),
+    );
 
     return Padding(
-      padding: EdgeInsets.only(bottom: isLast ? 0 : 8),
+      padding: EdgeInsets.only(bottom: isLast ? 0 : 6),
       child: IntrinsicHeight(
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -7493,11 +9745,12 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
               ),
             ),
             const SizedBox(width: 10),
-            // Step Content Card
+            // Step Content Card: one line on PC (title | Send date |
+            // Grant date | status); stacked on a phone
             Expanded(
               child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding: EdgeInsets.symmetric(
+                    horizontal: 12, vertical: isCompact ? 8 : 6),
                 decoration: BoxDecoration(
                   color: isEnabled ? Colors.white : const Color(0xFFF8FAFC),
                   borderRadius: BorderRadius.circular(AppRadius.md),
@@ -7508,97 +9761,18 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                             : AppColors.lightBorder)
                         : const Color(0xFFE2E8F0),
                   ),
-                  boxShadow: isEnabled
-                      ? [
-                          BoxShadow(
-                            color: AppColors.navyDark.withValues(alpha: 0.03),
-                            blurRadius: 4,
-                            offset: const Offset(0, 1),
-                          ),
-                        ]
-                      : null,
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Title & Status Badge
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                title,
-                                style: GoogleFonts.poppins(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: isEnabled
-                                      ? AppColors.navyDark
-                                      : const Color(0xFF94A3B8),
-                                ),
-                              ),
-                              Text(
-                                subtitle,
-                                style: GoogleFonts.poppins(
-                                  fontSize: 10.5,
-                                  color: isEnabled
-                                      ? AppColors.lightSubText
-                                      : const Color(0xFF94A3B8),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 7, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: !isEnabled
-                                ? const Color(0xFFE2E8F0)
-                                : (hasDate
-                                    ? const Color(0xFFE0F2FE)
-                                    : AppColors.navyMid
-                                        .withValues(alpha: 0.08)),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                !isEnabled
-                                    ? Icons.lock_outline_rounded
-                                    : (hasDate
-                                        ? Icons.check_circle_outline_rounded
-                                        : Icons.edit_calendar_rounded),
-                                size: 12,
-                                color: !isEnabled
-                                    ? const Color(0xFF64748B)
-                                    : AppColors.navyMid,
-                              ),
-                              const SizedBox(width: 3),
-                              Text(
-                                !isEnabled
-                                    ? 'Locked'
-                                    : (hasDate ? 'Recorded' : 'Active'),
-                                style: GoogleFonts.poppins(
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: !isEnabled
-                                      ? const Color(0xFF64748B)
-                                      : AppColors.navyMid,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    // Date picker fields row
-                    if (isCompact)
-                      Column(
+                child: isCompact
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          Row(
+                            children: [
+                              Expanded(child: titleBlock),
+                              badge,
+                            ],
+                          ),
+                          const SizedBox(height: 8),
                           _buildScrutinyDateField(
                             label: 'Send Date',
                             fieldKey: sendKey,
@@ -7609,31 +9783,38 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                             label: 'Grant Date',
                             fieldKey: grantKey,
                             enabled: isEnabled,
+                            afterKey: sendKey,
                           ),
                         ],
                       )
-                    else
-                      Row(
+                    : Row(
                         children: [
-                          Expanded(
-                            child: _buildScrutinyDateField(
-                              label: 'Send Date',
-                              fieldKey: sendKey,
-                              enabled: isEnabled,
-                            ),
-                          ),
+                          Expanded(flex: 5, child: titleBlock),
                           const SizedBox(width: 12),
                           Expanded(
+                            flex: 4,
                             child: _buildScrutinyDateField(
-                              label: 'Grant Date',
-                              fieldKey: grantKey,
+                              label: 'Send date',
+                              fieldKey: sendKey,
                               enabled: isEnabled,
+                              inline: true,
                             ),
                           ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            flex: 4,
+                            child: _buildScrutinyDateField(
+                              label: 'Grant date',
+                              fieldKey: grantKey,
+                              enabled: isEnabled,
+                              inline: true,
+                              afterKey: sendKey,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          SizedBox(width: 82, child: Center(child: badge)),
                         ],
                       ),
-                  ],
-                ),
               ),
             ),
           ],
@@ -7642,34 +9823,73 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     );
   }
 
+  /// Clears a Grant date that is now before its step's Send date
+  /// (e.g. the Send date was moved later). The same day is kept.
+  void _dropGrantsNotAfterSend() {
+    for (final e in _scrutinyGrantSendKeys.entries) {
+      final grant = _parseDmy(_controllers[e.key]?.text);
+      final send = _parseDmy(_controllers[e.value]?.text);
+      if (grant != null && send != null && grant.isBefore(send)) {
+        _controllers[e.key]?.clear();
+        _values[e.key] = '';
+      }
+    }
+  }
+
+  /// Grant date key -> its Send date key, filled as the steps are drawn.
+  final Map<String, String> _scrutinyGrantSendKeys = {};
+
+  /// [afterKey]: the Send date of the same step. A Grant date can only be
+  /// picked once that is set, starting on that same day.
   Widget _buildScrutinyDateField({
     required String label,
     required String fieldKey,
     required bool enabled,
+    bool inline = false,
+    String? afterKey,
   }) {
     final ctrl = _controllers.putIfAbsent(fieldKey, () {
       final v = _values[fieldKey]?.toString() ?? '';
       return TextEditingController(text: v);
     });
     final val = ctrl.text.trim();
+    if (afterKey != null) _scrutinyGrantSendKeys[fieldKey] = afterKey;
+    final afterDate = afterKey == null
+        ? null
+        : _parseDmy(
+            _controllers[afterKey]?.text ?? _values[afterKey]?.toString());
+    // Grant date waits for its Send date (a saved one stays shown)
+    final waiting =
+        enabled && afterKey != null && afterDate == null && val.isEmpty;
+    if (waiting) enabled = false;
+    // Inline (one-line card): no label above; the box reads "Send date"
+    // until a date is picked, then "Send date: 23/11/2026"
+    final shown = waiting
+        ? 'Add send date first'
+        : inline
+            ? (val.isNotEmpty ? '$label: $val' : (enabled ? label : 'Locked'))
+            : (val.isNotEmpty ? val : (enabled ? 'Select Date' : 'Locked'));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          label,
-          style: GoogleFonts.poppins(
-            fontSize: 10.5,
-            fontWeight: FontWeight.w600,
-            color: enabled ? AppColors.navyDark : const Color(0xFF94A3B8),
+        if (!inline)
+          Text(
+            label,
+            style: GoogleFonts.poppins(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w600,
+              color: enabled ? AppColors.navyDark : const Color(0xFF94A3B8),
+            ),
           ),
-        ),
-        const SizedBox(height: 3),
+        if (!inline) const SizedBox(height: 3),
         InkWell(
           onTap: (enabled && !widget.readOnly)
               ? () async {
-                  await _pickCustodyDate(context, ctrl);
+                  await _pickDateForController(context, ctrl,
+                      firstDate: afterDate);
                   _values[fieldKey] = ctrl.text.trim();
+                  _dropGrantsNotAfterSend();
                   setState(() {});
                 }
               : null,
@@ -7695,7 +9915,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                 const SizedBox(width: 7),
                 Expanded(
                   child: Text(
-                    val.isNotEmpty ? val : (enabled ? 'Select Date' : 'Locked'),
+                    shown,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.poppins(
                       fontSize: 11.5,
                       fontWeight:
@@ -7793,6 +10015,11 @@ class _InlinePersonCard extends StatefulWidget {
   final bool readOnly;
   final bool canRemove;
 
+  /// When set, the parent decides whether the card is collapsed and
+  /// [onToggle] is called on a header tap instead of toggling locally.
+  final bool? collapsed;
+  final VoidCallback? onToggle;
+
   /// Gender choices from the database (/api/options/gender/); empty uses the
   /// card's own list
   final List<String> genderOptions;
@@ -7811,6 +10038,8 @@ class _InlinePersonCard extends StatefulWidget {
     this.onChanged,
     this.readOnly = false,
     this.canRemove = false,
+    this.collapsed,
+    this.onToggle,
     this.genderOptions = const [],
     this.showMedical = false,
     this.yesNoOptions = const [],
@@ -7834,6 +10063,7 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
   String _selectedGender = '';
   String _medical = '';
   bool _isCollapsed = false;
+  bool get _collapsed => widget.collapsed ?? _isCollapsed;
 
   @override
   void initState() {
@@ -7900,7 +10130,7 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
     if (n.isNotEmpty) {
       return a.isNotEmpty ? '$n ($a yrs)' : n;
     }
-    return _isCollapsed ? 'Tap to enter name' : '';
+    return _collapsed ? 'Tap to enter name' : '';
   }
 
   @override
@@ -7960,6 +10190,7 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
     required String hint,
     bool isRequired = false,
     int maxLines = 1,
+    int? minLines,
     TextInputType? keyboardType,
     bool isAge = false,
     bool isMobile = false,
@@ -7968,7 +10199,9 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
   }) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final isWide = constraints.maxWidth >= 280;
+        // PC: label above its box, like every other field
+        final isWide = constraints.maxWidth >= 280 &&
+            MediaQuery.sizeOf(context).width < 1000;
         final isMultiline = maxLines > 1;
 
         // Mobile / Aadhaar / PAN are optional, but when filled they must be
@@ -8007,6 +10240,7 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
               controller: controller,
               readOnly: widget.readOnly,
               maxLines: maxLines,
+              minLines: minLines,
               keyboardType: keyboardType,
               textCapitalization: isPan
                   ? TextCapitalization.characters
@@ -8113,7 +10347,11 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
             color: AppColors.navyDark,
           ),
         );
-        if (constraints.maxWidth < 280) {
+        // PC: label above its box, like every other field; the label sits
+        // beside the box only on a tablet-width card
+        final sideBySide = constraints.maxWidth >= 280 &&
+            MediaQuery.sizeOf(context).width < 1000;
+        if (!sideBySide) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -8203,7 +10441,9 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
     final genders = widget.genderOptions;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final isWide = constraints.maxWidth >= 280;
+        // PC: label above its box, like every other field
+        final isWide = constraints.maxWidth >= 280 &&
+            MediaQuery.sizeOf(context).width < 1000;
         if (!isWide) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -8299,8 +10539,10 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(14),
+      margin: EdgeInsets.only(bottom: _collapsed ? 8 : 12),
+      padding: _collapsed
+          ? const EdgeInsets.symmetric(horizontal: 14, vertical: 8)
+          : const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: const Color(0xFFF8FAFC),
         borderRadius: BorderRadius.circular(AppRadius.md),
@@ -8310,7 +10552,8 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           InkWell(
-            onTap: () => setState(() => _isCollapsed = !_isCollapsed),
+            onTap: widget.onToggle ??
+                () => setState(() => _isCollapsed = !_isCollapsed),
             borderRadius: BorderRadius.circular(AppRadius.md),
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 2),
@@ -8339,13 +10582,33 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
                       style: GoogleFonts.poppins(
                         fontSize: 12,
                         fontWeight: FontWeight.w500,
-                        color: _isCollapsed
+                        color: _collapsed
                             ? AppColors.navyDark
                             : AppColors.lightSubText,
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
+                  // Done: fold this filled card (like the charges)
+                  if (!_collapsed &&
+                      widget.onToggle != null &&
+                      _nameCtrl.text.trim().isNotEmpty)
+                    TextButton.icon(
+                      onPressed: widget.onToggle,
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppColors.navyMid,
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        minimumSize: const Size(0, 30),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      icon: const Icon(Icons.check_rounded, size: 17),
+                      label: Text(
+                        'Done',
+                        style: GoogleFonts.poppins(
+                            fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                    ),
                   if (widget.canRemove && !widget.readOnly)
                     IconButton(
                       icon: const Icon(Icons.delete_outline_rounded,
@@ -8358,7 +10621,7 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
                     ),
                   const SizedBox(width: 4),
                   Icon(
-                    _isCollapsed
+                    _collapsed
                         ? Icons.keyboard_arrow_down_rounded
                         : Icons.keyboard_arrow_up_rounded,
                     color: AppColors.navyMid,
@@ -8368,21 +10631,23 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
               ),
             ),
           ),
-          if (!_isCollapsed) ...[
+          if (!_collapsed) ...[
             const SizedBox(height: 12),
             LayoutBuilder(
               builder: (context, constraints) {
-                final isWide = constraints.maxWidth > 550;
+                // PC: two fields per line even in a one-third-width box
+                final isWide = constraints.maxWidth >
+                    (MediaQuery.sizeOf(context).width >= 1000 ? 300 : 550);
                 final nameFld = _buildField(
                   label: 'Name',
                   controller: _nameCtrl,
-                  hint: 'Enter Name',
+                  hint: 'Full name',
                   isRequired: true,
                 );
                 final ageFld = _buildField(
                   label: 'Age',
                   controller: _ageCtrl,
-                  hint: 'Enter Age',
+                  hint: 'Years',
                   keyboardType: TextInputType.number,
                   isAge: true,
                 );
@@ -8395,14 +10660,14 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
                 final mobileFld = _buildField(
                   label: 'Mobile Number',
                   controller: _mobileCtrl,
-                  hint: 'Enter Mobile Number',
+                  hint: '10-digit number',
                   keyboardType: TextInputType.phone,
                   isMobile: true,
                 );
                 final aadhaarFld = _buildField(
                   label: 'Aadhar Number',
                   controller: _aadhaarCtrl,
-                  hint: 'Enter Aadhar Number',
+                  hint: 'XXXX XXXX XXXX',
                   keyboardType: TextInputType.number,
                   isAadhaar: true,
                 );
@@ -8425,8 +10690,17 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
                 final addrFld = _buildField(
                   label: 'Address',
                   controller: _addressCtrl,
-                  hint: 'Enter Address',
+                  hint: 'House no., street, area, city',
                   maxLines: 2,
+                );
+                // Beside Medical: starts one line high (same as the boxes
+                // next to it) and grows to three lines as the user types
+                final addrLineFld = _buildField(
+                  label: 'Address',
+                  controller: _addressCtrl,
+                  hint: 'House no., street, area, city',
+                  maxLines: 3,
+                  minLines: 1,
                 );
                 final medicalFlds = widget.showMedical
                     ? [
@@ -8434,6 +10708,70 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
                         if (_medicalDone) _buildMedicalDateField(),
                       ]
                     : const <Widget>[];
+
+                final entries = <MapEntry<Widget, bool>>[
+                  MapEntry(nameFld, _nameCtrl.text.trim().isNotEmpty),
+                  MapEntry(ageFld, _ageCtrl.text.trim().isNotEmpty),
+                  MapEntry(genderFld, _selectedGender.trim().isNotEmpty),
+                  MapEntry(occFld, _occCtrl.text.trim().isNotEmpty),
+                  MapEntry(mobileFld, _mobileCtrl.text.trim().isNotEmpty),
+                  MapEntry(aadhaarFld, _aadhaarCtrl.text.trim().isNotEmpty),
+                  MapEntry(panFld, _panCtrl.text.trim().isNotEmpty),
+                  MapEntry(relFld, _religionCtrl.text.trim().isNotEmpty),
+                  MapEntry(casteFld, _casteCtrl.text.trim().isNotEmpty),
+                  if (medicalFlds.isNotEmpty)
+                    MapEntry(medicalFlds.first, _medical.trim().isNotEmpty),
+                  if (medicalFlds.length > 1)
+                    MapEntry(medicalFlds[1],
+                        _medicalDateCtrl.text.trim().isNotEmpty),
+                  MapEntry(addrFld, _addressCtrl.text.trim().isNotEmpty),
+                ];
+
+                final visibleEntries = widget.readOnly
+                    ? entries.where((e) => e.value).map((e) => e.key).toList()
+                    : entries.map((e) => e.key).toList();
+
+                if (visibleEntries.isEmpty) {
+                  return const SizedBox.shrink();
+                }
+
+                if (widget.readOnly) {
+                  if (!isWide || visibleEntries.length == 1) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (int i = 0; i < visibleEntries.length; i++) ...[
+                          if (i > 0) const SizedBox(height: 12),
+                          visibleEntries[i],
+                        ],
+                      ],
+                    );
+                  }
+
+                  final rows = <Widget>[];
+                  for (int i = 0; i < visibleEntries.length; i += 2) {
+                    final first = visibleEntries[i];
+                    final second = (i + 1 < visibleEntries.length)
+                        ? visibleEntries[i + 1]
+                        : null;
+                    if (rows.isNotEmpty) rows.add(const SizedBox(height: 12));
+                    rows.add(
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: first),
+                          const SizedBox(width: 16),
+                          Expanded(child: second ?? const SizedBox.shrink()),
+                        ],
+                      ),
+                    );
+                  }
+
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: rows,
+                  );
+                }
 
                 if (!isWide) {
                   return Column(
@@ -8445,8 +10783,6 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
                       const SizedBox(height: 12),
                       genderFld,
                       const SizedBox(height: 12),
-                      occFld,
-                      const SizedBox(height: 12),
                       mobileFld,
                       const SizedBox(height: 12),
                       aadhaarFld,
@@ -8457,6 +10793,8 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
                       const SizedBox(height: 12),
                       casteFld,
                       const SizedBox(height: 12),
+                      occFld,
+                      const SizedBox(height: 12),
                       for (final f in medicalFlds) ...[
                         f,
                         const SizedBox(height: 12),
@@ -8466,69 +10804,42 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
                   );
                 }
 
+                final perLine = _personPerLine(constraints.maxWidth);
+                // Same order as the Complainant card: Occupation after Caste
+                final cells = [
+                  nameFld,
+                  ageFld,
+                  genderFld,
+                  mobileFld,
+                  aadhaarFld,
+                  panFld,
+                  relFld,
+                  casteFld,
+                  occFld,
+                ];
+                // Fields left over after the full lines share the last
+                // line with Medical (and its date) and Address, which fills
+                // the rest; each stays under its column
+                final full = cells.length - cells.length % perLine;
+                final last = [...cells.sublist(full), ...medicalFlds];
+                final addrSlots = perLine - last.length % perLine;
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(child: nameFld),
-                        const SizedBox(width: 16),
-                        Expanded(child: ageFld),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(child: genderFld),
-                        const SizedBox(width: 16),
-                        Expanded(child: occFld),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(child: mobileFld),
-                        const SizedBox(width: 16),
-                        Expanded(child: aadhaarFld),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(child: panFld),
-                        const SizedBox(width: 16),
-                        Expanded(child: relFld),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(child: casteFld),
-                        const SizedBox(width: 16),
-                        Expanded(
-                            child: medicalFlds.isNotEmpty
-                                ? medicalFlds.first
-                                : const SizedBox.shrink()),
-                      ],
-                    ),
-                    if (medicalFlds.length > 1) ...[
-                      const SizedBox(height: 12),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Expanded(child: SizedBox.shrink()),
-                          const SizedBox(width: 16),
-                          Expanded(child: medicalFlds[1]),
-                        ],
-                      ),
-                    ],
-                    const SizedBox(height: 12),
-                    addrFld,
+                    ..._personFieldRows(cells.sublist(0, full), perLine),
+                    if (last.length >= perLine)
+                      ..._personFieldRows(
+                          last.sublist(0, last.length - last.length % perLine),
+                          perLine),
+                    if (last.isEmpty)
+                      addrFld
+                    else
+                      _personFlexRow([
+                        for (final w in last
+                            .sublist(last.length - last.length % perLine))
+                          MapEntry(w, 1),
+                        MapEntry(addrLineFld, addrSlots),
+                      ]),
                   ],
                 );
               },
@@ -8549,6 +10860,11 @@ class _InlineUnidentifiedAccusedCard extends StatefulWidget {
   final bool readOnly;
   final bool canRemove;
 
+  /// When set, the parent decides whether the card is collapsed and
+  /// [onToggle] is called on a header tap instead of toggling locally.
+  final bool? collapsed;
+  final VoidCallback? onToggle;
+
   /// Gender choices from the database (/api/options/gender/); empty uses the
   /// card's own list
   final List<String> genderOptions;
@@ -8561,6 +10877,8 @@ class _InlineUnidentifiedAccusedCard extends StatefulWidget {
     this.onChanged,
     this.readOnly = false,
     this.canRemove = false,
+    this.collapsed,
+    this.onToggle,
     this.genderOptions = const [],
   });
 
@@ -8580,6 +10898,7 @@ class _InlineUnidentifiedAccusedCardState
   late final TextEditingController _addressCtrl;
   String _selectedGender = '';
   bool _isCollapsed = false;
+  bool get _collapsed => widget.collapsed ?? _isCollapsed;
 
   @override
   void initState() {
@@ -8626,7 +10945,7 @@ class _InlineUnidentifiedAccusedCardState
     if (h.isNotEmpty) parts.add(h);
     final s = _skinCtrl.text.trim();
     if (s.isNotEmpty) parts.add(s);
-    if (parts.isEmpty) return _isCollapsed ? 'Tap to enter details' : '';
+    if (parts.isEmpty) return _collapsed ? 'Tap to enter details' : '';
     return parts.join(' · ');
   }
 
@@ -8680,6 +10999,7 @@ class _InlineUnidentifiedAccusedCardState
     required TextEditingController controller,
     required String hint,
     int maxLines = 1,
+    int? minLines,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -8699,6 +11019,7 @@ class _InlineUnidentifiedAccusedCardState
           controller: controller,
           readOnly: widget.readOnly,
           maxLines: maxLines,
+          minLines: minLines,
           style: GoogleFonts.poppins(fontSize: 13, color: AppColors.lightText),
           decoration: _inputDeco(hint),
         ),
@@ -8754,8 +11075,10 @@ class _InlineUnidentifiedAccusedCardState
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(14),
+      margin: EdgeInsets.only(bottom: _collapsed ? 8 : 12),
+      padding: _collapsed
+          ? const EdgeInsets.symmetric(horizontal: 14, vertical: 8)
+          : const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: const Color(0xFFF8FAFC),
         borderRadius: BorderRadius.circular(AppRadius.md),
@@ -8765,7 +11088,8 @@ class _InlineUnidentifiedAccusedCardState
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           InkWell(
-            onTap: () => setState(() => _isCollapsed = !_isCollapsed),
+            onTap: widget.onToggle ??
+                () => setState(() => _isCollapsed = !_isCollapsed),
             borderRadius: BorderRadius.circular(AppRadius.md),
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 2),
@@ -8794,13 +11118,33 @@ class _InlineUnidentifiedAccusedCardState
                       style: GoogleFonts.poppins(
                         fontSize: 12,
                         fontWeight: FontWeight.w500,
-                        color: _isCollapsed
+                        color: _collapsed
                             ? AppColors.navyDark
                             : AppColors.lightSubText,
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
+                  // Done: fold this filled card (like the charges)
+                  if (!_collapsed &&
+                      widget.onToggle != null &&
+                      _summaryText().isNotEmpty)
+                    TextButton.icon(
+                      onPressed: widget.onToggle,
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppColors.navyMid,
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        minimumSize: const Size(0, 30),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      icon: const Icon(Icons.check_rounded, size: 17),
+                      label: Text(
+                        'Done',
+                        style: GoogleFonts.poppins(
+                            fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                    ),
                   if (widget.canRemove && !widget.readOnly)
                     IconButton(
                       icon: const Icon(Icons.delete_outline_rounded,
@@ -8813,7 +11157,7 @@ class _InlineUnidentifiedAccusedCardState
                     ),
                   const SizedBox(width: 4),
                   Icon(
-                    _isCollapsed
+                    _collapsed
                         ? Icons.keyboard_arrow_down_rounded
                         : Icons.keyboard_arrow_up_rounded,
                     color: AppColors.navyMid,
@@ -8823,11 +11167,13 @@ class _InlineUnidentifiedAccusedCardState
               ),
             ),
           ),
-          if (!_isCollapsed) ...[
+          if (!_collapsed) ...[
             const SizedBox(height: 12),
             LayoutBuilder(
               builder: (context, constraints) {
-                final isWide = constraints.maxWidth > 550;
+                // PC: two fields per line even in a one-third-width box
+                final isWide = constraints.maxWidth >
+                    (MediaQuery.sizeOf(context).width >= 1000 ? 300 : 550);
                 final ageFld = _buildField(
                   label: 'Approximate Age',
                   controller: _ageCtrl,
@@ -8867,63 +11213,92 @@ class _InlineUnidentifiedAccusedCardState
                   maxLines: 2,
                 );
 
-                if (!isWide) {
+                final entries = <MapEntry<Widget, bool>>[
+                  MapEntry(ageFld, _ageCtrl.text.trim().isNotEmpty),
+                  MapEntry(genderFld, _selectedGender.trim().isNotEmpty),
+                  MapEntry(skinFld, _skinCtrl.text.trim().isNotEmpty),
+                  MapEntry(heightFld, _heightCtrl.text.trim().isNotEmpty),
+                  MapEntry(occFld, _occCtrl.text.trim().isNotEmpty),
+                  MapEntry(markFld, _markCtrl.text.trim().isNotEmpty),
+                  MapEntry(descFld, _descCtrl.text.trim().isNotEmpty),
+                  MapEntry(addrFld, _addressCtrl.text.trim().isNotEmpty),
+                ];
+
+                final visibleEntries = widget.readOnly
+                    ? entries.where((e) => e.value).map((e) => e.key).toList()
+                    : entries.map((e) => e.key).toList();
+
+                if (visibleEntries.isEmpty) {
+                  return const SizedBox.shrink();
+                }
+
+                if (!isWide || visibleEntries.length == 1) {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      ageFld,
-                      const SizedBox(height: 12),
-                      genderFld,
-                      const SizedBox(height: 12),
-                      skinFld,
-                      const SizedBox(height: 12),
-                      heightFld,
-                      const SizedBox(height: 12),
-                      occFld,
-                      const SizedBox(height: 12),
-                      markFld,
-                      const SizedBox(height: 12),
-                      descFld,
-                      const SizedBox(height: 12),
-                      addrFld,
+                      for (int i = 0; i < visibleEntries.length; i++) ...[
+                        if (i > 0) const SizedBox(height: 12),
+                        visibleEntries[i],
+                      ],
                     ],
                   );
                 }
 
+                if (widget.readOnly) {
+                  final rows = <Widget>[];
+                  for (int i = 0; i < visibleEntries.length; i += 2) {
+                    final first = visibleEntries[i];
+                    final second = (i + 1 < visibleEntries.length)
+                        ? visibleEntries[i + 1]
+                        : null;
+                    if (rows.isNotEmpty) rows.add(const SizedBox(height: 12));
+                    rows.add(
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: first),
+                          const SizedBox(width: 16),
+                          Expanded(child: second ?? const SizedBox.shrink()),
+                        ],
+                      ),
+                    );
+                  }
+
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: rows,
+                  );
+                }
+
+                // In the grid, Description and Place start one line high
+                // (level with the boxes beside them) and grow to three
+                final descLineFld = _buildField(
+                  label: 'Physical Description / Clothing',
+                  controller: _descCtrl,
+                  hint: 'Appearance or clothing',
+                  maxLines: 3,
+                  minLines: 1,
+                );
+                final addrLineFld = _buildField(
+                  label: 'Place / Area Last Seen',
+                  controller: _addressCtrl,
+                  hint: 'Enter Place / Location',
+                  maxLines: 3,
+                  minLines: 1,
+                );
+                final perLine = _personPerLine(constraints.maxWidth);
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(child: ageFld),
-                        const SizedBox(width: 16),
-                        Expanded(child: genderFld),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(child: skinFld),
-                        const SizedBox(width: 16),
-                        Expanded(child: heightFld),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(child: occFld),
-                        const SizedBox(width: 16),
-                        Expanded(child: markFld),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    descFld,
-                    const SizedBox(height: 12),
-                    addrFld,
-                  ],
+                  children: _personFieldRows([
+                    ageFld,
+                    genderFld,
+                    skinFld,
+                    heightFld,
+                    occFld,
+                    markFld,
+                    descLineFld,
+                    addrLineFld,
+                  ], perLine),
                 );
               },
             ),
@@ -8962,7 +11337,14 @@ class _PreventivePersonCard extends StatefulWidget {
 }
 
 class _PreventivePersonCardState extends State<_PreventivePersonCard> {
+  /// Dropdown value for "Other": the officer types the Section / Act.
+  static const _otherValue = '__other__';
+
   String? _selectedSection;
+
+  /// "Other" is picked; [_selectedSection] is then the typed text.
+  bool _isOther = false;
+  late TextEditingController _otherCtrl;
   late TextEditingController _dateCtrl;
   late TextEditingController _outwardCtrl;
   late TextEditingController _numberCtrl;
@@ -8979,7 +11361,13 @@ class _PreventivePersonCardState extends State<_PreventivePersonCard> {
   void didUpdateWidget(covariant _PreventivePersonCard oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.initialAction != widget.initialAction) {
-      _initFromAction(widget.initialAction);
+      final a = widget.initialAction;
+      // Our own save / remove coming back from the parent: the card already
+      // shows it (and keeps "Other" open while its box is being cleared)
+      if (identical(a, _lastSent) || (a == null && _selectedSection == null)) {
+        return;
+      }
+      _initFromAction(a);
     }
   }
 
@@ -8989,6 +11377,11 @@ class _PreventivePersonCardState extends State<_PreventivePersonCard> {
     if (_selectedSection != null && _selectedSection!.isEmpty) {
       _selectedSection = null;
     }
+    // A saved provision that is not in the list was typed under "Other"
+    _isOther = _selectedSection != null &&
+        widget.choices.isNotEmpty &&
+        !widget.choices.contains(_selectedSection);
+    _otherCtrl = TextEditingController(text: _isOther ? _selectedSection : '');
     _dateCtrl = TextEditingController(
       text: (action?['action_date'] ?? action?['actionDate'])?.toString() ?? '',
     );
@@ -9020,12 +11413,16 @@ class _PreventivePersonCardState extends State<_PreventivePersonCard> {
     _numberCtrl.dispose();
     _bondDateCtrl.dispose();
     _bondCancelDateCtrl.dispose();
+    _otherCtrl.dispose();
     super.dispose();
   }
 
+  /// The last action map this card sent up.
+  Map<String, dynamic>? _lastSent;
+
   void _notifySave() {
     if (_selectedSection == null || _selectedSection!.isEmpty) return;
-    widget.onSaveAction({
+    widget.onSaveAction(_lastSent = {
       'name': widget.personName,
       'person_name': widget.personName,
       'accusedName': widget.personName,
@@ -9047,6 +11444,8 @@ class _PreventivePersonCardState extends State<_PreventivePersonCard> {
   void _handleRemove() {
     setState(() {
       _selectedSection = null;
+      _isOther = false;
+      _otherCtrl.clear();
       _dateCtrl.clear();
       _outwardCtrl.clear();
       _numberCtrl.clear();
@@ -9099,15 +11498,81 @@ class _PreventivePersonCardState extends State<_PreventivePersonCard> {
     }
   }
 
+  void _onDropdownChanged(String? v) {
+    if (v == _otherValue) {
+      final typed = _otherCtrl.text.trim();
+      setState(() {
+        _isOther = true;
+        _selectedSection = typed.isEmpty ? null : typed;
+      });
+      if (typed.isEmpty) {
+        widget.onRemoveAction();
+      } else {
+        _notifySave();
+      }
+      return;
+    }
+    setState(() => _isOther = false);
+    _onSectionChanged(v);
+  }
+
+  void _onOtherTyped(String val) {
+    final typed = val.trim();
+    setState(() => _selectedSection = typed.isEmpty ? null : typed);
+    if (typed.isEmpty) {
+      widget.onRemoveAction();
+    } else {
+      _notifySave();
+    }
+  }
+
+  /// Type-in box shown when "Other" is picked.
+  Widget? _buildOtherField() {
+    if (!_isOther) return null;
+    return TextFormField(
+      key: ValueKey('prev_other_${widget.personName}'),
+      controller: _otherCtrl,
+      readOnly: widget.readOnly,
+      maxLength: 100,
+      style: GoogleFonts.poppins(
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+        color: AppColors.navyDark,
+      ),
+      onChanged: _onOtherTyped,
+      decoration: InputDecoration(
+        labelText: 'Specify Section / Act',
+        hintText: 'e.g. 129 BNSS r/w ...',
+        counterText: '',
+        labelStyle:
+            GoogleFonts.poppins(fontSize: 12, color: AppColors.lightSubText),
+        hintStyle:
+            GoogleFonts.poppins(fontSize: 12, color: AppColors.lightSubText),
+        filled: true,
+        fillColor: Colors.white,
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          borderSide: const BorderSide(color: AppColors.lightBorder),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          borderSide: const BorderSide(color: AppColors.lightBorder),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          borderSide: const BorderSide(color: AppColors.navyMid, width: 1.5),
+        ),
+      ),
+    );
+  }
+
   Widget _buildDropdown() {
     final allChoices = List<String>.from(widget.choices);
-    if (_selectedSection != null &&
-        _selectedSection!.isNotEmpty &&
-        !allChoices.contains(_selectedSection)) {
-      allChoices.insert(0, _selectedSection!);
-    }
-    final currentVal =
-        allChoices.contains(_selectedSection) ? _selectedSection : null;
+    final String? currentVal = _isOther
+        ? _otherValue
+        : (allChoices.contains(_selectedSection) ? _selectedSection : null);
     return DropdownButtonFormField<String?>(
       key: ValueKey('drop_${widget.personName}_$currentVal'),
       initialValue: currentVal,
@@ -9154,124 +11619,180 @@ class _PreventivePersonCardState extends State<_PreventivePersonCard> {
               value: c,
               child: Text(c),
             )),
+        const DropdownMenuItem<String?>(
+          value: _otherValue,
+          child: Text('Other (type)'),
+        ),
       ],
-      onChanged: widget.readOnly ? null : _onSectionChanged,
+      onChanged: widget.readOnly ? null : _onDropdownChanged,
     );
   }
 
+  /// Field name above its box, like the other form cards.
+  Widget _labelled(String label, Widget field, {bool required = false}) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // One line, shrunk a little if the box is narrow, never cut off
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text.rich(
+            TextSpan(
+              text: label,
+              style: GoogleFonts.poppins(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppColors.navyDark,
+              ),
+              children: [
+                if (required)
+                  const TextSpan(
+                    text: ' *',
+                    style: TextStyle(
+                      color: AppColors.dangerRed,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+              ],
+            ),
+            maxLines: 1,
+            softWrap: false,
+          ),
+        ),
+        const SizedBox(height: 8),
+        field,
+      ],
+    );
+  }
+
+  /// [compact]: the five-on-one-line PC layout (hint "Select date",
+  /// smaller padding, calendar icon close to the right edge).
   Widget _buildDateField(String label, TextEditingController ctrl,
-      {bool required = false}) {
-    return TextFormField(
-      controller: ctrl,
-      readOnly: true,
-      onTap: widget.readOnly ? null : () => _pickDate(ctrl),
-      style: GoogleFonts.poppins(
-        fontSize: 13,
-        fontWeight: FontWeight.w500,
-        color: AppColors.navyDark,
-      ),
-      decoration: InputDecoration(
-        labelText: label,
-        labelStyle:
-            GoogleFonts.poppins(fontSize: 12, color: AppColors.lightSubText),
-        filled: true,
-        fillColor: Colors.white,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        suffixIcon: IconButton(
-          icon: const Icon(Icons.calendar_month_rounded,
-              size: 20, color: AppColors.navyMid),
-          onPressed: widget.readOnly ? null : () => _pickDate(ctrl),
-          tooltip: 'Select date',
-        ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          borderSide: const BorderSide(color: AppColors.lightBorder),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          borderSide: const BorderSide(color: AppColors.lightBorder),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          borderSide: const BorderSide(color: AppColors.navyMid, width: 1.5),
-        ),
-      ),
-    );
+      {bool required = false, bool compact = false}) {
+    return _labelled(
+        label,
+        required: required,
+        TextFormField(
+          controller: ctrl,
+          readOnly: true,
+          onTap: widget.readOnly ? null : () => _pickDate(ctrl),
+          style: GoogleFonts.poppins(
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+            color: AppColors.navyDark,
+          ),
+          decoration: InputDecoration(
+            hintText: compact ? 'Select date' : 'DD/MM/YYYY',
+            hintStyle: GoogleFonts.poppins(
+                fontSize: 12, color: AppColors.lightSubText),
+            filled: true,
+            fillColor: Colors.white,
+            contentPadding: EdgeInsets.symmetric(
+                horizontal: compact ? 10 : 14, vertical: 12),
+            suffixIcon: IconButton(
+              icon: const Icon(Icons.calendar_month_rounded,
+                  size: 20, color: AppColors.navyMid),
+              onPressed: widget.readOnly ? null : () => _pickDate(ctrl),
+              tooltip: 'Select date',
+              padding: compact ? EdgeInsets.zero : null,
+              constraints: compact
+                  ? const BoxConstraints(minWidth: 34, minHeight: 34)
+                  : null,
+            ),
+            suffixIconConstraints: compact
+                ? const BoxConstraints(minWidth: 34, minHeight: 34)
+                : null,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              borderSide: const BorderSide(color: AppColors.lightBorder),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              borderSide: const BorderSide(color: AppColors.lightBorder),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              borderSide:
+                  const BorderSide(color: AppColors.navyMid, width: 1.5),
+            ),
+          ),
+        ));
   }
 
-  Widget _buildOutwardField() {
-    return TextFormField(
-      controller: _outwardCtrl,
-      readOnly: widget.readOnly,
-      style: GoogleFonts.poppins(
-        fontSize: 13,
-        fontWeight: FontWeight.w500,
-        color: AppColors.navyDark,
-      ),
-      onChanged: (_) => _notifySave(),
-      decoration: InputDecoration(
-        labelText: 'Outward Number (Optional)',
-        hintText: 'e.g. OUT/2026/102',
-        labelStyle:
-            GoogleFonts.poppins(fontSize: 12, color: AppColors.lightSubText),
-        hintStyle:
-            GoogleFonts.poppins(fontSize: 12, color: AppColors.lightSubText),
-        filled: true,
-        fillColor: Colors.white,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          borderSide: const BorderSide(color: AppColors.lightBorder),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          borderSide: const BorderSide(color: AppColors.lightBorder),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          borderSide: const BorderSide(color: AppColors.navyMid, width: 1.5),
-        ),
-      ),
-    );
+  Widget _buildOutwardField({bool compact = false}) {
+    return _labelled(
+        compact ? 'Outward No.' : 'Outward Number',
+        TextFormField(
+          controller: _outwardCtrl,
+          readOnly: widget.readOnly,
+          style: GoogleFonts.poppins(
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+            color: AppColors.navyDark,
+          ),
+          onChanged: (_) => _notifySave(),
+          decoration: InputDecoration(
+            hintText: 'OUT/2026/102',
+            hintStyle: GoogleFonts.poppins(
+                fontSize: 12, color: AppColors.lightSubText),
+            filled: true,
+            fillColor: Colors.white,
+            contentPadding: EdgeInsets.symmetric(
+                horizontal: compact ? 10 : 14, vertical: 12),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              borderSide: const BorderSide(color: AppColors.lightBorder),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              borderSide: const BorderSide(color: AppColors.lightBorder),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              borderSide:
+                  const BorderSide(color: AppColors.navyMid, width: 1.5),
+            ),
+          ),
+        ));
   }
 
-  Widget _buildNumberField() {
-    return TextFormField(
-      controller: _numberCtrl,
-      readOnly: widget.readOnly,
-      style: GoogleFonts.poppins(
-        fontSize: 13,
-        fontWeight: FontWeight.w500,
-        color: AppColors.navyDark,
-      ),
-      onChanged: (_) => _notifySave(),
-      decoration: InputDecoration(
-        labelText: 'Preventive Number (Optional)',
-        hintText: 'Enter Preventive Number...',
-        labelStyle:
-            GoogleFonts.poppins(fontSize: 12, color: AppColors.lightSubText),
-        hintStyle:
-            GoogleFonts.poppins(fontSize: 12, color: AppColors.lightSubText),
-        filled: true,
-        fillColor: Colors.white,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          borderSide: const BorderSide(color: AppColors.lightBorder),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          borderSide: const BorderSide(color: AppColors.lightBorder),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          borderSide: const BorderSide(color: AppColors.navyMid, width: 1.5),
-        ),
-      ),
-    );
+  Widget _buildNumberField({bool compact = false}) {
+    return _labelled(
+        compact ? 'Preventive No.' : 'Preventive Number',
+        TextFormField(
+          controller: _numberCtrl,
+          readOnly: widget.readOnly,
+          style: GoogleFonts.poppins(
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+            color: AppColors.navyDark,
+          ),
+          onChanged: (_) => _notifySave(),
+          decoration: InputDecoration(
+            hintText: compact ? 'Number' : 'Enter preventive number',
+            hintStyle: GoogleFonts.poppins(
+                fontSize: 12, color: AppColors.lightSubText),
+            filled: true,
+            fillColor: Colors.white,
+            contentPadding: EdgeInsets.symmetric(
+                horizontal: compact ? 10 : 14, vertical: 12),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              borderSide: const BorderSide(color: AppColors.lightBorder),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              borderSide: const BorderSide(color: AppColors.lightBorder),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              borderSide:
+                  const BorderSide(color: AppColors.navyMid, width: 1.5),
+            ),
+          ),
+        ));
   }
 
   @override
@@ -9375,6 +11896,10 @@ class _PreventivePersonCardState extends State<_PreventivePersonCard> {
                       ),
                       const SizedBox(height: 8),
                       _buildDropdown(),
+                      if (_buildOtherField() case final other?) ...[
+                        const SizedBox(height: 8),
+                        other,
+                      ],
                     ],
                   );
                 }
@@ -9428,6 +11953,10 @@ class _PreventivePersonCardState extends State<_PreventivePersonCard> {
                     ),
                     const SizedBox(width: 12),
                     Expanded(child: _buildDropdown()),
+                    if (_buildOtherField() case final other?) ...[
+                      const SizedBox(width: 12),
+                      Expanded(child: other),
+                    ],
                     if (removeButton != null) ...[
                       const SizedBox(width: 6),
                       removeButton,
@@ -9445,6 +11974,30 @@ class _PreventivePersonCardState extends State<_PreventivePersonCard> {
               LayoutBuilder(
                 builder: (context, constraints) {
                   final isWide = constraints.maxWidth > 650;
+                  // PC: all five on one line, short one-line names
+                  if (MediaQuery.sizeOf(context).width >= 1000 &&
+                      constraints.maxWidth >= 600) {
+                    final cells = [
+                      _buildDateField('Action Date', _dateCtrl,
+                          required: true, compact: true),
+                      _buildOutwardField(compact: true),
+                      _buildNumberField(compact: true),
+                      _buildDateField('Bond Date', _bondDateCtrl,
+                          compact: true),
+                      _buildDateField(
+                          'Bond Cancellation Date', _bondCancelDateCtrl,
+                          compact: true),
+                    ];
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (var i = 0; i < cells.length; i++) ...[
+                          if (i > 0) const SizedBox(width: 8),
+                          Expanded(child: cells[i]),
+                        ],
+                      ],
+                    );
+                  }
                   if (isWide) {
                     return Column(
                       children: [
@@ -9452,8 +12005,7 @@ class _PreventivePersonCardState extends State<_PreventivePersonCard> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Expanded(
-                                child: _buildDateField(
-                                    'Action Date *', _dateCtrl,
+                                child: _buildDateField('Action Date', _dateCtrl,
                                     required: true)),
                             const SizedBox(width: 12),
                             Expanded(child: _buildOutwardField()),
@@ -9472,14 +12024,45 @@ class _PreventivePersonCardState extends State<_PreventivePersonCard> {
                             Expanded(
                                 child: _buildDateField('Bond Cancellation Date',
                                     _bondCancelDateCtrl)),
+                            // Same 3 columns as the line above
+                            const SizedBox(width: 12),
+                            const Expanded(child: SizedBox()),
                           ],
                         ),
+                      ],
+                    );
+                  } else if (MediaQuery.sizeOf(context).width >= 1000 &&
+                      constraints.maxWidth > 300) {
+                    // PC, narrow box: two fields per line
+                    Widget pair(Widget a, Widget b) => Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(child: a),
+                              const SizedBox(width: 12),
+                              Expanded(child: b),
+                            ],
+                          ),
+                        );
+                    return Column(
+                      children: [
+                        pair(
+                            _buildDateField('Action Date', _dateCtrl,
+                                required: true),
+                            _buildOutwardField()),
+                        pair(_buildNumberField(),
+                            _buildDateField('Bond Date', _bondDateCtrl)),
+                        pair(
+                            _buildDateField(
+                                'Bond Cancellation Date', _bondCancelDateCtrl),
+                            const SizedBox()),
                       ],
                     );
                   } else {
                     return Column(
                       children: [
-                        _buildDateField('Action Date *', _dateCtrl,
+                        _buildDateField('Action Date', _dateCtrl,
                             required: true),
                         const SizedBox(height: 12),
                         _buildOutwardField(),
@@ -9515,6 +12098,18 @@ class _CustodyAccusedCard extends StatefulWidget {
   final ValueChanged<Map<String, dynamic>> onChanged;
   final VoidCallback? onRemovePerson;
 
+  /// Only the fields (PCR, MCR and what they reveal): no card or name
+  /// header, for use inside the Arrest & Custody record.
+  final bool bare;
+
+  /// Cells placed before PCR on its line (e.g. Arrested date and
+  /// Intimation), so the four share one line.
+  final List<Widget> leadingCells;
+
+  /// Shown right under that line (e.g. the Intimation details), above the
+  /// MCR options.
+  final Widget? belowFirstRow;
+
   const _CustodyAccusedCard({
     super.key,
     required this.personName,
@@ -9527,6 +12122,9 @@ class _CustodyAccusedCard extends StatefulWidget {
     required this.onToggleExpand,
     required this.onChanged,
     this.onRemovePerson,
+    this.bare = false,
+    this.leadingCells = const [],
+    this.belowFirstRow,
   });
 
   @override
@@ -9746,8 +12344,519 @@ class _CustodyAccusedCardState extends State<_CustodyAccusedCard> {
     return parts.isEmpty ? null : parts.join(' · ');
   }
 
+  /// Bordered box of one custody option (PR Bond, Jail or Bail).
+  Widget _custodyOptionBox(bool on, Widget child) => Container(
+        decoration: BoxDecoration(
+          color: on ? AppColors.navyMid.withValues(alpha: 0.04) : Colors.white,
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          border: Border.all(
+            color: on ? AppColors.navyMid : AppColors.lightBorder,
+            width: on ? 1.5 : 1.0,
+          ),
+        ),
+        child: child,
+      );
+
+  /// Surety details (opened by Bail). PC: four fields per line, no PAN box
+  /// (Name | Age | Gender | Occupation, Mobile | Aadhaar | Relation |
+  /// Address); a PAN saved earlier is kept. Phone / tablet as before: three,
+  /// two or one per line, with PAN. Labels sit above the boxes on one line
+  /// each, so every box starts at the same height.
+  /// The Surety details card, so Bail can scroll it into view.
+  final GlobalKey _suretyCardKey = GlobalKey();
+
+  /// After Bail opens the surety card, scroll just enough that the whole
+  /// card is on screen (nothing moves if it already is).
+  void _scrollSuretyIntoView() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _suretyCardKey.currentContext;
+      if (ctx == null || !mounted) return;
+      Scrollable.ensureVisible(
+        ctx,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeOutCubic,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      );
+    });
+  }
+
+  Widget _buildSuretyCard() {
+    InputDecoration deco(String hint) => InputDecoration(
+          hintText: hint,
+          hintStyle: GoogleFonts.poppins(
+              fontSize: 12.5, color: const Color(0xFF94A3B8)),
+          isDense: true,
+          filled: true,
+          fillColor: Colors.white,
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            borderSide: const BorderSide(color: AppColors.lightBorder),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            borderSide: const BorderSide(color: AppColors.lightBorder),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            borderSide: const BorderSide(color: AppColors.navyMid, width: 1.5),
+          ),
+        );
+    final textStyle =
+        GoogleFonts.poppins(fontSize: 13, color: AppColors.navyDark);
+
+    Widget labelled(String label, Widget field) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // One line, shrunk to fit if needed ("Relation with accused"
+            // in a narrow column), so the boxes below stay level
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(label,
+                  maxLines: 1,
+                  softWrap: false,
+                  style: GoogleFonts.poppins(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: const Color(0xFF334155))),
+            ),
+            const SizedBox(height: 4),
+            field,
+          ],
+        );
+
+    Widget text(String label, TextEditingController ctrl, String hint,
+            {TextInputType? keyboard,
+            TextCapitalization caps = TextCapitalization.none}) =>
+        labelled(
+          label,
+          TextFormField(
+            controller: ctrl,
+            readOnly: widget.readOnly,
+            keyboardType: keyboard,
+            textCapitalization: caps,
+            style: textStyle,
+            decoration: deco(hint),
+            onChanged: (_) => _notifyChange(),
+          ),
+        );
+
+    Widget dropdown(String label, String? value, List<String> items,
+            String hint, ValueChanged<String> onPick) =>
+        labelled(
+          label,
+          DropdownButtonFormField<String>(
+            initialValue: items.contains(value) ? value : null,
+            isExpanded: true,
+            decoration: deco(hint),
+            hint: Text(hint,
+                style: GoogleFonts.poppins(
+                    fontSize: 12.5, color: const Color(0xFF94A3B8))),
+            items: items
+                .map((v) => DropdownMenuItem<String>(
+                    value: v, child: Text(v, style: textStyle)))
+                .toList(),
+            onChanged: widget.readOnly
+                ? null
+                : (v) {
+                    if (v == null) return;
+                    setState(() => onPick(v));
+                    _notifyChange();
+                  },
+          ),
+        );
+
+    final genders = widget.genderOptions.isNotEmpty
+        ? widget.genderOptions
+        : const ['Male', 'Female', 'Transgender'];
+    // PC: no PAN box, four per line. Phone / tablet keep the PAN box.
+    List<Widget> cellsFor(bool pc) => [
+          text('Name', _suretyNameCtrl, 'Full name'),
+          text('Age', _suretyAgeCtrl, 'e.g. 45',
+              keyboard: TextInputType.number),
+          dropdown('Gender', _suretyGender, genders, 'Select gender',
+              (v) => _suretyGender = v),
+          text('Occupation', _suretyOccCtrl, 'Occupation'),
+          text('Mobile', _suretyMobileCtrl, '10-digit number',
+              keyboard: TextInputType.phone),
+          text('Aadhaar', _suretyAadhaarCtrl, 'XXXX XXXX XXXX',
+              keyboard: TextInputType.number),
+          if (!pc)
+            text('PAN', _suretyPanCtrl, 'ABCDE1234F',
+                caps: TextCapitalization.characters),
+          dropdown(
+              'Relation with accused',
+              _suretyRelation,
+              widget.relationChoices,
+              'Select relation',
+              (v) => _suretyRelation = v),
+          text('Address', _suretyAddressCtrl, 'Residential address'),
+        ];
+
+    return Container(
+      key: _suretyCardKey,
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.lightBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 26,
+                height: 26,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppColors.navyMid.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Icon(Icons.verified_user_outlined,
+                    size: 16, color: AppColors.navyMid),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'Surety details',
+                style: GoogleFonts.poppins(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.navyDark),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          LayoutBuilder(builder: (context, c) {
+            final pc =
+                MediaQuery.sizeOf(context).width >= 1000 && c.maxWidth >= 600;
+            final perLine =
+                pc ? 4 : (c.maxWidth >= 600 ? 3 : (c.maxWidth >= 380 ? 2 : 1));
+            final cells = cellsFor(pc);
+            final rows = <Widget>[];
+            for (var i = 0; i < cells.length; i += perLine) {
+              rows.add(Padding(
+                padding: EdgeInsets.only(
+                    bottom: i + perLine < cells.length ? 10 : 0),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (var j = 0; j < perLine; j++) ...[
+                      if (j > 0) const SizedBox(width: 12),
+                      Expanded(
+                        child: i + j < cells.length
+                            ? cells[i + j]
+                            : const SizedBox.shrink(),
+                      ),
+                    ],
+                  ],
+                ),
+              ));
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: rows,
+            );
+          }),
+        ],
+      ),
+    );
+  }
+
+  /// PCR, MCR and the fields MCR reveals.
+  Widget _inlineForm() => Padding(
+        padding: EdgeInsets.all(widget.bare ? 0 : 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Row 1: [leading cells] PCR Days & MCR Toggle
+            Row(
+              children: [
+                for (final cell in widget.leadingCells) ...[
+                  Expanded(child: cell),
+                  const SizedBox(width: 14),
+                ],
+                Expanded(
+                  child: TextFormField(
+                    controller: _pcrDaysCtrl,
+                    readOnly: widget.readOnly,
+                    keyboardType: TextInputType.number,
+                    // Optional; when filled, whole days up to 3 digits
+                    inputFormatters: [
+                      FilteringTextInputFormatter.digitsOnly,
+                      LengthLimitingTextInputFormatter(3),
+                    ],
+                    autovalidateMode: AutovalidateMode.onUserInteraction,
+                    validator: (v) {
+                      final t = v?.trim() ?? '';
+                      if (t.isEmpty) return null;
+                      return RegExp(r'^\d{1,3}$').hasMatch(t)
+                          ? null
+                          : 'Enter up to 3 digits';
+                    },
+                    style: GoogleFonts.poppins(
+                        fontSize: 13, color: AppColors.navyDark),
+                    decoration: _fieldDeco('PCR (00 Day)', 'e.g. 7'),
+                    onChanged: (_) => _notifyChange(),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(AppRadius.md),
+                      border: Border.all(
+                        color:
+                            _isMcr ? AppColors.navyMid : AppColors.lightBorder,
+                        width: _isMcr ? 1.5 : 1.0,
+                      ),
+                    ),
+                    child: Material(
+                      color: Colors.transparent,
+                      child: CheckboxListTile(
+                        value: _isMcr,
+                        activeColor: AppColors.navyMid,
+                        title: Text(
+                          'MCR',
+                          style: GoogleFonts.poppins(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.navyDark,
+                          ),
+                        ),
+                        controlAffinity: ListTileControlAffinity.leading,
+                        onChanged: widget.readOnly
+                            ? null
+                            : (val) {
+                                setState(() {
+                                  _isMcr = val ?? false;
+                                  if (!_isMcr) {
+                                    _isPrBond = false;
+                                    _isJail = false;
+                                    _isBail = false;
+                                  }
+                                });
+                                _notifyChange();
+                              },
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (widget.belowFirstRow != null) widget.belowFirstRow!,
+
+            // MCR Options
+            if (_isMcr) ...[
+              const SizedBox(height: 12),
+              Text(
+                'MCR OPTIONS',
+                style: GoogleFonts.poppins(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: const Color(0xFF64748B),
+                  letterSpacing: 1.0,
+                ),
+              ),
+              const SizedBox(height: 8),
+
+              // PR Bond | Jail | Bail on one line (one can be
+              // picked); the picked one's date or surety details
+              // open below the line
+              Row(
+                children: [
+                  Expanded(
+                    child: _custodyOptionBox(
+                      _isPrBond,
+                      Material(
+                        color: Colors.transparent,
+                        child: RadioListTile<String>(
+                          value: 'PR_BOND',
+                          groupValue: _isPrBond
+                              ? 'PR_BOND'
+                              : (_isJail ? 'JAIL' : (_isBail ? 'BAIL' : null)),
+                          activeColor: AppColors.navyMid,
+                          title: Text(
+                            'PR Bond',
+                            style: GoogleFonts.poppins(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.navyDark),
+                          ),
+                          onChanged: widget.readOnly
+                              ? null
+                              : (v) {
+                                  setState(() {
+                                    final next = !_isPrBond;
+                                    _isPrBond = next;
+                                    if (next) {
+                                      _isJail = false;
+                                      _isBail = false;
+                                      if (_prBondDateCtrl.text.isEmpty) {
+                                        _prBondDateCtrl.text =
+                                            DateFormat('dd/MM/yyyy')
+                                                .format(DateTime.now());
+                                      }
+                                    } else {
+                                      _prBondDateCtrl.clear();
+                                    }
+                                  });
+                                  _notifyChange();
+                                },
+                          controlAffinity: ListTileControlAffinity.leading,
+                          dense: true,
+                          contentPadding:
+                              const EdgeInsets.only(left: 4, right: 8),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _custodyOptionBox(
+                      _isJail,
+                      Material(
+                        color: Colors.transparent,
+                        child: RadioListTile<String>(
+                          value: 'JAIL',
+                          groupValue: _isPrBond
+                              ? 'PR_BOND'
+                              : (_isJail ? 'JAIL' : (_isBail ? 'BAIL' : null)),
+                          activeColor: AppColors.navyMid,
+                          title: Text(
+                            'Jail',
+                            style: GoogleFonts.poppins(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.navyDark),
+                          ),
+                          onChanged: widget.readOnly
+                              ? null
+                              : (v) {
+                                  setState(() {
+                                    final next = !_isJail;
+                                    _isJail = next;
+                                    if (next) {
+                                      _isPrBond = false;
+                                      _isBail = false;
+                                      if (_jailDateCtrl.text.isEmpty) {
+                                        _jailDateCtrl.text =
+                                            DateFormat('dd/MM/yyyy')
+                                                .format(DateTime.now());
+                                      }
+                                    } else {
+                                      _jailDateCtrl.clear();
+                                    }
+                                  });
+                                  _notifyChange();
+                                },
+                          controlAffinity: ListTileControlAffinity.leading,
+                          dense: true,
+                          contentPadding:
+                              const EdgeInsets.only(left: 4, right: 8),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _custodyOptionBox(
+                      _isBail,
+                      Material(
+                        color: Colors.transparent,
+                        child: RadioListTile<String>(
+                          value: 'BAIL',
+                          groupValue: _isPrBond
+                              ? 'PR_BOND'
+                              : (_isJail ? 'JAIL' : (_isBail ? 'BAIL' : null)),
+                          activeColor: AppColors.navyMid,
+                          title: Text(
+                            'Bail',
+                            style: GoogleFonts.poppins(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.navyDark),
+                          ),
+                          onChanged: widget.readOnly
+                              ? null
+                              : (v) {
+                                  setState(() {
+                                    final next = !_isBail;
+                                    _isBail = next;
+                                    if (next) {
+                                      _isPrBond = false;
+                                      _isJail = false;
+                                    }
+                                  });
+                                  _notifyChange();
+                                  if (_isBail) _scrollSuretyIntoView();
+                                },
+                          controlAffinity: ListTileControlAffinity.leading,
+                          dense: true,
+                          contentPadding:
+                              const EdgeInsets.only(left: 4, right: 8),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (_isPrBond)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: InkWell(
+                    onTap: widget.readOnly
+                        ? null
+                        : () => _pickDate(_prBondDateCtrl),
+                    borderRadius: BorderRadius.circular(AppRadius.md),
+                    child: IgnorePointer(
+                      child: TextFormField(
+                        controller: _prBondDateCtrl,
+                        style: GoogleFonts.poppins(
+                            fontSize: 13, color: AppColors.navyDark),
+                        decoration: _fieldDeco('Date (dd/mm/yyyy)').copyWith(
+                          suffixIcon: const Icon(Icons.calendar_month_rounded,
+                              size: 18, color: AppColors.navyMid),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              if (_isJail)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: InkWell(
+                    onTap:
+                        widget.readOnly ? null : () => _pickDate(_jailDateCtrl),
+                    borderRadius: BorderRadius.circular(AppRadius.md),
+                    child: IgnorePointer(
+                      child: TextFormField(
+                        controller: _jailDateCtrl,
+                        style: GoogleFonts.poppins(
+                            fontSize: 13, color: AppColors.navyDark),
+                        decoration: _fieldDeco('Date (dd/mm/yyyy)').copyWith(
+                          suffixIcon: const Icon(Icons.calendar_month_rounded,
+                              size: 18, color: AppColors.navyMid),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              if (_isBail) _buildSuretyCard(),
+            ],
+          ],
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
+    if (widget.bare) return _inlineForm();
     final statusSummary = _getStatusSummary();
 
     return Container(
@@ -9846,577 +12955,69 @@ class _CustodyAccusedCardState extends State<_CustodyAccusedCard> {
           // Inline Form
           if (widget.isExpanded) ...[
             const Divider(height: 1, color: AppColors.lightBorder),
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Row 1: PCR Days & MCR Toggle
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextFormField(
-                          controller: _pcrDaysCtrl,
-                          readOnly: widget.readOnly,
-                          keyboardType: TextInputType.number,
-                          style: GoogleFonts.poppins(
-                              fontSize: 13, color: AppColors.navyDark),
-                          decoration: _fieldDeco('PCR (00 Day)', 'e.g. 7'),
-                          onChanged: (_) => _notifyChange(),
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF8FAFC),
-                            borderRadius: BorderRadius.circular(AppRadius.md),
-                            border: Border.all(
-                              color: _isMcr
-                                  ? AppColors.navyMid
-                                  : AppColors.lightBorder,
-                              width: _isMcr ? 1.5 : 1.0,
-                            ),
-                          ),
-                          child: Material(
-                            color: Colors.transparent,
-                            child: CheckboxListTile(
-                              value: _isMcr,
-                              activeColor: AppColors.navyMid,
-                              title: Text(
-                                'MCR',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.navyDark,
-                                ),
-                              ),
-                              controlAffinity: ListTileControlAffinity.leading,
-                              onChanged: widget.readOnly
-                                  ? null
-                                  : (val) {
-                                      setState(() {
-                                        _isMcr = val ?? false;
-                                        if (!_isMcr) {
-                                          _isPrBond = false;
-                                          _isJail = false;
-                                          _isBail = false;
-                                        }
-                                      });
-                                      _notifyChange();
-                                    },
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  // MCR Options
-                  if (_isMcr) ...[
-                    const SizedBox(height: 12),
-                    Text(
-                      'MCR OPTIONS',
-                      style: GoogleFonts.poppins(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: const Color(0xFF64748B),
-                        letterSpacing: 1.0,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-
-                    // PR Bond Option
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      decoration: BoxDecoration(
-                        color: _isPrBond
-                            ? AppColors.navyMid.withValues(alpha: 0.04)
-                            : Colors.white,
-                        borderRadius: BorderRadius.circular(AppRadius.md),
-                        border: Border.all(
-                          color: _isPrBond
-                              ? AppColors.navyMid
-                              : AppColors.lightBorder,
-                          width: _isPrBond ? 1.5 : 1.0,
-                        ),
-                      ),
-                      child: Column(
-                        children: [
-                          Material(
-                            color: Colors.transparent,
-                            child: RadioListTile<String>(
-                              value: 'PR_BOND',
-                              groupValue: _isPrBond
-                                  ? 'PR_BOND'
-                                  : (_isJail
-                                      ? 'JAIL'
-                                      : (_isBail ? 'BAIL' : null)),
-                              activeColor: AppColors.navyMid,
-                              title: Text(
-                                'PR Bond',
-                                style: GoogleFonts.poppins(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppColors.navyDark),
-                              ),
-                              onChanged: widget.readOnly
-                                  ? null
-                                  : (v) {
-                                      setState(() {
-                                        final next = !_isPrBond;
-                                        _isPrBond = next;
-                                        if (next) {
-                                          _isJail = false;
-                                          _isBail = false;
-                                          if (_prBondDateCtrl.text.isEmpty) {
-                                            _prBondDateCtrl.text =
-                                                DateFormat('dd/MM/yyyy')
-                                                    .format(DateTime.now());
-                                          }
-                                        } else {
-                                          _prBondDateCtrl.clear();
-                                        }
-                                      });
-                                      _notifyChange();
-                                    },
-                              controlAffinity: ListTileControlAffinity.leading,
-                            ),
-                          ),
-                          if (_isPrBond)
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-                              child: InkWell(
-                                onTap: widget.readOnly
-                                    ? null
-                                    : () => _pickDate(_prBondDateCtrl),
-                                borderRadius:
-                                    BorderRadius.circular(AppRadius.md),
-                                child: IgnorePointer(
-                                  child: TextFormField(
-                                    controller: _prBondDateCtrl,
-                                    style: GoogleFonts.poppins(
-                                        fontSize: 13,
-                                        color: AppColors.navyDark),
-                                    decoration: _fieldDeco('Date (dd/mm/yyyy)')
-                                        .copyWith(
-                                      suffixIcon: const Icon(
-                                          Icons.calendar_month_rounded,
-                                          size: 18,
-                                          color: AppColors.navyMid),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-
-                    // Jail Option
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      decoration: BoxDecoration(
-                        color: _isJail
-                            ? AppColors.navyMid.withValues(alpha: 0.04)
-                            : Colors.white,
-                        borderRadius: BorderRadius.circular(AppRadius.md),
-                        border: Border.all(
-                          color: _isJail
-                              ? AppColors.navyMid
-                              : AppColors.lightBorder,
-                          width: _isJail ? 1.5 : 1.0,
-                        ),
-                      ),
-                      child: Column(
-                        children: [
-                          Material(
-                            color: Colors.transparent,
-                            child: RadioListTile<String>(
-                              value: 'JAIL',
-                              groupValue: _isPrBond
-                                  ? 'PR_BOND'
-                                  : (_isJail
-                                      ? 'JAIL'
-                                      : (_isBail ? 'BAIL' : null)),
-                              activeColor: AppColors.navyMid,
-                              title: Text(
-                                'Jail',
-                                style: GoogleFonts.poppins(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppColors.navyDark),
-                              ),
-                              onChanged: widget.readOnly
-                                  ? null
-                                  : (v) {
-                                      setState(() {
-                                        final next = !_isJail;
-                                        _isJail = next;
-                                        if (next) {
-                                          _isPrBond = false;
-                                          _isBail = false;
-                                          if (_jailDateCtrl.text.isEmpty) {
-                                            _jailDateCtrl.text =
-                                                DateFormat('dd/MM/yyyy')
-                                                    .format(DateTime.now());
-                                          }
-                                        } else {
-                                          _jailDateCtrl.clear();
-                                        }
-                                      });
-                                      _notifyChange();
-                                    },
-                              controlAffinity: ListTileControlAffinity.leading,
-                            ),
-                          ),
-                          if (_isJail)
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-                              child: InkWell(
-                                onTap: widget.readOnly
-                                    ? null
-                                    : () => _pickDate(_jailDateCtrl),
-                                borderRadius:
-                                    BorderRadius.circular(AppRadius.md),
-                                child: IgnorePointer(
-                                  child: TextFormField(
-                                    controller: _jailDateCtrl,
-                                    style: GoogleFonts.poppins(
-                                        fontSize: 13,
-                                        color: AppColors.navyDark),
-                                    decoration: _fieldDeco('Date (dd/mm/yyyy)')
-                                        .copyWith(
-                                      suffixIcon: const Icon(
-                                          Icons.calendar_month_rounded,
-                                          size: 18,
-                                          color: AppColors.navyMid),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-
-                    // Bail Option
-                    Container(
-                      decoration: BoxDecoration(
-                        color: _isBail
-                            ? AppColors.navyMid.withValues(alpha: 0.04)
-                            : Colors.white,
-                        borderRadius: BorderRadius.circular(AppRadius.md),
-                        border: Border.all(
-                          color: _isBail
-                              ? AppColors.navyMid
-                              : AppColors.lightBorder,
-                          width: _isBail ? 1.5 : 1.0,
-                        ),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Material(
-                            color: Colors.transparent,
-                            child: RadioListTile<String>(
-                              value: 'BAIL',
-                              groupValue: _isPrBond
-                                  ? 'PR_BOND'
-                                  : (_isJail
-                                      ? 'JAIL'
-                                      : (_isBail ? 'BAIL' : null)),
-                              activeColor: AppColors.navyMid,
-                              title: Text(
-                                'Bail',
-                                style: GoogleFonts.poppins(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppColors.navyDark),
-                              ),
-                              onChanged: widget.readOnly
-                                  ? null
-                                  : (v) {
-                                      setState(() {
-                                        final next = !_isBail;
-                                        _isBail = next;
-                                        if (next) {
-                                          _isPrBond = false;
-                                          _isJail = false;
-                                        }
-                                      });
-                                      _notifyChange();
-                                    },
-                              controlAffinity: ListTileControlAffinity.leading,
-                            ),
-                          ),
-
-                          // Collapsible Surety KYC Fields
-                          if (_isBail)
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-                              child: Container(
-                                padding: const EdgeInsets.all(16),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFF8FAFC),
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
-                                      color: const Color(0xFFCBD5E1)),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'SURETY NAME',
-                                      style: GoogleFonts.poppins(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w700,
-                                        color: const Color(0xFF64748B),
-                                        letterSpacing: 1.1,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 10),
-                                    TextFormField(
-                                      controller: _suretyNameCtrl,
-                                      readOnly: widget.readOnly,
-                                      style: GoogleFonts.poppins(
-                                          fontSize: 13,
-                                          color: AppColors.navyDark),
-                                      decoration: _fieldDeco(
-                                          'Surety Name', 'Full Name'),
-                                      onChanged: (_) => _notifyChange(),
-                                    ),
-                                    const SizedBox(height: 12),
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          child: TextFormField(
-                                            controller: _suretyAgeCtrl,
-                                            readOnly: widget.readOnly,
-                                            keyboardType: TextInputType.number,
-                                            style: GoogleFonts.poppins(
-                                                fontSize: 13,
-                                                color: AppColors.navyDark),
-                                            decoration: _fieldDeco(
-                                                'Surety Age', 'e.g. 45'),
-                                            onChanged: (_) => _notifyChange(),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 12),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                'Surety Gender',
-                                                style: GoogleFonts.poppins(
-                                                    fontSize: 12,
-                                                    fontWeight: FontWeight.w600,
-                                                    color: const Color(
-                                                        0xFF334155)),
-                                              ),
-                                              const SizedBox(height: 6),
-                                              Wrap(
-                                                spacing: 8,
-                                                children: (widget.genderOptions
-                                                            .isNotEmpty
-                                                        ? widget.genderOptions
-                                                        : const [
-                                                            'Male',
-                                                            'Female',
-                                                            'Transgender'
-                                                          ])
-                                                    .map((g) {
-                                                  final isSel =
-                                                      _suretyGender == g;
-                                                  return InkWell(
-                                                    onTap: widget.readOnly
-                                                        ? null
-                                                        : () {
-                                                            setState(() =>
-                                                                _suretyGender =
-                                                                    g);
-                                                            _notifyChange();
-                                                          },
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                            16),
-                                                    child: Container(
-                                                      padding: const EdgeInsets
-                                                          .symmetric(
-                                                          horizontal: 12,
-                                                          vertical: 6),
-                                                      decoration: BoxDecoration(
-                                                        color: isSel
-                                                            ? AppColors.navyMid
-                                                                .withValues(
-                                                                    alpha: 0.1)
-                                                            : Colors.white,
-                                                        borderRadius:
-                                                            BorderRadius
-                                                                .circular(16),
-                                                        border: Border.all(
-                                                          color: isSel
-                                                              ? AppColors
-                                                                  .navyMid
-                                                              : const Color(
-                                                                  0xFFCBD5E1),
-                                                          width:
-                                                              isSel ? 1.5 : 1.0,
-                                                        ),
-                                                      ),
-                                                      child: Text(
-                                                        g,
-                                                        style:
-                                                            GoogleFonts.poppins(
-                                                          fontSize: 11.5,
-                                                          fontWeight: isSel
-                                                              ? FontWeight.w600
-                                                              : FontWeight.w500,
-                                                          color: isSel
-                                                              ? AppColors
-                                                                  .navyDark
-                                                              : const Color(
-                                                                  0xFF64748B),
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  );
-                                                }).toList(),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 12),
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          child: TextFormField(
-                                            controller: _suretyOccCtrl,
-                                            readOnly: widget.readOnly,
-                                            style: GoogleFonts.poppins(
-                                                fontSize: 13,
-                                                color: AppColors.navyDark),
-                                            decoration: _fieldDeco(
-                                                'Surety Occupation',
-                                                'Occupation'),
-                                            onChanged: (_) => _notifyChange(),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 12),
-                                        Expanded(
-                                          child: TextFormField(
-                                            controller: _suretyMobileCtrl,
-                                            readOnly: widget.readOnly,
-                                            keyboardType: TextInputType.phone,
-                                            style: GoogleFonts.poppins(
-                                                fontSize: 13,
-                                                color: AppColors.navyDark),
-                                            decoration: _fieldDeco(
-                                                'Surety Mobile No.',
-                                                '10-digit mobile'),
-                                            onChanged: (_) => _notifyChange(),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 12),
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          child: TextFormField(
-                                            controller: _suretyAadhaarCtrl,
-                                            readOnly: widget.readOnly,
-                                            keyboardType: TextInputType.number,
-                                            style: GoogleFonts.poppins(
-                                                fontSize: 13,
-                                                color: AppColors.navyDark),
-                                            decoration: _fieldDeco(
-                                                'Surety Aadhaar No.',
-                                                '12-digit number'),
-                                            onChanged: (_) => _notifyChange(),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 12),
-                                        Expanded(
-                                          child: TextFormField(
-                                            controller: _suretyPanCtrl,
-                                            readOnly: widget.readOnly,
-                                            textCapitalization:
-                                                TextCapitalization.characters,
-                                            style: GoogleFonts.poppins(
-                                                fontSize: 13,
-                                                color: AppColors.navyDark),
-                                            decoration: _fieldDeco(
-                                                'Surety PAN No.',
-                                                'PAN Card No.'),
-                                            onChanged: (_) => _notifyChange(),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 12),
-                                    TextFormField(
-                                      controller: _suretyAddressCtrl,
-                                      readOnly: widget.readOnly,
-                                      maxLines: 2,
-                                      style: GoogleFonts.poppins(
-                                          fontSize: 13,
-                                          color: AppColors.navyDark),
-                                      decoration: _fieldDeco('Surety Address',
-                                          'Residential Address'),
-                                      onChanged: (_) => _notifyChange(),
-                                    ),
-                                    const SizedBox(height: 12),
-                                    DropdownButtonFormField<String>(
-                                      initialValue: widget.relationChoices
-                                              .contains(_suretyRelation)
-                                          ? _suretyRelation
-                                          : null,
-                                      decoration:
-                                          _fieldDeco('Relation with Accused'),
-                                      hint: Text('Relation with Accused',
-                                          style: GoogleFonts.poppins(
-                                              fontSize: 13,
-                                              color: const Color(0xFF94A3B8))),
-                                      isExpanded: true,
-                                      items: widget.relationChoices
-                                          .map((r) => DropdownMenuItem<String>(
-                                                value: r,
-                                                child: Text(r,
-                                                    style: GoogleFonts.poppins(
-                                                        fontSize: 13,
-                                                        color: AppColors
-                                                            .navyDark)),
-                                              ))
-                                          .toList(),
-                                      onChanged: widget.readOnly
-                                          ? null
-                                          : (val) {
-                                              if (val != null) {
-                                                setState(() =>
-                                                    _suretyRelation = val);
-                                                _notifyChange();
-                                              }
-                                            },
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
+            _inlineForm(),
           ],
         ],
       ),
     );
   }
+}
+
+/// One numbered sub-step of the common form (e.g. 1.2 Acts & Sections).
+class _SubStep {
+  final String title;
+
+  /// Section names shown in it (to jump here when one has an error).
+  final List<String> keys;
+  final Widget card;
+
+  const _SubStep({required this.title, required this.keys, required this.card});
+}
+
+enum _SubStatus { done, error, none }
+
+/// Fields per line on a PC person card: four on a wide card, three on a
+/// medium one, two otherwise.
+int _personPerLine(double width) => width >= 900
+    ? 4
+    : width >= 700
+        ? 3
+        : 2;
+
+/// One person card line of fields, each taking [MapEntry.value] grid slots,
+/// 16px apart like [_personFieldRows].
+Widget _personFlexRow(List<MapEntry<Widget, int>> cells) {
+  return Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      for (var i = 0; i < cells.length; i++) ...[
+        if (i > 0) const SizedBox(width: 16),
+        Expanded(flex: cells[i].value, child: cells[i].key),
+      ],
+    ],
+  );
+}
+
+/// Person card fields in rows of [perLine], 12px apart; a short last row
+/// keeps its empty slots so the columns stay aligned.
+List<Widget> _personFieldRows(List<Widget> cells, int perLine) {
+  final rows = <Widget>[];
+  for (var i = 0; i < cells.length; i += perLine) {
+    rows.add(Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (var j = 0; j < perLine; j++) ...[
+            if (j > 0) const SizedBox(width: 16),
+            Expanded(
+              child:
+                  i + j < cells.length ? cells[i + j] : const SizedBox.shrink(),
+            ),
+          ],
+        ],
+      ),
+    ));
+  }
+  return rows;
 }

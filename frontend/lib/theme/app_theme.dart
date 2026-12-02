@@ -117,7 +117,8 @@ class AppTheme {
       appBarTheme: AppBarTheme(
         backgroundColor: AppColors.lightSurface,
         elevation: 0,
-        shadowColor: Colors.black12,
+        scrolledUnderElevation: 0,
+        shadowColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
         centerTitle: false,
         titleTextStyle: GoogleFonts.poppins(
@@ -132,8 +133,11 @@ class AppTheme {
         style: ElevatedButton.styleFrom(
           backgroundColor: AppColors.navyMid,
           foregroundColor: Colors.white,
+          disabledBackgroundColor: AppColors.navyMid.withValues(alpha: 0.65),
+          disabledForegroundColor: Colors.white.withValues(alpha: 0.8),
           elevation: 0,
-          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 20),
+          minimumSize: const Size(64, 44),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppRadius.md),
           ),
@@ -147,7 +151,8 @@ class AppTheme {
         style: OutlinedButton.styleFrom(
           foregroundColor: AppColors.navyMid,
           side: const BorderSide(color: AppColors.navyMid),
-          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 20),
+          minimumSize: const Size(64, 44),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppRadius.md),
           ),
@@ -205,6 +210,34 @@ class AppTheme {
           fontSize: 12,
           color: AppColors.lightSubText,
         ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+        ),
+        titleTextStyle: GoogleFonts.poppins(
+          fontSize: 17,
+          fontWeight: FontWeight.w700,
+          color: AppColors.navyDark,
+        ),
+        contentTextStyle: GoogleFonts.poppins(
+          fontSize: 13.5,
+          color: AppColors.lightText,
+        ),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        backgroundColor: AppColors.navyDark,
+        contentTextStyle: GoogleFonts.poppins(
+          fontSize: 13,
+          fontWeight: FontWeight.w500,
+          color: Colors.white,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.md),
+        ),
+        behavior: SnackBarBehavior.floating,
       ),
     );
   }

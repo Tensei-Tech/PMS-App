@@ -87,7 +87,6 @@ import '../utils/category_icon_helper.dart';
 import '../widgets/app_logo.dart';
 import 'pending_hub_screen.dart';
 import 'itsso_hub_screen.dart';
-import 'dar_hub_screen.dart';
 import 'irad_hub_screen.dart';
 import 'undetected_hub_screen.dart';
 import 'detected_hub_screen.dart';
@@ -133,7 +132,16 @@ import '../widgets/logout_confirm_dialog.dart';
 import 'profile_screen.dart';
 import 'station_access_grants_screen.dart';
 
+/// SVG icons that dashboard_tiles rows name (icon_type 'asset'), by label.
+final Map<String, String> _dashboardTileSvgByLabel = {};
+
+/// module_key of every active dashboard tile, once dashboard_tiles has loaded
+/// (null before): the Add Case sheet offers only these.
+Set<String>? _activeTileKeys;
+
 String? _getDashboardSvgPath(String label) {
+  final tileSvg = _dashboardTileSvgByLabel[label.toLowerCase()];
+  if (tileSvg != null) return tileSvg;
   final clean = label.toLowerCase().replaceAll(RegExp(r'[\s/._\\]+'), '');
   for (final tool in ServiceData.dashboardTools) {
     if (label.toLowerCase() == tool.label.toLowerCase() ||
@@ -293,12 +301,20 @@ Widget _buildGridIcon(
         svgPath.contains('passport') ||
         svgPath.contains('mvact');
     // Wide icons need a slight constraint so they don't crowd card borders
-    final isWide = svgPath.contains('2-4wheeler') ||
-        svgPath.contains('accident') ||
-        svgPath.contains('chain_snatching');
+    final isWide =
+        svgPath.contains('2-4wheeler') || svgPath.contains('accident');
+    // Ultra-wide or sparse scene icons need an optical boost to balance visual mass with solid badges
+    final isChainSnatching = svgPath.contains('chain_snatching');
+    final isSparseScene =
+        svgPath.contains('murder') || svgPath.contains('dacoity');
 
-    final double scale =
-        isSolidBadge ? 1.20 : (isTall ? 1.50 : (isWide ? 1.34 : 1.42));
+    final double scale = isSolidBadge
+        ? 1.20
+        : (isChainSnatching
+            ? 1.45
+            : (isSparseScene
+                ? 1.45
+                : (isTall ? 1.50 : (isWide ? 1.38 : 1.42))));
 
     return SvgPicture.asset(
       svgPath,
@@ -1109,15 +1125,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
         horizontal: isSmallPhone ? 8 : 16,
         vertical: 8,
       ),
-      decoration: BoxDecoration(
+      decoration: const BoxDecoration(
         color: Colors.white,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.06),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        border: Border(
+          bottom: BorderSide(color: Color(0xFFE2E8F0)),
+        ),
       ),
       child: Row(
         children: [
@@ -1142,15 +1154,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ? stateBranding.shortForceTitle
                     : stateBranding.policeForceTitle;
 
-                return InkWell(
-                  onTap: () => StatePoliceBannerDialog.show(ctx, auth),
-                  borderRadius: BorderRadius.circular(8),
-                  child: Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
+                return MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: InkWell(
+                    onTap: () => StatePoliceBannerDialog.show(ctx, auth),
+                    borderRadius: BorderRadius.circular(8),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 2, vertical: 2),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -1182,65 +1193,71 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               ),
                             ],
                           ),
-                          const SizedBox(width: 6),
+                          const SizedBox(width: 8),
                           // Dynamic State Police Badge
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 6, vertical: 3),
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [
-                                  stateBranding.primaryColor
-                                      .withValues(alpha: 0.08),
-                                  stateBranding.accentColor
-                                      .withValues(alpha: 0.18),
-                                ],
+                          Flexible(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 4),
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [
+                                    stateBranding.primaryColor
+                                        .withValues(alpha: 0.08),
+                                    stateBranding.accentColor
+                                        .withValues(alpha: 0.16),
+                                  ],
+                                ),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: stateBranding.accentColor
+                                      .withValues(alpha: 0.35),
+                                ),
                               ),
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(
-                                color: stateBranding.accentColor
-                                    .withValues(alpha: 0.4),
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (stateBranding.logoAssetPath != null)
-                                  ClipOval(
-                                    child: Image.asset(
-                                      stateBranding.logoAssetPath!,
-                                      width: isSmallPhone ? 20 : 24,
-                                      height: isSmallPhone ? 20 : 24,
-                                      fit: BoxFit.cover,
-                                      errorBuilder: (_, __, ___) => Icon(
-                                        stateBranding.emblemIcon,
-                                        size: isSmallPhone ? 16 : 18,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (stateBranding.logoAssetPath != null)
+                                    ClipOval(
+                                      child: Image.asset(
+                                        stateBranding.logoAssetPath!,
+                                        width: isSmallPhone ? 20 : 22,
+                                        height: isSmallPhone ? 20 : 22,
+                                        fit: BoxFit.cover,
+                                        errorBuilder: (_, __, ___) => Icon(
+                                          stateBranding.emblemIcon,
+                                          size: isSmallPhone ? 16 : 18,
+                                          color: stateBranding.primaryColor,
+                                        ),
+                                      ),
+                                    )
+                                  else
+                                    Icon(
+                                      stateBranding.emblemIcon,
+                                      size: isSmallPhone ? 16 : 18,
+                                      color: stateBranding.primaryColor,
+                                    ),
+                                  const SizedBox(width: 4),
+                                  Flexible(
+                                    child: Text(
+                                      forceTitleText,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.poppins(
+                                        fontSize: isSmallPhone ? 10 : 11,
+                                        fontWeight: FontWeight.w700,
                                         color: stateBranding.primaryColor,
                                       ),
                                     ),
-                                  )
-                                else
+                                  ),
+                                  const SizedBox(width: 2),
                                   Icon(
-                                    stateBranding.emblemIcon,
-                                    size: isSmallPhone ? 16 : 18,
+                                    Icons.keyboard_arrow_down_rounded,
+                                    size: 14,
                                     color: stateBranding.primaryColor,
                                   ),
-                                const SizedBox(width: 3),
-                                Text(
-                                  forceTitleText,
-                                  style: GoogleFonts.poppins(
-                                    fontSize: isSmallPhone ? 10 : 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: stateBranding.primaryColor,
-                                  ),
-                                ),
-                                const SizedBox(width: 2),
-                                Icon(
-                                  Icons.keyboard_arrow_down_rounded,
-                                  size: 14,
-                                  color: stateBranding.primaryColor,
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         ],
@@ -1281,51 +1298,44 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _topNavItem(IconData icon, String label, int index) {
-    // WEB FIX: top navigation items beside title for web parity
-    final isActive = _currentIndex == index; // WEB FIX: highlight current tab
-    return InkWell(
-      // WEB FIX: mouse + touch support on web
-      onTap: () => _onNavTap(index), // WEB FIX: reuse existing navigation logic
-      borderRadius:
-          BorderRadius.circular(AppRadius.lg), // WEB FIX: match pill style
-      child: Container(
-        // WEB FIX
-        padding:
-            const EdgeInsets.symmetric(horizontal: 12, vertical: 8), // WEB FIX
-        decoration: BoxDecoration(
-          // WEB FIX
-          color: isActive
-              ? AppColors.navyMid.withValues(alpha: 0.08)
-              : const Color(0xFFF4F6FB), // WEB FIX: subtle active state
-          borderRadius: BorderRadius.circular(AppRadius.lg), // WEB FIX
-          border: Border.all(
-            // WEB FIX
-            color: isActive
-                ? AppColors.navyMid.withValues(alpha: 0.25)
-                : AppColors.lightBorder, // WEB FIX
-          ), // WEB FIX
-        ), // WEB FIX
-        child: Row(
-          // WEB FIX
-          mainAxisSize: MainAxisSize.min, // WEB FIX
-          children: [
-            // WEB FIX
-            Icon(icon, size: 18, color: AppColors.navyDark), // WEB FIX
-            const SizedBox(width: 8), // WEB FIX
-            Text(
-              // WEB FIX
-              label, // WEB FIX
-              style: GoogleFonts.poppins(
-                // WEB FIX
-                fontSize: 13, // WEB FIX
-                fontWeight: FontWeight.w600, // WEB FIX
-                color: AppColors.navyDark, // WEB FIX
-              ), // WEB FIX
-            ), // WEB FIX
-          ], // WEB FIX
-        ), // WEB FIX
-      ), // WEB FIX
-    ); // WEB FIX
+    final isActive = _currentIndex == index;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: InkWell(
+        onTap: () => _onNavTap(index),
+        borderRadius: BorderRadius.circular(20),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            color: isActive ? AppColors.navyMid : const Color(0xFFF8FAFC),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: isActive ? AppColors.navyMid : const Color(0xFFCBD5E1),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 17,
+                color: isActive ? Colors.white : AppColors.navyDark,
+              ),
+              const SizedBox(width: 7),
+              Text(
+                label,
+                style: GoogleFonts.poppins(
+                  fontSize: 13,
+                  fontWeight: isActive ? FontWeight.w600 : FontWeight.w500,
+                  color: isActive ? Colors.white : AppColors.navyDark,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _buildDrawerHeader(AuthProvider auth, AppLocalizations l10n,
@@ -1336,7 +1346,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final isCompact = headerHeight < 160;
     final avatarRadius = isCompact ? 22.0 : 26.0;
     final avatarIconSize = isCompact ? 26.0 : 30.0;
-    final nameFontSize = isCompact ? 15.0 : 17.0;
     final topInset = isCompact ? (topPadding + 10) : (topPadding + 14);
 
     final initial =
@@ -1468,12 +1477,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                   ? auth.displayName
                                   : 'Officer',
                               style: GoogleFonts.poppins(
-                                fontSize: nameFontSize,
+                                fontSize: isCompact ? 14.0 : 15.5,
                                 fontWeight: FontWeight.w700,
                                 color: Colors.white,
                                 letterSpacing: 0.2,
+                                height: 1.2,
                               ),
-                              maxLines: 1,
+                              maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                             ),
                             const SizedBox(height: 4),
@@ -1512,7 +1522,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                               color: Colors.white
                                                   .withValues(alpha: 0.9),
                                             ),
-                                            maxLines: 1,
+                                            maxLines: 2,
                                             overflow: TextOverflow.ellipsis,
                                           ),
                                         ),
@@ -1541,7 +1551,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                         color: AppColors.goldLight,
                                         letterSpacing: 0.4,
                                       ),
-                                      maxLines: 1,
+                                      maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
@@ -1922,15 +1932,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                   if (TransferRequestRoles.canAssignOfficers(auth.designation))
                     const Divider(height: 1),
-                  _drawerItem(
-                    Icons.folder_shared_outlined,
-                    MenuLocalizations.get(lang, 'myCases'),
-                    () => Navigator.push(
-                      context,
-                      AppTheme.fadeSlideRoute(page: const MyCasesScreen()),
+                  if (MediaQuery.of(context).size.width <
+                      Breakpoints.tablet) ...[
+                    _drawerItem(
+                      Icons.folder_shared_outlined,
+                      MenuLocalizations.get(lang, 'myCases'),
+                      () => Navigator.push(
+                        context,
+                        AppTheme.fadeSlideRoute(page: const MyCasesScreen()),
+                      ),
                     ),
-                  ),
-                  const Divider(height: 1),
+                    const Divider(height: 1),
+                  ],
                   _drawerItem(
                     Icons.lock_person_rounded,
                     l10n.loginSecurity,
@@ -2113,6 +2126,7 @@ class _HomeTabState extends State<_HomeTab> {
   final FirestoreService _firestore = FirestoreService();
   List<ModuleRecord> _recentRecords = [];
   StreamSubscription? _recentSub;
+  bool _isTileListView = false;
 
   Map<String, dynamic> _mapRecordToCaseMap(ModuleRecord r) {
     Color iconColor;
@@ -2224,6 +2238,10 @@ class _HomeTabState extends State<_HomeTab> {
   String? _subscribedStationName;
   List<Map<String, dynamic>> _backendCategories = [];
 
+  /// Rows of the dashboard_tiles table. When present the whole grid (except
+  /// "Forms") is built from them; when empty the built-in grid is used.
+  List<Map<String, dynamic>> _dashboardTiles = [];
+
   @override
   void initState() {
     super.initState();
@@ -2247,12 +2265,63 @@ class _HomeTabState extends State<_HomeTab> {
   /// Database tiles (MPDA, History Sheeter ...) come from this list, so a
   /// failed or dropped request is retried instead of leaving them out.
   Future<void> _loadDashboardTools() async {
+    // Sub-tabs inside tiles (Murder, Passport/PVR/Licence, Disposal ...)
+    DashboardSubtabs.load();
     try {
+      // The dashboard_tiles table has every tile; its 'tools' rows are the
+      // dashboard tools. Older backends without it use the tools setting.
+      final tiles = (await CaseService().fetchDashboardTiles())
+          .where((t) => t['is_active'] != false)
+          .where((t) => t['module_key']?.toString() != 'licence')
+          .toList();
+      if (tiles.isNotEmpty) {
+        TranslationHelper.registerRowLabels(tiles, 'label');
+        _activeTileKeys = {
+          for (final t in tiles) t['module_key']?.toString() ?? '',
+        };
+        _dashboardTileSvgByLabel.clear();
+        for (final t in tiles) {
+          final icon = t['icon']?.toString() ?? '';
+          if (t['icon_type'] == 'asset' && icon.endsWith('.svg')) {
+            final label = (t['label']?.toString() ?? '').replaceAll('\n', ' ');
+            _dashboardTileSvgByLabel[label.toLowerCase()] = icon;
+          }
+        }
+        final tileTools = tiles
+            .where((t) => t['section'] == 'tools')
+            // 'id' is the tile's own id, not a category id
+            .map((t) => ServiceData.fromJson({...t}..remove('id')))
+            .toList();
+        for (final tool in tileTools) {
+          if (tool.assetPath != null && tool.assetPath!.endsWith('.svg')) {
+            CategoryIconHelper.registerSvgPath(tool.label, tool.assetPath!);
+            if (tool.moduleKey != null) {
+              CategoryIconHelper.registerSvgPath(
+                  tool.moduleKey!, tool.assetPath!);
+            }
+            if (tool.categoryCode != null) {
+              CategoryIconHelper.registerSvgPath(
+                  tool.categoryCode!, tool.assetPath!);
+            }
+          }
+        }
+        if (mounted) {
+          setState(() {
+            _dashboardTiles = tiles;
+            ServiceData.dashboardTools = tileTools;
+          });
+        }
+        return;
+      }
+
       final toolsData = await CaseService().fetchDashboardTools();
       if (toolsData.isNotEmpty) {
         final dynamicTools = toolsData
             .map((t) => ServiceData.fromJson(t))
             .where((t) => t.isActive)
+            // Licence lives as a tab inside the Passport/PVR/Licence tile, so
+            // it never gets a separate dashboard tile of its own.
+            .where((t) => t.moduleKey != 'licence')
             .toList();
         if (dynamicTools.isNotEmpty) {
           for (final tool in dynamicTools) {
@@ -2611,9 +2680,9 @@ class _HomeTabState extends State<_HomeTab> {
           ),
           sliver: SliverList(
             delegate: SliverChildListDelegate([
-              _buildSearchBar(),
-              const SizedBox(height: AppSpacing.md),
               _buildNewsCarousel(newsProvider, isWide),
+              const SizedBox(height: AppSpacing.md),
+              _buildModulesToolbar(isWide, showToggle: !_hasActiveSearch),
               if (_hasActiveSearch) ...[
                 const SizedBox(height: AppSpacing.md),
                 _buildMatchingModuleTabs(_searchQuery),
@@ -2624,7 +2693,8 @@ class _HomeTabState extends State<_HomeTab> {
                   const SizedBox(height: AppSpacing.md),
                   _buildNoResults(),
                 ],
-              ],
+              ] else
+                const SizedBox(height: AppSpacing.sm),
             ]),
           ),
         ),
@@ -2710,6 +2780,51 @@ class _HomeTabState extends State<_HomeTab> {
     );
   }
 
+  Widget _buildModulesToolbar(bool isWide, {required bool showToggle}) {
+    final toggle = Container(
+      height: 32,
+      padding: const EdgeInsets.all(2.5),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF1F5F9),
+        borderRadius: BorderRadius.circular(10),
+        border: isWide ? null : Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _viewModeButton(
+            icon: Icons.grid_view_rounded,
+            label: 'Grid',
+            isSelected: !_isTileListView,
+            onTap: () => setState(() => _isTileListView = false),
+          ),
+          const SizedBox(width: 2),
+          _viewModeButton(
+            icon: Icons.view_list_rounded,
+            label: 'List',
+            isSelected: _isTileListView,
+            onTap: () => setState(() => _isTileListView = true),
+          ),
+        ],
+      ),
+    );
+
+    if (!isWide) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildSearchBar(),
+          if (showToggle) ...[
+            const SizedBox(height: 10),
+            Align(alignment: Alignment.centerRight, child: toggle),
+          ],
+        ],
+      );
+    }
+
+    return _buildSearchBar(trailing: showToggle ? toggle : null);
+  }
+
   Widget _buildNewsCarousel(NewsProvider news, bool isWide) {
     return Column(
       children: [
@@ -2718,7 +2833,7 @@ class _HomeTabState extends State<_HomeTab> {
             carouselController: _carouselCtrl,
             itemCount: news.items.length,
             options: CarouselOptions(
-              height: 160,
+              height: isWide ? 116 : 136,
               viewportFraction: 1.0,
               autoPlay: true,
               autoPlayInterval: AppTimeouts.carouselInterval,
@@ -2729,7 +2844,7 @@ class _HomeTabState extends State<_HomeTab> {
             itemBuilder: (context, i, _) {
               final item = news.items[i];
               final color = Color(item.iconColorHex);
-              return _newsCard(item, color);
+              return _newsCard(item, color, isWide: isWide);
             },
           ),
         ),
@@ -2751,10 +2866,13 @@ class _HomeTabState extends State<_HomeTab> {
     );
   }
 
-  Widget _newsCard(NewsItem item, Color color) {
+  Widget _newsCard(NewsItem item, Color color, {bool isWide = false}) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(AppSpacing.lg),
+      padding: EdgeInsets.symmetric(
+        horizontal: AppSpacing.lg,
+        vertical: isWide ? 14 : 18,
+      ),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
@@ -2810,7 +2928,8 @@ class _HomeTabState extends State<_HomeTab> {
                 const SizedBox(height: 4),
                 Text(TranslationHelper.translate(context, item.description),
                     style: GoogleFonts.poppins(
-                        fontSize: 11, color: Colors.white70),
+                        fontSize: 11.5,
+                        color: Colors.white.withValues(alpha: 0.92)),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis),
               ],
@@ -2823,108 +2942,215 @@ class _HomeTabState extends State<_HomeTab> {
 
   final FocusNode _searchFocusNode = FocusNode();
 
-  Widget _buildSearchBar() {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(color: AppColors.lightBorder),
-        boxShadow: [
-          BoxShadow(
-              color: Colors.black.withValues(alpha: 0.05),
-              blurRadius: 10,
-              offset: const Offset(0, 4))
-        ],
-      ),
-      child: TextField(
-        controller: _searchCtrl,
-        focusNode: _searchFocusNode,
-        autofocus: false,
-        keyboardType: TextInputType.text,
-        textInputAction: TextInputAction.search,
-        enableSuggestions: true,
-        autocorrect: true,
-        onChanged: _onSearchChanged,
-        style: GoogleFonts.poppins(color: AppColors.lightText, fontSize: 14),
-        decoration: InputDecoration(
-          hintText: TranslationHelper.translate(context,
-              'Search cases or type module (e.g. Murder, Theft, Missing)...'),
-          hintStyle:
-              GoogleFonts.poppins(color: AppColors.lightSubText, fontSize: 13),
-          prefixIcon: const Icon(Icons.search_rounded,
-              color: AppColors.navyMid, size: 22),
-          suffixIcon: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (_searchQuery.isNotEmpty)
-                IconButton(
-                  icon: const Icon(Icons.clear_rounded, size: 20),
-                  color: AppColors.lightSubText,
-                  onPressed: () {
-                    _searchCtrl.clear();
-                    setState(() => _explicitSearchDate = null);
-                    _onSearchChanged('');
-                  },
-                ),
-              IconButton(
-                icon: const Icon(Icons.mic_rounded, color: AppColors.navyMid),
-                tooltip: 'Speak / Voice Search',
-                onPressed: () async {
-                  final spoken = await VoiceSearchDialog.show(context);
-                  if (spoken != null && spoken.trim().isNotEmpty) {
-                    var cleanSpoken = spoken.trim();
-                    while (cleanSpoken.endsWith('.') ||
-                        cleanSpoken.endsWith(',') ||
-                        cleanSpoken.endsWith('?') ||
-                        cleanSpoken.endsWith('!')) {
-                      cleanSpoken = cleanSpoken
-                          .substring(0, cleanSpoken.length - 1)
-                          .trim();
-                    }
-                    if (cleanSpoken.isEmpty) return;
-
-                    final parsedDate =
-                        UniversalSearch.tryParseNaturalDate(cleanSpoken);
-                    if (parsedDate != null) {
-                      final formatted =
-                          DateFormat('dd MMM yyyy').format(parsedDate);
-                      setState(() {
-                        _explicitSearchDate = parsedDate;
-                        _searchQuery = formatted;
-                        _searchCtrl.text = formatted;
-                        _invalidateSearchCache();
-                      });
-                    } else {
-                      _searchCtrl.text = cleanSpoken;
-                      _onSearchChanged(cleanSpoken);
-                    }
-                  }
-                },
-              ),
-              IconButton(
-                icon: Icon(Icons.calendar_month_rounded,
-                    color: _explicitSearchDate != null
-                        ? AppColors.goldPrimary
-                        : AppColors.navyMid),
-                onPressed: () => _showSearchDatePicker(context),
-                tooltip: 'Select Custom Date',
-              ),
-            ],
+  Widget _searchActionButton({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onTap,
+    Color? iconColor,
+    Color? backgroundColor,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: backgroundColor ?? const Color(0xFFF1F5F9),
+        borderRadius: BorderRadius.circular(8),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(8),
+          child: SizedBox(
+            width: 30,
+            height: 30,
+            child: Icon(
+              icon,
+              size: 16,
+              color: iconColor ?? AppColors.navyMid,
+            ),
           ),
-          border: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.md, vertical: 16),
         ),
       ),
     );
   }
 
+  Widget _buildSearchBar({Widget? trailing}) {
+    return AnimatedBuilder(
+      animation: _searchFocusNode,
+      builder: (context, child) {
+        final isFocused = _searchFocusNode.hasFocus;
+        return AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          curve: Curves.easeOut,
+          height: 44,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: isFocused ? AppColors.navyMid : const Color(0xFFE2E8F0),
+              width: isFocused ? 1.5 : 1,
+            ),
+            boxShadow: [
+              if (isFocused)
+                BoxShadow(
+                  color: AppColors.navyMid.withValues(alpha: 0.10),
+                  blurRadius: 10,
+                  spreadRadius: 1,
+                )
+              else
+                BoxShadow(
+                  color: const Color(0xFF0F172A).withValues(alpha: 0.04),
+                  blurRadius: 6,
+                  offset: const Offset(0, 2),
+                ),
+            ],
+          ),
+          child: child,
+        );
+      },
+      child: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _searchCtrl,
+              focusNode: _searchFocusNode,
+              autofocus: false,
+              keyboardType: TextInputType.text,
+              textInputAction: TextInputAction.search,
+              textAlignVertical: TextAlignVertical.center,
+              enableSuggestions: true,
+              autocorrect: true,
+              onChanged: _onSearchChanged,
+              style: GoogleFonts.poppins(
+                color: AppColors.lightText,
+                fontSize: 13.5,
+                fontWeight: FontWeight.w500,
+              ),
+              decoration: InputDecoration(
+                isDense: true,
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                disabledBorder: InputBorder.none,
+                contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                hintText: TranslationHelper.translate(context,
+                    'Search cases or type module (e.g. Murder, Theft, Missing)...'),
+                hintStyle: GoogleFonts.poppins(
+                  color: const Color(0xFF94A3B8),
+                  fontSize: 13,
+                  fontWeight: FontWeight.w400,
+                ),
+                prefixIcon: const Icon(
+                  Icons.search_rounded,
+                  color: Color(0xFF64748B),
+                  size: 18,
+                ),
+                prefixIconConstraints:
+                    const BoxConstraints(minWidth: 40, minHeight: 40),
+                suffixIcon: Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (_searchQuery.isNotEmpty) ...[
+                        _searchActionButton(
+                          icon: Icons.close_rounded,
+                          tooltip: 'Clear Search',
+                          iconColor: const Color(0xFF64748B),
+                          onTap: () {
+                            _searchCtrl.clear();
+                            setState(() => _explicitSearchDate = null);
+                            _onSearchChanged('');
+                          },
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      Container(
+                        width: 1,
+                        height: 18,
+                        color: const Color(0xFFE2E8F0),
+                      ),
+                      const SizedBox(width: 6),
+                      _searchActionButton(
+                        icon: Icons.mic_rounded,
+                        tooltip: 'Speak / Voice Search',
+                        onTap: () async {
+                          final spoken = await VoiceSearchDialog.show(context);
+                          if (spoken != null && spoken.trim().isNotEmpty) {
+                            var cleanSpoken = spoken.trim();
+                            while (cleanSpoken.endsWith('.') ||
+                                cleanSpoken.endsWith(',') ||
+                                cleanSpoken.endsWith('?') ||
+                                cleanSpoken.endsWith('!')) {
+                              cleanSpoken = cleanSpoken
+                                  .substring(0, cleanSpoken.length - 1)
+                                  .trim();
+                            }
+                            if (cleanSpoken.isEmpty) return;
+
+                            final parsedDate =
+                                UniversalSearch.tryParseNaturalDate(
+                                    cleanSpoken);
+                            if (parsedDate != null) {
+                              final formatted =
+                                  DateFormat('dd MMM yyyy').format(parsedDate);
+                              setState(() {
+                                _explicitSearchDate = parsedDate;
+                                _searchQuery = formatted;
+                                _searchCtrl.text = formatted;
+                                _invalidateSearchCache();
+                              });
+                            } else {
+                              _searchCtrl.text = cleanSpoken;
+                              _onSearchChanged(cleanSpoken);
+                            }
+                          }
+                        },
+                      ),
+                      const SizedBox(width: 6),
+                      _searchActionButton(
+                        icon: Icons.calendar_month_rounded,
+                        tooltip: 'Select Custom Date',
+                        iconColor: _explicitSearchDate != null
+                            ? Colors.white
+                            : AppColors.navyMid,
+                        backgroundColor: _explicitSearchDate != null
+                            ? AppColors.goldPrimary
+                            : const Color(0xFFF1F5F9),
+                        onTap: () => _showSearchDatePicker(context),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (trailing != null) ...[
+            Container(
+              width: 1,
+              height: 22,
+              color: const Color(0xFFE2E8F0),
+            ),
+            const SizedBox(width: 8),
+            trailing,
+            const SizedBox(width: 6),
+          ],
+        ],
+      ),
+    );
+  }
+
   static const List<Classification> _extraSearchClassifications = [
-    Classification('Prohibition', 'admin_panel', 'mpda'),
-    Classification('Gambling', 'monetization_on', 'coin'),
+    Classification('Prohibition', 'admin_panel', 'prohibition'),
+    Classification('Gambling', 'monetization_on', 'gambling'),
     Classification('RTI', 'description', 'application'),
     Classification('M.V Act', 'traffic', 'traffic'),
   ];
+
+  /// Tiles the dashboard search looks through: the dashboard_tiles grid
+  /// once it has loaded (so a hidden tile is not found), else the built-in
+  /// lists.
+  List<Classification> get _searchableTiles => _dashboardTiles.isNotEmpty
+      ? _tileClassifications()
+      : [...Classification.all, ..._extraSearchClassifications];
 
   List<({String title, String subtext, IconData icon, VoidCallback onTap})>
       _matchingMenuShortcuts(String q) {
@@ -3132,7 +3358,7 @@ class _HomeTabState extends State<_HomeTab> {
     final matchingFormIV = formIVCaseCategories
         .where((cat) => cat.toLowerCase().contains(q))
         .length;
-    final allClasses = [...Classification.all, ..._extraSearchClassifications];
+    final allClasses = _searchableTiles;
     final matchingClass = allClasses
         .where((c) => c.name.replaceAll('\n', ' ').toLowerCase().contains(q))
         .length;
@@ -3155,7 +3381,7 @@ class _HomeTabState extends State<_HomeTab> {
       return cat.toLowerCase().contains(q);
     }).toList();
 
-    final allClasses = [...Classification.all, ..._extraSearchClassifications];
+    final allClasses = _searchableTiles;
     final matchingClassifications = allClasses.where((c) {
       final name = c.name.replaceAll('\n', ' ').toLowerCase();
       return name.contains(q);
@@ -3170,18 +3396,17 @@ class _HomeTabState extends State<_HomeTab> {
     }
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
+      margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(
-            color: AppColors.goldPrimary.withValues(alpha: 0.4), width: 1.2),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
         boxShadow: [
           BoxShadow(
-            color: AppColors.navyDark.withValues(alpha: 0.06),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
+            color: const Color(0xFF0F172A).withValues(alpha: 0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
@@ -3191,105 +3416,67 @@ class _HomeTabState extends State<_HomeTab> {
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(6),
+                width: 26,
+                height: 26,
                 decoration: BoxDecoration(
-                  color: AppColors.goldPrimary.withValues(alpha: 0.15),
-                  shape: BoxShape.circle,
+                  color: const Color(0xFFEEF2FF),
+                  borderRadius: BorderRadius.circular(7),
                 ),
-                child: const Icon(Icons.flash_on_rounded,
-                    size: 16, color: AppColors.goldDark),
+                child: const Icon(
+                  Icons.bolt_rounded,
+                  size: 16,
+                  color: AppColors.navyMid,
+                ),
               ),
               const SizedBox(width: 8),
               Text(
                 'Quick Navigation & Modules',
                 style: GoogleFonts.poppins(
                   fontSize: 13,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w600,
                   color: AppColors.navyDark,
                 ),
               ),
               const Spacer(),
               Text(
-                'Tap to open directly',
+                '${matchingMenus.length + matchingFormIV.length + matchingClassifications.length} shortcuts',
                 style: GoogleFonts.poppins(
-                  fontSize: 11,
+                  fontSize: 11.5,
                   fontWeight: FontWeight.w500,
-                  color: AppColors.lightSubText,
+                  color: const Color(0xFF64748B),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final menu in matchingMenus)
-                Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(AppRadius.md),
-                    onTap: menu.onTap,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 8),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF1E3C72), Color(0xFF2A5298)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        borderRadius: BorderRadius.circular(AppRadius.md),
-                        boxShadow: [
-                          BoxShadow(
-                            color:
-                                const Color(0xFF1E3C72).withValues(alpha: 0.25),
-                            blurRadius: 6,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(menu.icon, color: Colors.white, size: 16),
-                          const SizedBox(width: 6),
-                          Text(
-                            menu.title,
-                            style: GoogleFonts.poppins(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 5, vertical: 2),
-                            decoration: BoxDecoration(
-                              color:
-                                  AppColors.goldPrimary.withValues(alpha: 0.35),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              menu.subtext,
-                              style: GoogleFonts.poppins(
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+          if (matchingClassifications.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            _quickNavSection(
+              'Modules',
+              [
+                for (final item in matchingClassifications)
+                  _quickNavChip(
+                    iconWidget: _moduleIconWidget(item),
+                    label: TranslationHelper.translate(
+                        context, item.name.replaceAll('\n', ' ')),
+                    onTap: () => _openClassificationItem(context, item),
                   ),
-                ),
-              for (final cat in matchingFormIV)
-                Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(AppRadius.md),
+              ],
+            ),
+          ],
+          if (matchingFormIV.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            _quickNavSection(
+              'Form I–V',
+              [
+                for (final cat in matchingFormIV)
+                  _quickNavChip(
+                    iconWidget: const Icon(
+                      Icons.description_outlined,
+                      size: 15,
+                      color: AppColors.navyMid,
+                    ),
+                    label: cat,
+                    tag: 'Form I-V',
                     onTap: () {
                       CategoryNavigationHelper.handleDashboardCategoryTap(
                         context: context,
@@ -3298,109 +3485,137 @@ class _HomeTabState extends State<_HomeTab> {
                         readOnly: false,
                       );
                     },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 8),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF2193B0), Color(0xFF6DD5ED)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        borderRadius: BorderRadius.circular(AppRadius.md),
-                        boxShadow: [
-                          BoxShadow(
-                            color:
-                                const Color(0xFF2193B0).withValues(alpha: 0.25),
-                            blurRadius: 6,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.article_rounded,
-                              color: Colors.white, size: 16),
-                          const SizedBox(width: 6),
-                          Text(
-                            cat,
-                            style: GoogleFonts.poppins(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 5, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.25),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              'Form I-V',
-                              style: GoogleFonts.poppins(
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
+                  ),
+              ],
+            ),
+          ],
+          if (matchingMenus.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            _quickNavSection(
+              'Navigation',
+              [
+                for (final menu in matchingMenus)
+                  _quickNavChip(
+                    iconWidget: Icon(
+                      menu.icon,
+                      size: 15,
+                      color: AppColors.navyMid,
+                    ),
+                    label: menu.title,
+                    tag: menu.subtext,
+                    onTap: menu.onTap,
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _moduleIconWidget(Classification item) {
+    final label = item.name.replaceAll('\n', ' ');
+    ServiceData? matchedTool;
+    for (final t in ServiceData.dashboardTools) {
+      if (t.label.toLowerCase() == label.toLowerCase() ||
+          (t.moduleKey != null && t.moduleKey == item.moduleKey)) {
+        matchedTool = t;
+        break;
+      }
+    }
+    return _buildGridIcon(
+      item.name,
+      matchedTool?.icon ?? _classIcon(item.iconName),
+      AppColors.navyMid,
+      15,
+    );
+  }
+
+  Widget _quickNavSection(String heading, List<Widget> chips) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          heading.toUpperCase(),
+          style: GoogleFonts.poppins(
+            fontSize: 10,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0.7,
+            color: const Color(0xFF64748B),
+          ),
+        ),
+        const SizedBox(height: 7),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: chips,
+        ),
+      ],
+    );
+  }
+
+  Widget _quickNavChip({
+    required Widget iconWidget,
+    required String label,
+    String? tag,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        hoverColor: const Color(0xFFEFF6FF),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 26,
+                height: 26,
+                decoration: BoxDecoration(
+                  color: AppColors.navyDark.withValues(alpha: 0.06),
+                  borderRadius: BorderRadius.circular(7),
+                ),
+                child: Center(child: iconWidget),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                label,
+                style: GoogleFonts.poppins(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.navyDark,
+                ),
+              ),
+              if (tag != null && tag.isNotEmpty) ...[
+                const SizedBox(width: 6),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE2E8F0).withValues(alpha: 0.7),
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                  child: Text(
+                    tag,
+                    style: GoogleFonts.poppins(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w500,
+                      color: const Color(0xFF475569),
                     ),
                   ),
                 ),
-              for (final item in matchingClassifications)
-                Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(AppRadius.md),
-                    onTap: () => _openClassificationItem(context, item),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: AppColors.navyDark,
-                        borderRadius: BorderRadius.circular(AppRadius.md),
-                        boxShadow: [
-                          BoxShadow(
-                            color: AppColors.navyDark.withValues(alpha: 0.2),
-                            blurRadius: 6,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            _classIcon(item.iconName) is IconData
-                                ? _classIcon(item.iconName) as IconData
-                                : Icons.folder_rounded,
-                            color: Colors.white,
-                            size: 15,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            TranslationHelper.translate(
-                                context, item.name.replaceAll('\n', ' ')),
-                            style: GoogleFonts.poppins(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
+              ],
             ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -3554,15 +3769,82 @@ class _HomeTabState extends State<_HomeTab> {
     return 'folder_special';
   }
 
+  /// The grid from the dashboard_tiles table, in its order. "Forms" is the one
+  /// tile the app adds itself, right after "Pending".
+  List<Classification> _tileClassifications() {
+    String norm(String s) =>
+        s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+
+    // Category behind a tile (RTI, History Sheeter, MPDA ...): by its code,
+    // else by its name; standalone rows first.
+    Map<String, dynamic>? categoryFor(String code, String label) {
+      final rows = [
+        ..._backendCategories.where((r) => r['group'] == null),
+        ..._backendCategories.where((r) => r['group'] != null),
+      ];
+      Map<String, dynamic>? row;
+      if (code.isNotEmpty) {
+        for (final r in rows) {
+          if ((r['category_code']?.toString() ?? '').toUpperCase() ==
+              code.toUpperCase()) {
+            row = r;
+            break;
+          }
+        }
+      }
+      if (row == null) {
+        final n = norm(label);
+        for (final r in rows) {
+          if (norm(r['category_name']?.toString() ?? '') == n) {
+            row = r;
+            break;
+          }
+        }
+      }
+      return row;
+    }
+
+    final items = <Classification>[];
+    for (final t in _dashboardTiles) {
+      final label = t['label']?.toString() ?? '';
+      final moduleKey = t['module_key']?.toString() ?? '';
+      if (label.isEmpty || moduleKey.isEmpty) continue;
+      final code = t['category_code']?.toString();
+      final linkedName = t['category_name']?.toString().trim() ?? '';
+      // The tile's category link (category_id); a backend without it gives
+      // only the code, so look the category up by code or name.
+      final category = t['category_id'] != null
+          ? null
+          : (code == null ? null : categoryFor(code, label));
+      items.add(Classification(
+        label,
+        t['icon']?.toString() ?? '',
+        moduleKey,
+        categoryId:
+            t['category_id'] ?? category?['category_id'] ?? category?['id'],
+        categoryCode: category?['category_code']?.toString() ?? code,
+        categoryName: linkedName.isNotEmpty
+            ? linkedName
+            : category?['category_name']?.toString(),
+      ));
+    }
+
+    final forms =
+        Classification.statsGroup.firstWhere((c) => c.name == 'Forms');
+    final pendingAt = items.indexWhere((c) => c.moduleKey == 'pending');
+    items.insert(pendingAt == -1 ? 0 : pendingAt + 1, forms);
+    return items;
+  }
+
   Widget _buildThreePartClassification(bool isWide) {
     final width = MediaQuery.of(context).size.width;
 
     int cols = 4;
-    if (width > 1200) {
+    if (width > 1250) {
       cols = 10;
-    } else if (width > 900) {
+    } else if (width > 1000) {
       cols = 8;
-    } else if (width > 600) {
+    } else if (width > 700) {
       cols = 6;
     }
 
@@ -3734,339 +4016,275 @@ class _HomeTabState extends State<_HomeTab> {
     ];
     // Sections keep their order but flow on continuously, so no row is left
     // half empty; the grid is split into blocks of three rows.
-    final displayItems = [for (final section in sections) ...section];
+    final displayItems = _dashboardTiles.isNotEmpty
+        ? _tileClassifications()
+        : [for (final section in sections) ...section];
     final List<List<Classification>> groups = [];
     for (int i = 0; i < displayItems.length; i += itemsPerGroup) {
       groups.add(displayItems.sublist(
           i, (i + itemsPerGroup).clamp(0, displayItems.length)));
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(AppRadius.xl),
-            border: Border.all(color: AppColors.lightBorder, width: 1.5),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.06),
-                blurRadius: 14,
-                offset: const Offset(0, 5),
-              ),
-            ],
+    final listCols =
+        width > 1150 ? 4 : (width > 850 ? 3 : (width > 550 ? 2 : 1));
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(AppRadius.xl),
+        border: Border.all(color: AppColors.lightBorder, width: 1.5),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.06),
+            blurRadius: 14,
+            offset: const Offset(0, 5),
           ),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              children: List.generate(groups.length, (gi) {
-                final group = groups[gi];
-                final isLast = gi == groups.length - 1;
-                return Column(
-                  children: [
-                    GridView.builder(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: cols,
-                        childAspectRatio: isWide ? 0.77 : 0.73,
-                        mainAxisSpacing: 10,
-                        crossAxisSpacing: 10,
+        ],
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: _isTileListView
+            ? GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: listCols,
+                  mainAxisExtent: 48,
+                  mainAxisSpacing: 8,
+                  crossAxisSpacing: 8,
+                ),
+                itemCount: displayItems.length,
+                itemBuilder: (context, i) =>
+                    _buildClassificationListItem(context, displayItems[i]),
+              )
+            : Column(
+                children: List.generate(groups.length, (gi) {
+                  final group = groups[gi];
+                  final isLast = gi == groups.length - 1;
+                  return Column(
+                    children: [
+                      GridView.builder(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: cols,
+                          childAspectRatio: isWide ? 0.85 : 0.78,
+                          mainAxisSpacing: 10,
+                          crossAxisSpacing: 10,
+                        ),
+                        itemCount: group.length,
+                        itemBuilder: (context, i) {
+                          return _buildClassificationGridItem(
+                              context, group[i]);
+                        },
                       ),
-                      itemCount: group.length,
-                      itemBuilder: (context, i) {
-                        return _buildClassificationGridItem(context, group[i]);
-                      },
-                    ),
-                    if (!isLast) ...[
-                      const SizedBox(height: 10),
-                      const Divider(
-                          height: 1,
-                          thickness: 1,
-                          color: AppColors.lightBorder),
-                      const SizedBox(height: 10),
+                      if (!isLast) ...[
+                        const SizedBox(height: 10),
+                        const Divider(
+                            height: 1,
+                            thickness: 1,
+                            color: AppColors.lightBorder),
+                        const SizedBox(height: 10),
+                      ],
                     ],
-                  ],
-                );
-              }),
-            ),
-          ),
-        ),
-      ],
+                  );
+                }),
+              ),
+      ),
     );
   }
 
-  void _openClassificationItem(BuildContext context, Classification item) {
+  Widget _viewModeButton({
+    required IconData icon,
+    required String label,
+    required bool isSelected,
+    required VoidCallback onTap,
+  }) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: isSelected ? AppColors.navyMid : Colors.transparent,
+            borderRadius: BorderRadius.circular(7),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 15,
+                color: isSelected ? Colors.white : AppColors.lightSubText,
+              ),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: GoogleFonts.poppins(
+                  fontSize: 11.5,
+                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                  color: isSelected ? Colors.white : AppColors.lightSubText,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildClassificationListItem(
+      BuildContext context, Classification item) {
     final label = item.name.replaceAll('\n', ' ');
-    if (label.toUpperCase() == 'ITSSO') {
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: const ItssoHubScreen(stationName: 'All Stations'),
-        ),
-      );
-      return;
-    }
-    if (label.toUpperCase() == DarIradScreen.title) {
-      // Two tabs: DAR and IRAD
-      final auth = context.read<AuthProvider>();
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: DarIradScreen(stationName: auth.stationName),
-        ),
-      );
-      return;
-    }
-    if (label.toUpperCase() == 'DAR' || item.moduleKey.toLowerCase() == 'dar') {
-      final auth = context.read<AuthProvider>();
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: DarHubScreen(stationName: auth.stationName),
-        ),
-      );
-      return;
-    }
-    if (label.toUpperCase() == 'IRAD' ||
-        label.toUpperCase() == 'IRDA' ||
-        item.moduleKey.toLowerCase() == 'irad' ||
-        item.moduleKey.toLowerCase() == 'irda') {
-      final auth = context.read<AuthProvider>();
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: IradHubScreen(stationName: auth.stationName),
-        ),
-      );
-      return;
-    }
-    if (item.name == 'I to V') {
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: const FormIVSelectionScreen(
-            mode: FormIVSelectionMode.browse,
-          ),
-        ),
-      );
-    } else if (item.name == 'VI') {
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: const FormVISelectionScreen(
-            mode: FormVISelectionMode.browse,
-          ),
-        ),
-      );
-    } else if (item.name == 'Forms') {
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: const ModuleHubScreen(
-            moduleLabel: 'Forms',
-            moduleKey: 'form_1_5',
-            readOnly: true,
-          ),
-        ),
-      );
-    } else if (item.name == 'Pending') {
-      final auth = context.read<AuthProvider>();
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: PendingHubScreen(stationName: auth.stationName),
-        ),
-      );
-    } else if (item.name == 'Undetected' || item.moduleKey == 'undetected') {
-      final auth = context.read<AuthProvider>();
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: UndetectedHubScreen(stationName: auth.stationName),
-        ),
-      );
-    } else if (item.name == 'Detected') {
-      final auth = context.read<AuthProvider>();
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: DetectedHubScreen(stationName: auth.stationName),
-        ),
-      );
-    } else if (item.name == 'Disposal') {
-      final auth = context.read<AuthProvider>();
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: DisposalSelectionScreen(stationName: auth.stationName),
-        ),
-      );
-    } else if (item.name == 'Arrested') {
-      final auth = context.read<AuthProvider>();
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: ArrestedHubScreen(stationName: auth.stationName),
-        ),
-      );
-    } else if (item.name == 'Repeat Offender') {
-      final auth = context.read<AuthProvider>();
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: RepeatOffenderSummaryScreen(stationName: auth.stationName),
-        ),
-      );
-    } else if (item.name == 'NAFIS' ||
-        item.name == NafisFingerprintScreen.title ||
-        item.moduleKey == 'nafis') {
-      // Two tabs: NAFIS and Fingerprint
-      final auth = context.read<AuthProvider>();
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: NafisFingerprintScreen(stationName: auth.stationName),
-        ),
-      );
-    } else if (item.name == 'E-Learning' ||
-        item.moduleKey == 'elearning' ||
-        item.name == 'E Learning') {
-      final auth = context.read<AuthProvider>();
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: ELearningScreen(stationName: auth.stationName),
-        ),
-      );
-    } else if (label.toLowerCase() == 'licence' ||
-        label.toLowerCase() == 'license' ||
-        item.name.toLowerCase() == 'licence' ||
-        item.name.toLowerCase() == 'license' ||
-        item.moduleKey == 'licence') {
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: LicenceHubScreen(stationName: widget.auth.stationName),
-        ),
-      );
-    } else if (label.toLowerCase().contains('passport') ||
-        item.name.toLowerCase().contains('passport') ||
-        item.moduleKey == 'passport') {
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: PassportLicenceScreen(stationName: widget.auth.stationName),
-        ),
-      );
-    } else if (item.moduleKey == 'service_tool' ||
-        ServiceData.dashboardTools.any((t) =>
-            t.label.toLowerCase() == label.toLowerCase() ||
-            (t.moduleKey != null && t.moduleKey == item.moduleKey))) {
-      CategoryNavigationHelper.handleDashboardCategoryTap(
-        context: context,
-        categoryName: item.name,
-        moduleKey: item.moduleKey,
-        categoryId: item.categoryId,
-        categoryCode: item.categoryCode,
-        readOnly: false,
-      );
-    } else if (item.moduleKey == 'chain_snatching') {
-      // Same tab, case list and form as inside "1 to 5"
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: const FormIVSelectionScreen(
-            openCategory: 'Chain Snatching',
-            customTitle: 'Chain Snatching',
-            mode: FormIVSelectionMode.browse,
-          ),
-        ),
-      );
-    } else if (item.moduleKey == 'kidnapping') {
-      // The combined "Kidnapping/Missing" tab of "1 to 5"
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: const FormIVSelectionScreen(
-            openCategory: 'Kidnapping/Missing',
-            customTitle: 'Kidnapping/Missing',
-            mode: FormIVSelectionMode.browse,
-          ),
-        ),
-      );
-    } else if (CategorySubtabsScreen.forTile(item.moduleKey) != null) {
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-            page: CategorySubtabsScreen.forTile(item.moduleKey)!),
-      );
-    } else if (item.moduleKey == 'hurt' || item.name == 'Hurt') {
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: const HurtCasesScreen(),
-        ),
-      );
-    } else if (item.moduleKey == 'absconded' || item.name == 'Absconded') {
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: AbscondedHubScreen(stationName: widget.auth.stationName),
-        ),
-      );
-    } else if (item.moduleKey == 'juvenile' || item.name == 'Juvenile') {
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: JuvenileHubScreen(stationName: widget.auth.stationName),
-        ),
-      );
-    } else if (item.moduleKey == 'victim' || item.name == 'Victim') {
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: VictimHubScreen(stationName: widget.auth.stationName),
-        ),
-      );
-    } else if (item.moduleKey == 'muddemal' || item.name == 'Muddemal') {
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: const MuddemalMainScreen(),
-        ),
-      );
-    } else {
-      final isStatsItem = [
-        'Monthly',
-        'Pending',
-        'Disposal',
-        'Sam/Warrant',
-        'Sam Warrant'
-      ].contains(item.name);
-      if (isStatsItem) {
-        Navigator.push(
-          context,
-          AppTheme.fadeSlideRoute(
-            page: ModuleHubScreen(
-              moduleLabel: item.name.replaceAll('\n', ' '),
-              moduleKey: item.moduleKey,
-              readOnly: true,
-            ),
-          ),
-        );
-      } else {
-        CategoryNavigationHelper.handleDashboardCategoryTap(
-          context: context,
-          categoryName: item.name,
-          moduleKey: item.moduleKey,
-          categoryId: item.categoryId,
-          categoryCode: item.categoryCode,
-          readOnly: false,
-        );
+    ServiceData? matchedTool;
+    for (final t in ServiceData.dashboardTools) {
+      if (t.label.toLowerCase() == label.toLowerCase() ||
+          (t.moduleKey != null && t.moduleKey == item.moduleKey)) {
+        matchedTool = t;
+        break;
       }
     }
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: Material(
+        color: Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: const BorderSide(color: AppColors.lightBorder),
+        ),
+        child: InkWell(
+          onTap: () => _openClassificationItem(context, item),
+          borderRadius: BorderRadius.circular(10),
+          hoverColor: AppColors.navyMid.withValues(alpha: 0.06),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+            child: Row(
+              children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: AppColors.navyDark.withValues(alpha: 0.06),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Center(
+                    child: _buildGridIcon(
+                      item.name,
+                      matchedTool?.icon ?? _classIcon(item.iconName),
+                      AppColors.navyMid,
+                      18,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    TranslationHelper.translate(context, label),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.poppins(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.navyDark,
+                    ),
+                  ),
+                ),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  size: 16,
+                  color: AppColors.lightSubText,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Opens a dashboard tile. The screen is chosen by the tile's module_key
+  /// (dashboard_tiles.module_key), never by its label, so a label renamed in
+  /// the database cannot change or break where a tile goes. "Forms" is the
+  /// one tile built into the app.
+  void _openClassificationItem(BuildContext context, Classification item) {
+    final label = item.name.replaceAll('\n', ' ');
+    final station = widget.auth.stationName;
+    void open(Widget page) =>
+        Navigator.push(context, AppTheme.fadeSlideRoute(page: page));
+
+    if (item.name == 'Forms') {
+      open(const ModuleHubScreen(
+        moduleLabel: 'Forms',
+        moduleKey: 'form_1_5',
+        readOnly: true,
+      ));
+      return;
+    }
+
+    final page = switch (item.moduleKey) {
+      'monthly' || 'sam_warrant' => ModuleHubScreen(
+          moduleLabel: label,
+          moduleKey: item.moduleKey,
+          readOnly: true,
+        ),
+      'pending' => PendingHubScreen(stationName: station),
+      'detected' => DetectedHubScreen(stationName: station),
+      'undetected' => UndetectedHubScreen(stationName: station),
+      'disposal' => DisposalSelectionScreen(stationName: station),
+      'form_1_5' =>
+        const FormIVSelectionScreen(mode: FormIVSelectionMode.browse),
+      'form_6' => const FormVISelectionScreen(mode: FormVISelectionMode.browse),
+      'chain_snatching' => const FormIVSelectionScreen(
+          openCategory: 'Chain Snatching',
+          customTitle: 'Chain Snatching',
+          mode: FormIVSelectionMode.browse,
+        ),
+      'kidnapping' => const FormIVSelectionScreen(
+          openCategory: 'Kidnapping/Missing',
+          customTitle: 'Kidnapping/Missing',
+          mode: FormIVSelectionMode.browse,
+        ),
+      'hurt' => const HurtCasesScreen(),
+      'arrested' => ArrestedHubScreen(stationName: station),
+      'absconded' => AbscondedHubScreen(stationName: station),
+      'juvenile' => JuvenileHubScreen(stationName: station),
+      'victim' => VictimHubScreen(stationName: station),
+      'muddemal' => const MuddemalMainScreen(),
+      'passport' => PassportLicenceScreen(stationName: station),
+      'licence' || 'license' => LicenceHubScreen(stationName: station),
+      'repeat_offender' => RepeatOffenderSummaryScreen(stationName: station),
+      'itsso' => const ItssoHubScreen(stationName: 'All Stations'),
+      'nafis' => NafisFingerprintScreen(stationName: station),
+      'dar' => DarIradScreen(stationName: station),
+      'irad' || 'irda' => IradHubScreen(stationName: station),
+      'elearning' => ELearningScreen(stationName: station),
+      _ => null,
+    };
+    if (page != null) {
+      open(page);
+      return;
+    }
+
+    // Tiles with sub-tabs (Murder, Dacoity, Cheating, or any tile given
+    // "1 to 5" sub-tabs in dashboard_subtabs)
+    final subtabs = CategorySubtabsScreen.forTile(item.moduleKey, title: label);
+    if (subtabs != null) {
+      open(subtabs);
+      return;
+    }
+
+    // All remaining case categories and dashboard tools (POCSO, RTI, MPDA, N.C, Tadipar ...)
+    CategoryNavigationHelper.handleDashboardCategoryTap(
+      context: context,
+      categoryName: item.categoryName ?? item.name,
+      moduleKey: item.moduleKey,
+      categoryId: item.categoryId,
+      categoryCode: item.categoryCode,
+      readOnly: false,
+    );
   }
 
   Widget _buildClassificationGridItem(
@@ -4081,55 +4299,63 @@ class _HomeTabState extends State<_HomeTab> {
       }
     }
 
-    return GestureDetector(
-      onTap: () => _openClassificationItem(context, item),
-      child: Column(
-        children: [
-          Expanded(
-            child: Container(
-              decoration: BoxDecoration(
-                color: AppColors.navyDark.withValues(alpha: 0.06),
-                borderRadius: BorderRadius.circular(AppRadius.md),
-                border: Border.all(color: AppColors.lightBorder),
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () => _openClassificationItem(context, item),
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          hoverColor: AppColors.navyMid.withValues(alpha: 0.06),
+          child: Column(
+            children: [
+              Expanded(
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: AppColors.navyDark.withValues(alpha: 0.05),
+                    borderRadius: BorderRadius.circular(AppRadius.md),
+                    border: Border.all(color: AppColors.lightBorder),
+                  ),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final side = constraints.maxWidth < constraints.maxHeight
+                          ? constraints.maxWidth
+                          : constraints.maxHeight;
+                      final baseSize = (side * 0.44).clamp(18.0, 30.0);
+                      return Center(
+                        child: _buildGridIcon(
+                            item.name,
+                            matchedTool?.icon ?? _classIcon(item.iconName),
+                            AppColors.navyMid,
+                            baseSize),
+                      );
+                    },
+                  ),
+                ),
               ),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final side = constraints.maxWidth < constraints.maxHeight
-                      ? constraints.maxWidth
-                      : constraints.maxHeight;
-                  final baseSize = (side * 0.44).clamp(18.0, 30.0);
-                  return Center(
-                    child: _buildGridIcon(
-                        item.name,
-                        matchedTool?.icon ?? _classIcon(item.iconName),
-                        AppColors.navyMid,
-                        baseSize),
-                  );
-                },
+              const SizedBox(height: 6),
+              // Fixed two-line label area: one- and two-line labels take the same
+              // height, so every icon box in a row has the same size and position.
+              SizedBox(
+                height: MediaQuery.textScalerOf(context).scale(32.0),
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: Text(
+                    TranslationHelper.translate(context, item.name),
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.poppins(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                        height: 1.18,
+                        color: AppColors.lightText),
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
-          const SizedBox(height: 5),
-          // Fixed two-line label area: one- and two-line labels take the same
-          // height, so every icon box in a row has the same size and position.
-          SizedBox(
-            height: MediaQuery.textScalerOf(context).scale(34.0),
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: Text(
-                TranslationHelper.translate(context, item.name),
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.poppins(
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w500,
-                    height: 1.25,
-                    color: AppColors.lightText),
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -6075,7 +6301,12 @@ class _AddCaseBottomSheetState extends State<_AddCaseBottomSheet> {
 
   @override
   Widget build(BuildContext context) {
+    // Only case types whose dashboard tile is active (dashboard_tiles), so a
+    // tile hidden in the database is not offered here either
+    final activeKeys = _activeTileKeys;
     final filteredItems = Classification.addMenuAll
+        .where(
+            (item) => activeKeys == null || activeKeys.contains(item.moduleKey))
         .where((item) =>
             item.name.toLowerCase().contains(_searchQuery.toLowerCase()))
         .toList();
@@ -6316,133 +6547,286 @@ class _SearchModuleGroup extends StatelessWidget {
   Widget build(BuildContext context) {
     final shown = results.take(5).toList();
     final overflow = results.length - 5;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        GestureDetector(
-          onTap: () => CategoryNavigationHelper.handleDashboardCategoryTap(
-            context: context,
-            categoryName: moduleLabel,
-            moduleKey: moduleKey,
+    void openModule() => CategoryNavigationHelper.handleDashboardCategoryTap(
+          context: context,
+          categoryName: moduleLabel,
+          moduleKey: moduleKey,
+        );
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF0F172A).withValues(alpha: 0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
           ),
-          child: Container(
-            margin: const EdgeInsets.only(bottom: 8, top: 4),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              color: AppColors.navyMid.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(8),
-              border:
-                  Border.all(color: AppColors.navyMid.withValues(alpha: 0.2)),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(13),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Material(
+              color: const Color(0xFFF8FAFC),
+              child: InkWell(
+                onTap: openModule,
+                hoverColor: const Color(0xFFEFF6FF),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: const BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(color: Color(0xFFE2E8F0)),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 28,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEEF2FF),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Icon(
+                          Icons.folder_outlined,
+                          size: 15,
+                          color: AppColors.navyMid,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          moduleLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.poppins(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.navyDark,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEEF2FF),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          '${results.length} match${results.length == 1 ? '' : 'es'}',
+                          style: GoogleFonts.poppins(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.navyMid,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                        color: Color(0xFF64748B),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
-            child: Row(children: [
-              const Icon(Icons.folder_copy_rounded,
-                  size: 15, color: AppColors.goldPrimary),
-              const SizedBox(width: 8),
-              Text(moduleLabel.toUpperCase(),
-                  style: GoogleFonts.poppins(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1.2,
-                      color: AppColors.goldPrimary)),
-              const Spacer(),
-              Text('${results.length} match${results.length == 1 ? '' : 'es'}',
-                  style: GoogleFonts.poppins(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.lightSubText)),
-              const SizedBox(width: 4),
-              const Icon(Icons.arrow_forward_ios_rounded,
-                  size: 11, color: AppColors.goldPrimary),
-            ]),
-          ),
+            for (var i = 0; i < shown.length; i++) ...[
+              if (i > 0)
+                const Divider(
+                  height: 1,
+                  thickness: 1,
+                  color: Color(0xFFF1F5F9),
+                  indent: 58,
+                ),
+              _resultCard(context, shown[i], onTap: openModule),
+            ],
+            if (overflow > 0)
+              Material(
+                color: const Color(0xFFF8FAFC),
+                child: InkWell(
+                  onTap: openModule,
+                  hoverColor: const Color(0xFFEFF6FF),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 10),
+                    decoration: const BoxDecoration(
+                      border: Border(
+                        top: BorderSide(color: Color(0xFFE2E8F0)),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          'View $overflow more in $moduleLabel',
+                          style: GoogleFonts.poppins(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.navyMid,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        const Icon(
+                          Icons.arrow_forward_rounded,
+                          size: 14,
+                          color: AppColors.navyMid,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
-        ...shown.map((r) => _resultCard(context, r)),
-        if (overflow > 0)
-          GestureDetector(
-            onTap: () => CategoryNavigationHelper.handleDashboardCategoryTap(
-              context: context,
-              categoryName: moduleLabel,
-              moduleKey: moduleKey,
-            ),
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 12, left: 4),
-              child: Text('+ $overflow more in $moduleLabel →',
-                  style: GoogleFonts.poppins(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.goldPrimary)),
-            ),
-          ),
-        const SizedBox(height: 4),
-      ],
+      ),
     );
   }
 
-  Widget _resultCard(BuildContext context, SearchResult r) {
+  Widget _resultCard(BuildContext context, SearchResult r,
+      {required VoidCallback onTap}) {
     final record = r.record;
-    final sc = _statusColor(record.status);
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(color: AppColors.lightBorder),
-        boxShadow: [
-          BoxShadow(
-              color: Colors.black.withValues(alpha: 0.04),
-              blurRadius: 6,
-              offset: const Offset(0, 2))
-        ],
-      ),
-      child: Row(children: [
-        Expanded(
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(record.title,
-                style: GoogleFonts.poppins(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.navyDark),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis),
-            const SizedBox(height: 3),
-            Row(children: [
-              Text(record.caseNumber,
-                  style: GoogleFonts.poppins(
-                      fontSize: 11,
-                      color: AppColors.infoBlue,
-                      fontWeight: FontWeight.w600)),
-              const SizedBox(width: 8),
-              Text('• ${DateFormat('dd MMM yyyy').format(record.incidentDate)}',
-                  style: GoogleFonts.poppins(
-                      fontSize: 11, color: AppColors.lightSubText)),
-            ]),
-          ]),
-        ),
-        const SizedBox(width: 8),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          decoration: BoxDecoration(
-            color: sc.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: sc.withValues(alpha: 0.3)),
+    final statusLabel = record.status == 'Open' ? 'Pending' : record.status;
+    final sc = _statusColor(statusLabel);
+    return Material(
+      color: Colors.white,
+      child: InkWell(
+        onTap: onTap,
+        hoverColor: const Color(0xFFF8FAFC),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          child: Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: const Icon(
+                  Icons.description_outlined,
+                  size: 17,
+                  color: AppColors.navyMid,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      record.title,
+                      style: GoogleFonts.poppins(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.navyDark,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 3),
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 1.5),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFEFF6FF),
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                          child: Text(
+                            record.caseNumber,
+                            style: GoogleFonts.poppins(
+                              fontSize: 11,
+                              color: AppColors.navyMid,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        const Icon(
+                          Icons.calendar_today_rounded,
+                          size: 11,
+                          color: Color(0xFF94A3B8),
+                        ),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            DateFormat('dd MMM yyyy')
+                                .format(record.incidentDate),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.poppins(
+                              fontSize: 11,
+                              color: const Color(0xFF64748B),
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(
+                  color: sc.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: sc.withValues(alpha: 0.25)),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: sc,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      statusLabel,
+                      style: GoogleFonts.poppins(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: sc,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-          child: Text(record.status == 'Open' ? 'Pending' : record.status,
-              style: GoogleFonts.poppins(
-                  fontSize: 10, fontWeight: FontWeight.w700, color: sc)),
         ),
-      ]),
+      ),
     );
   }
 
   Color _statusColor(String status) {
     switch (status) {
       case 'Open':
+      case 'Pending':
         return AppColors.warningOrange;
       case 'Active':
         return AppColors.infoBlue;
       case 'Resolved':
+      case 'Detected':
+      case 'Disposal':
         return AppColors.successGreen;
       case 'Closed':
         return const Color(0xFF607D8B);

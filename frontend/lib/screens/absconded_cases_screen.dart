@@ -1,3 +1,6 @@
+// ignore_for_file: unused_element, unused_local_variable
+import '../widgets/modern_date_filter_calendar.dart';
+import '../widgets/modern_date_sort_button.dart';
 // lib/screens/absconded_cases_screen.dart
 // Absconded cases screen matching Form I-V style UI:
 // Status tabs (Total / Pending / Disposal), Date Calendar picker & sort,
@@ -259,7 +262,7 @@ class _AbscondedCasesScreenState extends State<AbscondedCasesScreen> {
                                       'Filter cases by date and change sort order',
                                     ),
                                     style: GoogleFonts.poppins(
-                                      fontSize: 11.5,
+                                      fontSize: 12.0,
                                       color: AppColors.lightSubText,
                                     ),
                                   ),
@@ -580,7 +583,7 @@ class _AbscondedCasesScreenState extends State<AbscondedCasesScreen> {
                                     'Clear Filter',
                                   ),
                                   style: GoogleFonts.poppins(
-                                    fontSize: 12.5,
+                                    fontSize: 12.0,
                                     fontWeight: FontWeight.w600,
                                     color: Colors.red.shade700,
                                   ),
@@ -644,7 +647,7 @@ class _AbscondedCasesScreenState extends State<AbscondedCasesScreen> {
         child: Text(
           TranslationHelper.translate(context, label),
           style: GoogleFonts.poppins(
-            fontSize: 11.5,
+            fontSize: 12.0,
             fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
             color: isSelected ? Colors.white : AppColors.navyDark,
           ),
@@ -695,7 +698,7 @@ class _AbscondedCasesScreenState extends State<AbscondedCasesScreen> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.poppins(
-                      fontSize: 11.5,
+                      fontSize: 12.0,
                       fontWeight:
                           isSelected ? FontWeight.w700 : FontWeight.w500,
                       color: isSelected
@@ -771,92 +774,44 @@ class _AbscondedCasesScreenState extends State<AbscondedCasesScreen> {
     _openForm();
   }
 
-  Widget _buildDateAndSortControls() {
-    final hasDateFilter = _selectedDateRange != null;
-    final dateText = hasDateFilter
-        ? (_datePresetLabel ?? _formatDateRangeShort(_selectedDateRange!))
-        : TranslationHelper.translate(context, 'Date Filter');
-
+  Widget _buildDateAndSortControls(List<ModuleRecord> records) {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Calendar Date Picker Button
-        InkWell(
-          onTap: _showDateFilterDialog,
-          borderRadius: BorderRadius.circular(8),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 150),
-            padding: EdgeInsets.fromLTRB(
-              hasDateFilter ? 8 : 10,
-              6,
-              hasDateFilter ? 4 : 10,
-              6,
-            ),
-            decoration: BoxDecoration(
-              color: hasDateFilter ? const Color(0xFFE8F1FC) : Colors.white,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: hasDateFilter
-                    ? const Color(0xFF1976D2)
-                    : const Color(0xFFCBD5E1),
-                width: hasDateFilter ? 1.3 : 1.0,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: hasDateFilter
-                      ? const Color(0xFF1976D2).withValues(alpha: 0.12)
-                      : Colors.black.withValues(alpha: 0.02),
-                  blurRadius: 4,
-                  offset: const Offset(0, 1),
-                ),
-              ],
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.calendar_month_rounded,
-                  size: 15,
-                  color: hasDateFilter
-                      ? const Color(0xFF1976D2)
-                      : AppColors.navyMid,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  dateText,
-                  style: GoogleFonts.poppins(
-                    fontSize: 12,
-                    fontWeight:
-                        hasDateFilter ? FontWeight.w600 : FontWeight.w500,
-                    color: hasDateFilter
-                        ? const Color(0xFF1976D2)
-                        : AppColors.navyDark,
-                  ),
-                ),
-                if (hasDateFilter) ...[
-                  const SizedBox(width: 4),
-                  InkWell(
-                    onTap: _clearDateFilter,
-                    borderRadius: BorderRadius.circular(12),
-                    child: Padding(
-                      padding: const EdgeInsets.all(2),
-                      child: Icon(
-                        Icons.close_rounded,
-                        size: 14,
-                        color: Colors.red.shade700,
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
+        // Modern Calendar Date Filter Popover (Today, Range, Custom)
+        ModernDateFilterCalendar(
+          selectedDateRange: _selectedDateRange,
+          datePresetLabel: _datePresetLabel,
+          activeDates: records.map(_recordTargetDate).toSet(),
+          onDateRangeChanged: (range) {
+            setState(() {
+              _selectedDateRange = range;
+              if (range == null) _datePresetLabel = null;
+            });
+          },
+          onPresetLabelChanged: (preset) {
+            setState(() {
+              _datePresetLabel = preset;
+            });
+          },
+          isNewestFirst: _dateSortOrder == FormIVDateSortOrder.newestFirst,
+          onSortOrderChanged: (newest) {
+            setState(() {
+              _dateSortOrder = newest
+                  ? FormIVDateSortOrder.newestFirst
+                  : FormIVDateSortOrder.oldestFirst;
+            });
+          },
         ),
         const SizedBox(width: 8),
 
-        // Sort by Date Toggle & Menu Button
-        PopupMenuButton<String>(
-          tooltip: TranslationHelper.translate(context, 'Sort by Date'),
+        // Modern Date Sort Button
+        ModernDateSortButton(
+          selectedKey: _dateField == FormIVDateField.createdAt
+              ? 'newest_created'
+              : (_dateSortOrder == FormIVDateSortOrder.newestFirst
+                  ? 'newest_incident'
+                  : 'oldest_incident'),
           onSelected: (val) {
             setState(() {
               switch (val) {
@@ -872,140 +827,9 @@ class _AbscondedCasesScreenState extends State<AbscondedCasesScreen> {
                   _dateField = FormIVDateField.createdAt;
                   _dateSortOrder = FormIVDateSortOrder.newestFirst;
                   break;
-                case 'oldest_created':
-                  _dateField = FormIVDateField.createdAt;
-                  _dateSortOrder = FormIVDateSortOrder.oldestFirst;
-                  break;
               }
             });
           },
-          itemBuilder: (context) => [
-            PopupMenuItem(
-              value: 'newest_incident',
-              child: Row(
-                children: [
-                  Icon(
-                    _dateField == FormIVDateField.incidentDate &&
-                            _dateSortOrder == FormIVDateSortOrder.newestFirst
-                        ? Icons.check_circle_rounded
-                        : Icons.radio_button_unchecked_rounded,
-                    size: 16,
-                    color: const Color(0xFF1976D2),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Incident Date (Newest first)',
-                    style: GoogleFonts.poppins(fontSize: 12),
-                  ),
-                ],
-              ),
-            ),
-            PopupMenuItem(
-              value: 'oldest_incident',
-              child: Row(
-                children: [
-                  Icon(
-                    _dateField == FormIVDateField.incidentDate &&
-                            _dateSortOrder == FormIVDateSortOrder.oldestFirst
-                        ? Icons.check_circle_rounded
-                        : Icons.radio_button_unchecked_rounded,
-                    size: 16,
-                    color: const Color(0xFF1976D2),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Incident Date (Oldest first)',
-                    style: GoogleFonts.poppins(fontSize: 12),
-                  ),
-                ],
-              ),
-            ),
-            const PopupMenuDivider(),
-            PopupMenuItem(
-              value: 'newest_created',
-              child: Row(
-                children: [
-                  Icon(
-                    _dateField == FormIVDateField.createdAt &&
-                            _dateSortOrder == FormIVDateSortOrder.newestFirst
-                        ? Icons.check_circle_rounded
-                        : Icons.radio_button_unchecked_rounded,
-                    size: 16,
-                    color: const Color(0xFF1976D2),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Filing Date (Newest first)',
-                    style: GoogleFonts.poppins(fontSize: 12),
-                  ),
-                ],
-              ),
-            ),
-            PopupMenuItem(
-              value: 'oldest_created',
-              child: Row(
-                children: [
-                  Icon(
-                    _dateField == FormIVDateField.createdAt &&
-                            _dateSortOrder == FormIVDateSortOrder.oldestFirst
-                        ? Icons.check_circle_rounded
-                        : Icons.radio_button_unchecked_rounded,
-                    size: 16,
-                    color: const Color(0xFF1976D2),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Filing Date (Oldest first)',
-                    style: GoogleFonts.poppins(fontSize: 12),
-                  ),
-                ],
-              ),
-            ),
-          ],
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: const Color(0xFFCBD5E1)),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.02),
-                  blurRadius: 4,
-                  offset: const Offset(0, 1),
-                ),
-              ],
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  _dateSortOrder == FormIVDateSortOrder.newestFirst
-                      ? Icons.arrow_downward_rounded
-                      : Icons.arrow_upward_rounded,
-                  size: 14,
-                  color: AppColors.navyMid,
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  _dateSortOrder == FormIVDateSortOrder.newestFirst
-                      ? TranslationHelper.translate(context, 'Newest')
-                      : TranslationHelper.translate(context, 'Oldest'),
-                  style: GoogleFonts.poppins(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.navyDark,
-                  ),
-                ),
-                const SizedBox(width: 2),
-                const Icon(
-                  Icons.arrow_drop_down_rounded,
-                  size: 16,
-                  color: AppColors.lightSubText,
-                ),
-              ],
-            ),
-          ),
         ),
       ],
     );
@@ -1013,9 +837,7 @@ class _AbscondedCasesScreenState extends State<AbscondedCasesScreen> {
 
   Widget _buildActiveDateFilterBanner(int count) {
     if (_selectedDateRange == null) return const SizedBox.shrink();
-    final fieldName = _dateField == FormIVDateField.incidentDate
-        ? TranslationHelper.translate(context, 'incident date')
-        : TranslationHelper.translate(context, 'registration date');
+
     final label =
         _datePresetLabel ?? _formatDateRangeShort(_selectedDateRange!);
 
@@ -1037,9 +859,9 @@ class _AbscondedCasesScreenState extends State<AbscondedCasesScreen> {
           const SizedBox(width: 6),
           Expanded(
             child: Text(
-              'Filtered by $fieldName: $label ($count cases found)',
+              'Filtered by date: $label ($count cases found)',
               style: GoogleFonts.poppins(
-                fontSize: 11.5,
+                fontSize: 12.0,
                 fontWeight: FontWeight.w500,
                 color: const Color(0xFF1E40AF),
               ),
@@ -1103,7 +925,7 @@ class _AbscondedCasesScreenState extends State<AbscondedCasesScreen> {
             Text(
               TranslationHelper.translate(context, 'Crime Head:'),
               style: GoogleFonts.poppins(
-                fontSize: 11.5,
+                fontSize: 12.0,
                 fontWeight: FontWeight.w600,
                 color: AppColors.lightSubText,
               ),
@@ -1159,7 +981,7 @@ class _AbscondedCasesScreenState extends State<AbscondedCasesScreen> {
             Text(
               transLabel,
               style: GoogleFonts.poppins(
-                fontSize: 11.5,
+                fontSize: 12.0,
                 fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
                 color: isSelected ? Colors.white : AppColors.navyDark,
               ),
@@ -1216,26 +1038,9 @@ class _AbscondedCasesScreenState extends State<AbscondedCasesScreen> {
         title: TranslationHelper.translate(context, 'Absconded'),
         subtitle: subtitle,
         actionWidget: _showNewCaseFab
-            ? ElevatedButton.icon(
+            ? ModuleHubScreenAppBar.buildAddCaseButton(
+                context: context,
                 onPressed: _onNewCase,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.navyMid,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
-                icon: const Icon(Icons.add_rounded, size: 16),
-                label: Text(
-                  TranslationHelper.translate(context, 'Add Case'),
-                  style: GoogleFonts.poppins(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
               )
             : null,
         onBackPressed: () => Navigator.pop(context),
@@ -1299,7 +1104,7 @@ class _AbscondedCasesScreenState extends State<AbscondedCasesScreen> {
                   ),
                 ),
                 const Spacer(),
-                _buildDateAndSortControls(),
+                _buildDateAndSortControls(statusRecords),
               ],
             ),
           ),

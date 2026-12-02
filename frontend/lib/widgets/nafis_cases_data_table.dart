@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../modules/core/models/base_record.dart';
 import '../services/backend_case_service.dart';
+import '../theme/app_theme.dart';
 import '../utils/excel_export_helper.dart';
 import 'send_reminder_dialog.dart';
 
@@ -31,30 +32,41 @@ class NAFISCasesDataTable extends StatelessWidget {
       builder: (context, constraints) {
         final w = constraints.maxWidth;
         final isMobile = w < 880;
-        final double tableWidth = math.max(w, 880.0);
-        final double cellFontSize = isMobile ? 12.0 : 13.0;
-        final double headerFontSize = isMobile ? 12.0 : 13.5;
-        final double hPad = isMobile ? 10.0 : 14.0;
-        final double vPad = isMobile ? 10.0 : 12.0;
+        final double cellFontSize = w < 360 ? 9.5 : (w < 420 ? 10.5 : 11.5);
+        final double headerFontSize = w < 360 ? 9.5 : (w < 420 ? 10.5 : 11.5);
+        const double hPad = 8.0;
+        const double vPad = 8.0;
+
+        final double col0W = isMobile ? 56.0 : 65.0;
+        final double col1W = isMobile ? 140.0 : 155.0;
+        final double col2W = isMobile ? 100.0 : 110.0;
+        final double col3W = isMobile ? 125.0 : 140.0;
+        final double col4W = isMobile ? 120.0 : 130.0;
+        final double col5W = isMobile ? 135.0 : 150.0;
+        final double col6W = isMobile ? 96.0 : 105.0;
+        final double col7W = isMobile ? 120.0 : 130.0;
+
+        final double totalColumnsWidth =
+            col0W + col1W + col2W + col3W + col4W + col5W + col6W + col7W;
+        final double tableWidth = math.max(w, totalColumnsWidth);
 
         Widget headerCell(String s, {Alignment align = Alignment.centerLeft}) =>
             Container(
               padding:
-                  EdgeInsets.symmetric(horizontal: hPad, vertical: vPad + 2),
+                  const EdgeInsets.symmetric(horizontal: hPad, vertical: 9),
+              color: AppColors.navyMid,
               alignment: align,
               child: Text(
                 s,
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.ellipsis,
+                softWrap: true,
                 textAlign: align == Alignment.center
                     ? TextAlign.center
                     : TextAlign.left,
                 style: GoogleFonts.poppins(
                   fontSize: headerFontSize,
-                  fontWeight: FontWeight.w600,
-                  color:
-                      const Color(0xFF1E293B), // Navy/Slate matching screenshot
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                  height: 1.15,
                 ),
               ),
             );
@@ -67,19 +79,27 @@ class NAFISCasesDataTable extends StatelessWidget {
           int? maxLines,
           VoidCallback? onTap,
         }) {
+          final trimmed = s.trim();
+          final isDash = trimmed == '—' || trimmed == '-' || trimmed.isEmpty;
+          final display = trimmed.isEmpty || trimmed == '-' ? '—' : s;
           final content = Container(
-            padding: EdgeInsets.symmetric(horizontal: hPad, vertical: vPad),
+            padding:
+                const EdgeInsets.symmetric(horizontal: hPad, vertical: vPad),
             alignment: align,
             child: Text(
-              s,
-              maxLines: maxLines ?? 3,
+              display,
+              maxLines: maxLines ?? 2,
               overflow: TextOverflow.ellipsis,
               textAlign:
                   align == Alignment.center ? TextAlign.center : TextAlign.left,
               style: GoogleFonts.poppins(
                 fontSize: cellFontSize,
-                fontWeight: fontWeight ?? FontWeight.w400,
-                color: textColor ?? const Color(0xFF334155),
+                fontWeight:
+                    isDash ? FontWeight.w400 : (fontWeight ?? FontWeight.w500),
+                color: isDash
+                    ? const Color(0xFF94A3B8)
+                    : (textColor ?? AppColors.navyDark),
+                height: 1.15,
               ),
             ),
           );
@@ -97,7 +117,7 @@ class NAFISCasesDataTable extends StatelessWidget {
           final text = label ?? (isPending ? 'Pending' : 'Done');
           return Center(
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
                 color: isPending
                     ? const Color(0xFFEF4444)
@@ -108,8 +128,8 @@ class NAFISCasesDataTable extends StatelessWidget {
                 text,
                 textAlign: TextAlign.center,
                 style: GoogleFonts.poppins(
-                  fontSize: cellFontSize - 1.0,
-                  fontWeight: FontWeight.w700,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
                   color: Colors.white,
                 ),
               ),
@@ -121,11 +141,11 @@ class NAFISCasesDataTable extends StatelessWidget {
           if (!isPending) {
             return Center(
               child: Text(
-                '-',
+                '—',
                 style: GoogleFonts.poppins(
-                  fontSize: cellFontSize + 2,
-                  fontWeight: FontWeight.w500,
-                  color: const Color(0xFF64748B),
+                  fontSize: cellFontSize,
+                  fontWeight: FontWeight.w400,
+                  color: const Color(0xFF94A3B8),
                 ),
               ),
             );
@@ -142,7 +162,7 @@ class NAFISCasesDataTable extends StatelessWidget {
                 foregroundColor: Colors.white,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
-                minimumSize: const Size(88, 30),
+                minimumSize: const Size(84, 28),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(20),
                 ),
@@ -180,8 +200,8 @@ class NAFISCasesDataTable extends StatelessWidget {
                 'Remind to IO',
                 maxLines: 1,
                 style: GoogleFonts.poppins(
-                  fontSize: cellFontSize - 1.0,
-                  fontWeight: FontWeight.bold,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ),
@@ -189,36 +209,36 @@ class NAFISCasesDataTable extends StatelessWidget {
         }
 
         final columnWidths = isMobile
-            ? const <int, TableColumnWidth>{
-                0: FixedColumnWidth(64), // Sr. No.
-                1: FixedColumnWidth(160), // Accused Name
-                2: FixedColumnWidth(100), // CR No.
-                3: FixedColumnWidth(140), // Section/Act
-                4: FixedColumnWidth(130), // Head
-                5: FixedColumnWidth(150), // IO Name
-                6: FixedColumnWidth(110), // Status
-                7: FixedColumnWidth(126), // Action
+            ? <int, TableColumnWidth>{
+                0: FixedColumnWidth(col0W), // Sr. No.
+                1: FixedColumnWidth(col1W), // Accused Name
+                2: FixedColumnWidth(col2W), // CR No.
+                3: FixedColumnWidth(col3W), // Section/Act
+                4: FixedColumnWidth(col4W), // Head
+                5: FixedColumnWidth(col5W), // IO Name
+                6: FixedColumnWidth(col6W), // Status
+                7: FixedColumnWidth(col7W), // Remind to IO
               }
             : const <int, TableColumnWidth>{
-                0: FixedColumnWidth(70),
+                0: FixedColumnWidth(65),
                 1: FlexColumnWidth(1.5),
                 2: FlexColumnWidth(1.1),
                 3: FlexColumnWidth(1.4),
                 4: FlexColumnWidth(1.3),
                 5: FlexColumnWidth(1.5),
-                6: FixedColumnWidth(120),
-                7: FixedColumnWidth(126),
+                6: FixedColumnWidth(105),
+                7: FixedColumnWidth(130),
               };
 
         final headers = <Widget>[
-          headerCell('Sr. No.', align: Alignment.centerLeft),
+          headerCell('Sr. No.', align: Alignment.center),
           headerCell('Accused Name'),
           headerCell('CR No.'),
           headerCell('Section/Act'),
           headerCell('Head'),
           headerCell('IO Name'),
           headerCell('Status', align: Alignment.center),
-          headerCell('Action', align: Alignment.center),
+          headerCell('Remind to IO', align: Alignment.center),
         ];
 
         TableRow rowFor(int idx, Map<String, dynamic> r) {
@@ -302,16 +322,13 @@ class NAFISCasesDataTable extends StatelessWidget {
 
           final handleTap = onRowTap != null ? () => onRowTap!(idx, r) : null;
 
+          final bg = idx.isEven ? Colors.white : const Color(0xFFF6F8FF);
           return TableRow(
-            decoration: const BoxDecoration(
-              border: Border(
-                bottom: BorderSide(color: Color(0xFFE2E8F0), width: 1.0),
-              ),
-            ),
+            decoration: BoxDecoration(color: bg),
             children: [
               dataCell(
                 r['sr_no']?.toString() ?? '${serialOffset + idx + 1}',
-                align: Alignment.centerLeft,
+                align: Alignment.center,
                 onTap: handleTap,
               ),
               dataCell(accusedName, onTap: handleTap),
@@ -321,12 +338,12 @@ class NAFISCasesDataTable extends StatelessWidget {
               dataCell(ioName.isEmpty ? 'Unassigned' : ioName,
                   onTap: handleTap),
               Container(
-                padding: const EdgeInsets.symmetric(vertical: 12),
+                padding: const EdgeInsets.symmetric(vertical: 6),
                 alignment: Alignment.center,
                 child: statusBadge(isPending, label: statusLabel.toString()),
               ),
               Container(
-                padding: const EdgeInsets.symmetric(vertical: 12),
+                padding: const EdgeInsets.symmetric(vertical: 6),
                 alignment: Alignment.center,
                 child: actionCell(idx, r, isPending),
               ),
@@ -340,22 +357,22 @@ class NAFISCasesDataTable extends StatelessWidget {
         final double estHeight = 44.0 * (rows.length + 1) + 20.0;
         final double containerHeight = hasFiniteHeight
             ? maxH
-            : math.min(MediaQuery.of(context).size.height * 0.65, estHeight);
+            : math.max(MediaQuery.of(context).size.height * 0.75, estHeight);
 
         final headerTable = Container(
           decoration: const BoxDecoration(
-            color: Color(0xFFF8FAFC),
+            color: AppColors.navyMid,
           ),
           child: Table(
             columnWidths: columnWidths,
             defaultVerticalAlignment: TableCellVerticalAlignment.middle,
             border: const TableBorder(
-              verticalInside: BorderSide(color: Color(0xFFE2E8F0), width: 1),
-              bottom: BorderSide(color: Color(0xFFE2E8F0), width: 1.5),
+              verticalInside: BorderSide(color: Color(0x33FFFFFF), width: 1),
+              bottom: BorderSide(color: AppColors.navyDark, width: 1.5),
             ),
             children: [
               TableRow(
-                decoration: const BoxDecoration(color: Color(0xFFF8FAFC)),
+                decoration: const BoxDecoration(color: AppColors.navyMid),
                 children: headers,
               ),
             ],
@@ -371,8 +388,9 @@ class NAFISCasesDataTable extends StatelessWidget {
             columnWidths: columnWidths,
             defaultVerticalAlignment: TableCellVerticalAlignment.middle,
             border: const TableBorder(
-              horizontalInside: BorderSide(color: Color(0xFFEDF2F7), width: 1),
-              verticalInside: BorderSide(color: Color(0xFFEDF2F7), width: 1),
+              horizontalInside: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+              verticalInside: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+              bottom: BorderSide(color: Color(0xFFE2E8F0), width: 1),
             ),
             children: rows.isEmpty
                 ? [
@@ -395,11 +413,18 @@ class NAFISCasesDataTable extends StatelessWidget {
           height: containerHeight,
           decoration: BoxDecoration(
             color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFFCBD5E1)),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.02),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
+              ),
+            ],
           ),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(15),
+            borderRadius: BorderRadius.circular(11),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -408,6 +433,7 @@ class NAFISCasesDataTable extends StatelessWidget {
                   child: Scrollbar(
                     thumbVisibility: true,
                     child: SingleChildScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(),
                       scrollDirection: Axis.vertical,
                       child: bodyTable,
                     ),

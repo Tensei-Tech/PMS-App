@@ -37,13 +37,11 @@ class PassportStatusCards extends StatelessWidget {
           _buildCard(
             context: context,
             filter: PassportStatusFilter.totalReceived,
-            title: TranslationHelper.translate(context, 'Total Verification'),
+            title: TranslationHelper.translate(context, 'Total'),
             count: totalReceivedCount,
-            icon: Icons.badge_rounded,
             accentColor: const Color(0xFF1E40AF), // Deep Blue
             lightBg: const Color(0xFFEFF6FF),
             borderColor: const Color(0xFFBFDBFE),
-            iconBg: const Color(0xFFDBEAFE),
             isCompact: isCompact,
           ),
           _buildCard(
@@ -51,14 +49,12 @@ class PassportStatusCards extends StatelessWidget {
             filter: PassportStatusFilter.verified,
             title: TranslationHelper.translate(
               context,
-              'Verified / Report Submitted',
+              'Verified',
             ),
             count: verifiedCount,
-            icon: Icons.verified_user_rounded,
             accentColor: const Color(0xFF047857), // Emerald Green
             lightBg: const Color(0xFFECFDF5),
             borderColor: const Color(0xFFA7F3D0),
-            iconBg: const Color(0xFFD1FAE5),
             isCompact: isCompact,
           ),
           _buildCard(
@@ -66,11 +62,9 @@ class PassportStatusCards extends StatelessWidget {
             filter: PassportStatusFilter.pending,
             title: TranslationHelper.translate(context, 'Pending'),
             count: pendingCount,
-            icon: Icons.hourglass_top_rounded,
             accentColor: const Color(0xFFD97706), // Amber / Warm Orange
             lightBg: const Color(0xFFFFFBEB),
             borderColor: const Color(0xFFFDE68A),
-            iconBg: const Color(0xFFFEF3C7),
             isCompact: isCompact,
           ),
         ];
@@ -120,22 +114,17 @@ class PassportStatusCards extends StatelessWidget {
     required PassportStatusFilter filter,
     required String title,
     required int count,
-    required IconData icon,
     required Color accentColor,
     required Color lightBg,
     required Color borderColor,
-    required Color iconBg,
     bool isCompact = false,
   }) {
     final isSelected = selectedFilter == filter;
 
-    final iconBoxSize = isCompact ? 30.0 : 38.0;
-    final iconSize = isCompact ? 15.0 : 18.0;
-    final cardPaddingH = isCompact ? 8.0 : 12.0;
+    final cardPaddingH = isCompact ? 10.0 : 14.0;
     final cardPaddingV = isCompact ? 8.0 : 10.0;
     final titleFontSize = isCompact ? 10.5 : 11.5;
     final countFontSize = isCompact ? 15.5 : 18.0;
-    final recordsFontSize = isCompact ? 9.0 : 10.5;
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 200),
@@ -168,22 +157,6 @@ class PassportStatusCards extends StatelessWidget {
                 horizontal: cardPaddingH, vertical: cardPaddingV),
             child: Row(
               children: [
-                Container(
-                  width: iconBoxSize,
-                  height: iconBoxSize,
-                  decoration: BoxDecoration(
-                    color: iconBg,
-                    borderRadius: BorderRadius.circular(isCompact ? 8 : 10),
-                  ),
-                  child: Center(
-                    child: Icon(
-                      icon,
-                      color: accentColor,
-                      size: iconSize,
-                    ),
-                  ),
-                ),
-                SizedBox(width: isCompact ? 6.0 : 10.0),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -201,31 +174,13 @@ class PassportStatusCards extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 1),
-                      Row(
-                        children: [
-                          Text(
-                            '$count',
-                            style: GoogleFonts.poppins(
-                              fontSize: countFontSize,
-                              fontWeight: FontWeight.w700,
-                              color:
-                                  isSelected ? accentColor : AppColors.navyDark,
-                            ),
-                          ),
-                          const SizedBox(width: 3),
-                          Flexible(
-                            child: Text(
-                              TranslationHelper.translate(context, 'records'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.poppins(
-                                fontSize: recordsFontSize,
-                                fontWeight: FontWeight.w400,
-                                color: AppColors.lightSubText,
-                              ),
-                            ),
-                          ),
-                        ],
+                      Text(
+                        '$count',
+                        style: GoogleFonts.poppins(
+                          fontSize: countFontSize,
+                          fontWeight: FontWeight.w700,
+                          color: isSelected ? accentColor : AppColors.navyDark,
+                        ),
                       ),
                     ],
                   ),

@@ -1,3 +1,6 @@
+// ignore_for_file: unused_element, unused_local_variable
+import '../widgets/modern_date_filter_calendar.dart';
+import '../widgets/modern_date_sort_button.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
@@ -12,6 +15,10 @@ import 'common_form_screen.dart';
 import 'form_i_v_selection_screen.dart';
 import 'module_record_detail_screen.dart';
 import '../utils/ad_disposal_helper.dart';
+import '../utils/common_form_module.dart';
+import '../utils/dynamic_map_pdf.dart';
+import '../utils/pdf_unicode_fonts.dart';
+import '../widgets/custom_pdf_preview_dialog.dart';
 
 class HurtCasesScreen extends StatefulWidget {
   final bool readOnly;
@@ -230,7 +237,7 @@ class _HurtCasesScreenState extends State<HurtCasesScreen> {
                                       'Filter cases by date and change sort order',
                                     ),
                                     style: GoogleFonts.poppins(
-                                      fontSize: 11.5,
+                                      fontSize: 12.0,
                                       color: AppColors.lightSubText,
                                     ),
                                   ),
@@ -567,7 +574,7 @@ class _HurtCasesScreenState extends State<HurtCasesScreen> {
                                     'Clear Filter',
                                   ),
                                   style: GoogleFonts.poppins(
-                                    fontSize: 12.5,
+                                    fontSize: 12.0,
                                     fontWeight: FontWeight.w600,
                                     color: Colors.red.shade700,
                                   ),
@@ -631,7 +638,7 @@ class _HurtCasesScreenState extends State<HurtCasesScreen> {
         child: Text(
           TranslationHelper.translate(context, label),
           style: GoogleFonts.poppins(
-            fontSize: 11.5,
+            fontSize: 12.0,
             fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
             color: isSelected ? Colors.white : AppColors.navyDark,
           ),
@@ -682,7 +689,7 @@ class _HurtCasesScreenState extends State<HurtCasesScreen> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.poppins(
-                      fontSize: 11.5,
+                      fontSize: 12.0,
                       fontWeight:
                           isSelected ? FontWeight.w700 : FontWeight.w500,
                       color: isSelected
@@ -754,92 +761,145 @@ class _HurtCasesScreenState extends State<HurtCasesScreen> {
     _openForm();
   }
 
-  Widget _buildDateAndSortControls() {
-    final hasDateFilter = _selectedDateRange != null;
-    final dateText = hasDateFilter
-        ? (_datePresetLabel ?? _formatDateRangeShort(_selectedDateRange!))
-        : TranslationHelper.translate(context, 'Date Filter');
+  Future<void> _exportPdf(List<ModuleRecord> dataset) async {
+    if (dataset.isEmpty) return;
+    final theme = await PdfUnicodeFonts.openSansTheme();
 
+    final rows = dataset.asMap().entries.map((entry) {
+      final i = entry.key + 1;
+      final r = entry.value;
+      final cr = r.caseNumber.trim().isNotEmpty ? r.caseNumber.trim() : r.title;
+      final category =
+          r.subCategory?.isNotEmpty == true ? r.subCategory! : 'Hurt';
+
+      final doc = r.extraFields[kCommonFormExtraFieldsKey] is Map
+          ? Map<String, dynamic>.from(
+              r.extraFields[kCommonFormExtraFieldsKey] as Map)
+          : r.extraFields;
+      String sectionAct = '';
+      final charges = doc['charges'] ?? r.extraFields['charges'];
+      if (charges is Map && charges.isNotEmpty) {
+        final parts = <String>[];
+        for (final val in charges.values) {
+          if (val is Map) {
+            final act = val['act']?.toString().trim() ?? '';
+            final sections = val['sections'];
+            String secStr = '';
+            if (sections is List && sections.isNotEmpty) {
+              secStr = sections
+                  .map((s) => s.toString().trim())
+                  .where((s) => s.isNotEmpty && s != '{}' && s != '[]')
+                  .join(', ');
+            }
+            if (secStr.isNotEmpty && act.isNotEmpty) {
+              parts.add('$act $secStr');
+            } else if (secStr.isNotEmpty) {
+              parts.add(secStr);
+            } else if (act.isNotEmpty) {
+              parts.add(act);
+            }
+          }
+        }
+        sectionAct = parts.join(', ');
+      }
+
+      final accused =
+          (r.accused.isNotEmpty && r.accused != '-' && r.accused != '—')
+              ? r.accused
+              : (doc['accused_name']?.toString() ?? '—');
+
+      final officerLoc = [
+        r.assignedOfficer.trim(),
+        r.stationName.trim(),
+      ].where((s) => s.isNotEmpty && s != '-' && s != '—').join(' / ');
+
+      final crimeDate = DateFormat('dd/MM/yyyy').format(r.incidentDate);
+
+      final status = r.status.trim().isNotEmpty ? r.status.trim() : 'Pending';
+
+      return {
+        'Sr. No.': '$i',
+        'CR No.': cr.isNotEmpty ? cr : '—',
+        'Category': category,
+        'Section / Act': sectionAct.isNotEmpty ? sectionAct : '—',
+        'Accused Name': accused.isNotEmpty ? accused : '—',
+        'Officer / Location': officerLoc.isNotEmpty ? officerLoc : '—',
+        'Crime Date': crimeDate,
+        'Status': status,
+      };
+    }).toList();
+
+    final statusTitle = _selectedStatusTab == FormIVStatusTab.total
+        ? 'Total Cases'
+        : _selectedStatusTab == FormIVStatusTab.pending
+            ? 'Pending Cases'
+            : 'Disposal Cases';
+
+    final doc = DynamicMapPdf.buildLandscapeDataTableDocument(
+      theme: theme,
+      title: 'Hurt Cases Report — $statusTitle',
+      rows: rows,
+      prependSerial: false,
+      columnOrder: const [
+        'Sr. No.',
+        'CR No.',
+        'Category',
+        'Section / Act',
+        'Accused Name',
+        'Officer / Location',
+        'Crime Date',
+        'Status',
+      ],
+    );
+
+    if (!mounted) return;
+
+    await CustomPdfPreviewDialog.show(
+      context: context,
+      title: 'Hurt Cases Report',
+      fileName: 'Hurt_Cases_${DateTime.now().millisecondsSinceEpoch}.pdf',
+      buildPdf: (_) async => doc.save(),
+    );
+  }
+
+  Widget _buildDateAndSortControls(List<ModuleRecord> visibleRecords) {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Calendar Date Picker Button
-        InkWell(
-          onTap: _showDateFilterDialog,
-          borderRadius: BorderRadius.circular(8),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 150),
-            padding: EdgeInsets.fromLTRB(
-              hasDateFilter ? 8 : 10,
-              6,
-              hasDateFilter ? 4 : 10,
-              6,
-            ),
-            decoration: BoxDecoration(
-              color: hasDateFilter ? const Color(0xFFE8F1FC) : Colors.white,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: hasDateFilter
-                    ? const Color(0xFF1976D2)
-                    : const Color(0xFFCBD5E1),
-                width: hasDateFilter ? 1.3 : 1.0,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: hasDateFilter
-                      ? const Color(0xFF1976D2).withValues(alpha: 0.12)
-                      : Colors.black.withValues(alpha: 0.02),
-                  blurRadius: 4,
-                  offset: const Offset(0, 1),
-                ),
-              ],
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.calendar_month_rounded,
-                  size: 15,
-                  color: hasDateFilter
-                      ? const Color(0xFF1976D2)
-                      : AppColors.navyMid,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  dateText,
-                  style: GoogleFonts.poppins(
-                    fontSize: 12,
-                    fontWeight:
-                        hasDateFilter ? FontWeight.w600 : FontWeight.w500,
-                    color: hasDateFilter
-                        ? const Color(0xFF1976D2)
-                        : AppColors.navyDark,
-                  ),
-                ),
-                if (hasDateFilter) ...[
-                  const SizedBox(width: 4),
-                  InkWell(
-                    onTap: _clearDateFilter,
-                    borderRadius: BorderRadius.circular(12),
-                    child: Padding(
-                      padding: const EdgeInsets.all(2),
-                      child: Icon(
-                        Icons.close_rounded,
-                        size: 14,
-                        color: Colors.red.shade700,
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
+        // Modern Calendar Date Filter Popover (Today, Range, Custom)
+        ModernDateFilterCalendar(
+          selectedDateRange: _selectedDateRange,
+          datePresetLabel: _datePresetLabel,
+          activeDates: visibleRecords.map(_recordTargetDate).toSet(),
+          onDateRangeChanged: (range) {
+            setState(() {
+              _selectedDateRange = range;
+              if (range == null) _datePresetLabel = null;
+            });
+          },
+          onPresetLabelChanged: (preset) {
+            setState(() {
+              _datePresetLabel = preset;
+            });
+          },
+          isNewestFirst: _dateSortOrder == FormIVDateSortOrder.newestFirst,
+          onSortOrderChanged: (newest) {
+            setState(() {
+              _dateSortOrder = newest
+                  ? FormIVDateSortOrder.newestFirst
+                  : FormIVDateSortOrder.oldestFirst;
+            });
+          },
         ),
         const SizedBox(width: 8),
 
-        // Sort by Date Toggle & Menu Button
-        PopupMenuButton<String>(
-          tooltip: TranslationHelper.translate(context, 'Sort by Date'),
+        // Modern Date Sort Button
+        ModernDateSortButton(
+          selectedKey: _dateField == FormIVDateField.createdAt
+              ? 'newest_created'
+              : (_dateSortOrder == FormIVDateSortOrder.newestFirst
+                  ? 'newest_incident'
+                  : 'oldest_incident'),
           onSelected: (val) {
             setState(() {
               switch (val) {
@@ -855,102 +915,28 @@ class _HurtCasesScreenState extends State<HurtCasesScreen> {
                   _dateField = FormIVDateField.createdAt;
                   _dateSortOrder = FormIVDateSortOrder.newestFirst;
                   break;
-                case 'oldest_created':
-                  _dateField = FormIVDateField.createdAt;
-                  _dateSortOrder = FormIVDateSortOrder.oldestFirst;
-                  break;
               }
             });
           },
-          itemBuilder: (context) => [
-            PopupMenuItem(
-              value: 'newest_incident',
-              child: Row(
-                children: [
-                  Icon(
-                    _dateField == FormIVDateField.incidentDate &&
-                            _dateSortOrder == FormIVDateSortOrder.newestFirst
-                        ? Icons.check_circle_rounded
-                        : Icons.radio_button_unchecked_rounded,
-                    size: 16,
-                    color: const Color(0xFF1976D2),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Incident Date (Newest first)',
-                    style: GoogleFonts.poppins(fontSize: 12),
-                  ),
-                ],
-              ),
-            ),
-            PopupMenuItem(
-              value: 'oldest_incident',
-              child: Row(
-                children: [
-                  Icon(
-                    _dateField == FormIVDateField.incidentDate &&
-                            _dateSortOrder == FormIVDateSortOrder.oldestFirst
-                        ? Icons.check_circle_rounded
-                        : Icons.radio_button_unchecked_rounded,
-                    size: 16,
-                    color: const Color(0xFF1976D2),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Incident Date (Oldest first)',
-                    style: GoogleFonts.poppins(fontSize: 12),
-                  ),
-                ],
-              ),
-            ),
-            const PopupMenuDivider(),
-            PopupMenuItem(
-              value: 'newest_created',
-              child: Row(
-                children: [
-                  Icon(
-                    _dateField == FormIVDateField.createdAt &&
-                            _dateSortOrder == FormIVDateSortOrder.newestFirst
-                        ? Icons.check_circle_rounded
-                        : Icons.radio_button_unchecked_rounded,
-                    size: 16,
-                    color: const Color(0xFF1976D2),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Filing Date (Newest first)',
-                    style: GoogleFonts.poppins(fontSize: 12),
-                  ),
-                ],
-              ),
-            ),
-            PopupMenuItem(
-              value: 'oldest_created',
-              child: Row(
-                children: [
-                  Icon(
-                    _dateField == FormIVDateField.createdAt &&
-                            _dateSortOrder == FormIVDateSortOrder.oldestFirst
-                        ? Icons.check_circle_rounded
-                        : Icons.radio_button_unchecked_rounded,
-                    size: 16,
-                    color: const Color(0xFF1976D2),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Filing Date (Oldest first)',
-                    style: GoogleFonts.poppins(fontSize: 12),
-                  ),
-                ],
-              ),
-            ),
-          ],
+        ),
+        const SizedBox(width: 8),
+
+        // PDF Export Button
+        InkWell(
+          onTap: visibleRecords.isNotEmpty
+              ? () => _exportPdf(visibleRecords)
+              : null,
+          borderRadius: BorderRadius.circular(8),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: const Color(0xFFCBD5E1)),
+              border: Border.all(
+                color: visibleRecords.isNotEmpty
+                    ? const Color(0xFFCBD5E1)
+                    : const Color(0xFFE2E8F0),
+              ),
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withValues(alpha: 0.02),
@@ -963,28 +949,22 @@ class _HurtCasesScreenState extends State<HurtCasesScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(
-                  _dateSortOrder == FormIVDateSortOrder.newestFirst
-                      ? Icons.arrow_downward_rounded
-                      : Icons.arrow_upward_rounded,
-                  size: 14,
-                  color: AppColors.navyMid,
+                  Icons.picture_as_pdf_outlined,
+                  size: 15,
+                  color: visibleRecords.isNotEmpty
+                      ? const Color(0xFFDC2626)
+                      : Colors.grey.shade400,
                 ),
-                const SizedBox(width: 4),
+                const SizedBox(width: 5),
                 Text(
-                  _dateSortOrder == FormIVDateSortOrder.newestFirst
-                      ? TranslationHelper.translate(context, 'Newest')
-                      : TranslationHelper.translate(context, 'Oldest'),
+                  TranslationHelper.translate(context, 'PDF'),
                   style: GoogleFonts.poppins(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.navyDark,
+                    color: visibleRecords.isNotEmpty
+                        ? AppColors.navyDark
+                        : Colors.grey.shade400,
                   ),
-                ),
-                const SizedBox(width: 2),
-                const Icon(
-                  Icons.arrow_drop_down_rounded,
-                  size: 16,
-                  color: AppColors.lightSubText,
                 ),
               ],
             ),
@@ -996,9 +976,7 @@ class _HurtCasesScreenState extends State<HurtCasesScreen> {
 
   Widget _buildActiveDateFilterBanner(int count) {
     if (_selectedDateRange == null) return const SizedBox.shrink();
-    final fieldName = _dateField == FormIVDateField.incidentDate
-        ? TranslationHelper.translate(context, 'incident date')
-        : TranslationHelper.translate(context, 'registration date');
+
     final label =
         _datePresetLabel ?? _formatDateRangeShort(_selectedDateRange!);
 
@@ -1020,9 +998,9 @@ class _HurtCasesScreenState extends State<HurtCasesScreen> {
           const SizedBox(width: 6),
           Expanded(
             child: Text(
-              'Filtered by $fieldName: $label ($count cases found)',
+              'Filtered by date: $label ($count cases found)',
               style: GoogleFonts.poppins(
-                fontSize: 11.5,
+                fontSize: 12.0,
                 fontWeight: FontWeight.w500,
                 color: const Color(0xFF1E40AF),
               ),
@@ -1086,26 +1064,9 @@ class _HurtCasesScreenState extends State<HurtCasesScreen> {
         title: TranslationHelper.translate(context, 'Hurt'),
         subtitle: subtitle,
         actionWidget: _showNewCaseFab
-            ? ElevatedButton.icon(
+            ? ModuleHubScreenAppBar.buildAddCaseButton(
+                context: context,
                 onPressed: _onNewCase,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.navyMid,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
-                icon: const Icon(Icons.add_rounded, size: 16),
-                label: Text(
-                  TranslationHelper.translate(context, 'Add Case'),
-                  style: GoogleFonts.poppins(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
               )
             : null,
         onBackPressed: () => Navigator.pop(context),
@@ -1169,7 +1130,7 @@ class _HurtCasesScreenState extends State<HurtCasesScreen> {
                   ),
                 ),
                 const Spacer(),
-                _buildDateAndSortControls(),
+                _buildDateAndSortControls(visibleRecords),
               ],
             ),
           ),

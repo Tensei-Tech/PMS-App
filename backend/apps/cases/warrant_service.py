@@ -106,6 +106,13 @@ def get_comparative_date_ranges(
     }
 
 
+def _warrant_row(record):
+    try:
+        return record.sam_warrant
+    except Exception:  # no row (not saved since the table came) or not a warrant
+        return None
+
+
 def classify_warrant_record(record: CaseRecord) -> Optional[str]:
     """
     Classifies a CaseRecord into one of 3 Warrant sections:
@@ -115,7 +122,11 @@ def classify_warrant_record(record: CaseRecord) -> Optional[str]:
     
     Checks extra_fields, sub_category, title, module_key, and description.
     Returns None if the record does not belong to summons / warrant.
+    The sam_warrant_records row is read first; the JSON is the fallback.
     """
+    row = _warrant_row(record)
+    if row is not None and row.warrant_type in (WARRANT_TYPE_SUMMONS, WARRANT_TYPE_BW, WARRANT_TYPE_NBW):
+        return row.warrant_type
     extra = record.extra_fields if isinstance(record.extra_fields, dict) else {}
 
     raw_type = (
@@ -170,7 +181,11 @@ def get_warrant_execution_status(record: CaseRecord) -> str:
     - 'executed' (तामील / Executed / Served)
     - 'unserved' (अदम / Unserved / Returned Unexecuted)
     - 'pending' (अखेर / Pending)
+    The sam_warrant_records row is read first; the JSON is the fallback.
     """
+    row = _warrant_row(record)
+    if row is not None and row.execution_status:
+        return row.execution_status
     extra = record.extra_fields if isinstance(record.extra_fields, dict) else {}
 
     raw_status = (
@@ -268,14 +283,23 @@ class SummonsWarrantReportService:
             | Q(title__icontains='वारंट')
             | Q(extra_fields__has_key='warrant_type')
             | Q(extra_fields__has_key='warrantType')
+            | Q(sam_warrant__isnull=False)
         )
 
         queryset = CaseRecord.objects.annotate(
             record_date=Coalesce('incident_date', 'created_at')
-        ).filter(q_filter)
+        ).filter(q_filter).select_related('sam_warrant')
 
         # Multi-tenancy & Station/District filters
-        if self.station_name:
+        if self.allowed_stations is not None:
+            if self.station_name:
+                if self.station_name in self.allowed_stations:
+                    queryset = queryset.filter(station_name__iexact=self.station_name)
+                else:
+                    queryset = queryset.none()
+            else:
+                queryset = queryset.filter(station_name__in=self.allowed_stations)
+        elif self.station_name:
             queryset = queryset.filter(station_name__iexact=self.station_name)
         elif self.district_name:
             # Match stations belonging to this district
@@ -288,8 +312,6 @@ class SummonsWarrantReportService:
                 queryset = queryset.filter(station_name__in=st_names)
             else:
                 queryset = queryset.filter(station_name__iexact=self.district_name)
-        elif self.allowed_stations is not None:
-            queryset = queryset.filter(station_name__in=self.allowed_stations)
 
         return queryset
 
@@ -364,6 +386,8 @@ class SummonsWarrantReportService:
             # Ensure station exists in by_station dict
             for s_key in section_data:
                 if st_name and st_name not in section_data[s_key]['by_station']:
+                    if self.allowed_stations is not None and st_name not in self.allowed_stations:
+                        continue
                     section_data[s_key]['by_station'][st_name] = _empty_stats()
                     if st_name not in station_rows:
                         station_rows.append(st_name)
@@ -503,6 +527,11 @@ class SummonsWarrantReportService:
         """
         Retrieves ordered list of station names for the report rows.
         """
+        if self.allowed_stations is not None:
+            if self.station_name:
+                return [self.station_name] if self.station_name in self.allowed_stations else []
+            return sorted(list(self.allowed_stations))
+
         if self.station_name:
             return [self.station_name]
 
@@ -512,9 +541,6 @@ class SummonsWarrantReportService:
                 Q(district_name__iexact=self.district_name) | Q(district__name__iexact=self.district_name)
             ).order_by('station_name')
             station_names = list(ps_qs.values_list('station_name', flat=True))
-
-        if not station_names and self.allowed_stations:
-            station_names = list(self.allowed_stations)
 
         if not station_names:
             # Query distinct stations with existing records

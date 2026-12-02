@@ -1,3 +1,4 @@
+import datetime
 import json
 from django.test import TestCase
 from django.urls import reverse
@@ -70,7 +71,7 @@ class RoadAccidentDarTests(TestCase):
         self.case_pending_no = CaseRecord.objects.create(
             case_number='CR/2026/ACC-02',
             title='City Intersection Collision',
-            sub_category='Normal Accident',
+            sub_category='Other Road Accident',
             module_key='accident',
             station_name='TUMSAR',
             assigned_officer='PSI Suresh Shinde',
@@ -112,7 +113,7 @@ class RoadAccidentDarTests(TestCase):
         self.case_other_station = CaseRecord.objects.create(
             case_number='CR/2026/ACC-BHD',
             title='Bhandara Ring Road Accident',
-            sub_category='Normal Accident',
+            sub_category='Other Road Accident',
             module_key='accident',
             station_name='BHANDARA',
             assigned_officer='PI Vikas Kale',
@@ -261,3 +262,97 @@ class RoadAccidentDarTests(TestCase):
         resp_stats = self.client.get('/api/dar/stats/')
         self.assertEqual(resp_stats.status_code, status.HTTP_200_OK)
         self.assertEqual(resp_stats.json()['total_dar'], 3)
+
+
+class RoadAccidentSelectionTests(TestCase):
+    """DAR / IRAD list Road Accident cases only, and read the answers from road_accident_records."""
+
+    def _case(self, cr, sub, module='form_1_5', extra=None):
+        return CaseRecord.objects.create(case_number=cr, sub_category=sub, module_key=module,
+                                         station_name='TUMSAR', extra_fields=extra or {})
+
+    def test_other_accident_and_acc_prefixed_murder_are_not_road_accidents(self):
+        road = self._case('CR/RA/1', 'Road Accident')
+        other = self._case('CR/RA/2', 'Other Accident', module='accident', extra={'acc_dar': 'No'})
+        murder = self._case('CR/RA/3', 'Murder', extra={'acc_dar': 'No', 'acc_id': 'x', 'title': 'accident'})
+        ids = {str(i) for i in RoadAccidentDarService(station_name='TUMSAR').get_base_queryset()
+               .values_list('id', flat=True)}
+        self.assertIn(str(road.id), ids)
+        self.assertNotIn(str(other.id), ids)
+        self.assertNotIn(str(murder.id), ids)
+
+    def test_dar_answer_read_from_the_table(self):
+        from apps.crimetab.models.accident import RoadAccidentRecord
+        case = self._case('CR/RA/4', 'Road Accident', extra={})  # the form moved acc_dar out of the JSON
+        RoadAccidentRecord.objects.create(case=case, dar='Yes', dar_date=datetime.date(2026, 10, 15),
+                                          irad='No')
+        case = RoadAccidentDarService(station_name='TUMSAR').get_base_queryset().get(id=case.id)
+        self.assertEqual(RoadAccidentDarService.evaluate_case_dar(case)['status'], 'Filled')
+        from apps.cases.irad_service import RoadAccidentIradService
+        self.assertEqual(RoadAccidentIradService.evaluate_case_irad(case)['status'], 'Pending')
+
+    def test_road_accident_category_and_tab_detection(self):
+        """Verifies exact category detection for road accident cases and exclusion of non-road categories."""
+        c1 = self._case('CR/DET/1', 'Road Accident')
+        c2 = self._case('CR/DET/2', 'Death Due to Rash Driving')
+        c3 = self._case('CR/DET/3', 'Other Road Accident')
+        c4 = self._case('CR/DET/4', 'General', module='road_accident')
+        # Negative cases: must not be detected as road accident
+        c5 = self._case('CR/DET/5', 'Other Accident')
+        c6 = self._case('CR/DET/6', 'Industrial Accident')
+        c7 = self._case('CR/DET/7', 'Fire Accident')
+        c8 = self._case('CR/DET/8', 'Theft')
+
+        service = RoadAccidentDarService(station_name='TUMSAR')
+        detected_case_numbers = set(service.get_base_queryset().values_list('case_number', flat=True))
+
+        self.assertIn('CR/DET/1', detected_case_numbers)
+        self.assertIn('CR/DET/2', detected_case_numbers)
+        self.assertIn('CR/DET/3', detected_case_numbers)
+        self.assertIn('CR/DET/4', detected_case_numbers)
+
+        self.assertNotIn('CR/DET/5', detected_case_numbers)
+        self.assertNotIn('CR/DET/6', detected_case_numbers)
+        self.assertNotIn('CR/DET/7', detected_case_numbers)
+        self.assertNotIn('CR/DET/8', detected_case_numbers)
+
+    def test_dar_template_field_detection_and_no_broad_substring_pollution(self):
+        """
+        Verifies template-field detection:
+        - Only precise prefixes/exact keys (acc_dar*, dar_*, *_dar) or section='dar' are matched.
+        - Overly broad substrings (e.g. 'calendar_date', 'standard_sop', 'boundary_wall') are NOT matched as DAR fields.
+        """
+        from apps.crimetab.models.dynamic_engine import FieldTemplate, FieldTemplateField
+
+        # Create a dynamic field template with a required DAR field
+        template = FieldTemplate.objects.create(template_name='Road Accident Test Template')
+        dar_field = FieldTemplateField.objects.create(
+            template=template,
+            field_key='acc_dar_inspector_check',
+            field_label='DAR Inspection Done',
+            is_required=True,
+            section='dar',
+        )
+
+        # Case A: Has required DAR field marked 'Yes', plus arbitrary fields with 'dar' in name that shouldn't pollute
+        case_a = self._case('CR/TPL/1', 'Road Accident', extra={
+            'acc_dar_inspector_check': 'Yes',
+            'standard_procedure_done': 'No',  # has 'dar' in 'standard', must NOT cause Pending!
+            'calendar_year': '2026',           # has 'dar' in 'calendar', must NOT cause Pending!
+            'boundary_marked': 'No',          # has 'dar' in 'boundary', must NOT cause Pending!
+        })
+        res_a = RoadAccidentDarService.evaluate_case_dar(case_a)
+        # Should be Filled because only acc_dar_inspector_check is evaluated as DAR field
+        self.assertEqual(res_a['status'], 'Filled')
+
+        # Case B: Required DAR field is 'No'
+        case_b = self._case('CR/TPL/2', 'Road Accident', extra={
+            'acc_dar_inspector_check': 'No',
+            'standard_procedure_done': 'Yes',
+        })
+        res_b = RoadAccidentDarService.evaluate_case_dar(case_b)
+        self.assertEqual(res_b['status'], 'Pending')
+
+        # Clean up created template
+        dar_field.delete()
+        template.delete()

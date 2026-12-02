@@ -12,8 +12,14 @@ from .dynamic_engine import (
     CaseExtraFieldValue,
     OptionValue,
     ModuleSetting,
+    DashboardTile,
+    DashboardSubtab,
+    Form15Tab,
+    Form6Tab,
 )
 from .rti import RTIApplication
+from .service_tabs import (LicenceRecord, PassportPvrRecord, PreventiveRecord, SamWarrantRecord,
+                           TadiparCrimeChartEntry, TadiparRecord)
 from .history_sheeter import (
     HistorySheeter,
     HistorySheeterRelatedPerson,
@@ -61,6 +67,12 @@ from .accident import (
 )
 
 __all__ = [
+    'SamWarrantRecord',
+    'PassportPvrRecord',
+    'LicenceRecord',
+    'TadiparRecord',
+    'TadiparCrimeChartEntry',
+    'PreventiveRecord',
     'CaseCategoryGroup',
     'CaseCategory',
     'CaseCategoryLink',

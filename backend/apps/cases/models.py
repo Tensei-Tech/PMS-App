@@ -448,12 +448,25 @@ class CaseRecord(models.Model):
         verbose_name_plural = 'Case Records'
         ordering = ['-created_at', '-id']
 
+    @classmethod
+    def from_db(cls, db, field_names, values, *args, **kwargs):
+        instance = super().from_db(db, field_names, values, *args, **kwargs)
+        # Service-tab answers stored only in their tables come back into the JSON,
+        # so every reader sees it as the app sent it (apps/crimetab/table_copies.py)
+        from apps.crimetab.table_copies import restore_on_load
+        restore_on_load(instance)
+        return instance
+
     def save(self, *args, **kwargs):
         # 1. Reject client status overrides (handled before save if we want, but enforced here)
         # Actually, if we just want to compute it:
         from apps.cases.constants import CC_ST_KEYS, DISPOSAL_KEYS
         from django.utils import timezone
-        
+
+        # 0. The commonForm copy is not stored: its answers move to the top level
+        from apps.cases.common_form_copy import fold_common_form
+        self.extra_fields = fold_common_form(self.extra_fields)
+
         has_disposal_key = False
         
         # Original AD Logic

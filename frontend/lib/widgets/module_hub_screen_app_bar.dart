@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../theme/app_theme.dart';
@@ -14,6 +15,9 @@ class ModuleHubScreenAppBar extends StatelessWidget
   final Widget? actionWidget;
   final VoidCallback? onBackPressed;
   final Color? backgroundColor;
+  final FocusNode? searchFocusNode;
+  final VoidCallback? onSearchShortcut;
+  final VoidCallback? onEscapePressed;
 
   const ModuleHubScreenAppBar({
     super.key,
@@ -24,7 +28,50 @@ class ModuleHubScreenAppBar extends StatelessWidget
     this.actionWidget,
     this.onBackPressed,
     this.backgroundColor,
+    this.searchFocusNode,
+    this.onSearchShortcut,
+    this.onEscapePressed,
   });
+
+  /// Factory for standard compact pill '+ Add Case' button used across module headers.
+  static Widget buildAddCaseButton({
+    required BuildContext context,
+    required VoidCallback onPressed,
+    Color? backgroundColor,
+    Color? foregroundColor,
+  }) {
+    final bg = backgroundColor ?? AppColors.navyMid;
+    final fg = foregroundColor ?? Colors.white;
+    return ElevatedButton(
+      onPressed: onPressed,
+      style: ElevatedButton.styleFrom(
+        backgroundColor: bg,
+        foregroundColor: fg,
+        elevation: 0,
+        minimumSize: const Size(0, 34),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 0),
+        visualDensity: VisualDensity.compact,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        shape: const StadiumBorder(),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.add_rounded, size: 16, color: fg),
+          const SizedBox(width: 6),
+          Text(
+            TranslationHelper.translate(context, 'Add Case'),
+            style: GoogleFonts.poppins(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: fg,
+              letterSpacing: 0.2,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Size get preferredSize => const Size.fromHeight(kToolbarHeight);
@@ -39,8 +86,8 @@ class ModuleHubScreenAppBar extends StatelessWidget
         ? Colors.white.withValues(alpha: 0.7)
         : AppColors.lightSubText;
     final iconColor = isDarkHeader ? Colors.white : AppColors.navyDark;
-    final btnBg = isDarkHeader ? AppColors.goldPrimary : AppColors.navyDark;
-    final btnFg = isDarkHeader ? AppColors.navyDark : Colors.white;
+    final btnBg = isDarkHeader ? AppColors.goldPrimary : AppColors.navyMid;
+    final btnFg = isDarkHeader ? AppColors.navyMid : Colors.white;
 
     final titleColumn = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -66,9 +113,12 @@ class ModuleHubScreenAppBar extends StatelessWidget
       ],
     );
 
-    return AppBar(
+    final appBar = AppBar(
       backgroundColor: bg,
       elevation: 0,
+      scrolledUnderElevation: 0,
+      shadowColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
       leading: IconButton(
         onPressed: onBackPressed ?? () => Navigator.pop(context),
         icon: Icon(
@@ -145,6 +195,35 @@ class ModuleHubScreenAppBar extends StatelessWidget
             ),
           ),
       ],
+    );
+
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.escape): () {
+          if (onEscapePressed != null) {
+            onEscapePressed!();
+          } else if (onBackPressed != null) {
+            onBackPressed!();
+          } else {
+            Navigator.maybePop(context);
+          }
+        },
+        if (searchFocusNode != null || onSearchShortcut != null)
+          const SingleActivator(LogicalKeyboardKey.slash): () {
+            final focused = FocusManager.instance.primaryFocus?.context?.widget;
+            if (focused is! EditableText) {
+              if (searchFocusNode != null) {
+                searchFocusNode!.requestFocus();
+              } else if (onSearchShortcut != null) {
+                onSearchShortcut!();
+              }
+            }
+          },
+      },
+      child: Focus(
+        autofocus: true,
+        child: appBar,
+      ),
     );
   }
 }
