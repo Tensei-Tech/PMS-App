@@ -193,6 +193,21 @@ class _NcHubScreenState extends State<NcHubScreen>
           readOnly: readOnly,
           fieldMaxLengths: _maxLengths,
           sectionsInDisplayOrder: true,
+          // Looks like the A.D. form: section icons instead of numbers, four
+          // fields per line, sections as folder tabs with Previous / Submit /
+          // Next; NC No., Act and Section and Registered Date are the
+          // Registration Info step
+          showSectionNumbers: false,
+          sectionColumns: 4,
+          compactSectionFields: true,
+          sectionTabs: true,
+          registrationTabs: 3,
+          // Short boxes: NC No. and the other fields stay one column wide
+          // instead of stretching across the card
+          keepFieldColumnWidth: true,
+          // Crime Spot two per line: Village / Town | Area Name, then
+          // Address | Occurrence Date & Time (no box left stretched alone)
+          sectionColumnsFor: const {'Crime Spot': 2},
           onSubmitCustom: readOnly
               ? null
               : (payload, isEdit) async {

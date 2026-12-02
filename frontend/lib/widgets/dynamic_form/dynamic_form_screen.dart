@@ -73,6 +73,23 @@ class DynamicFormScreen extends StatefulWidget {
   /// stacked cards (A.D.). Default false keeps every existing form unchanged.
   final bool sectionTabs;
 
+  /// With [sectionTabs]: how many of the first cards make up the
+  /// Registration Info step. A.D. has one registration card (default 1);
+  /// N.C. has three short ones (NC No., Act and Section, Registered Date).
+  final int registrationTabs;
+
+  /// With [sectionColumns] of 3 or more: each field keeps one column's
+  /// width, so a section with one or two short fields (NC No.) does not
+  /// stretch them across the card (N.C.). Default false keeps every
+  /// existing form unchanged.
+  final bool keepFieldColumnWidth;
+
+  /// Fields per line for one card, by its title, in place of
+  /// [sectionColumns] (N.C. Crime Spot: two per line, so Village / Town |
+  /// Area Name, then Address | Occurrence Date & Time). Default empty keeps
+  /// every existing form unchanged.
+  final Map<String, int> sectionColumnsFor;
+
   const DynamicFormScreen({
     super.key,
     this.categoryId,
@@ -92,6 +109,9 @@ class DynamicFormScreen extends StatefulWidget {
     this.sectionColumns = 2,
     this.compactSectionFields = false,
     this.sectionTabs = false,
+    this.registrationTabs = 1,
+    this.keepFieldColumnWidth = false,
+    this.sectionColumnsFor = const {},
   });
 
   @override
@@ -3846,8 +3866,10 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             copyOnTickRules: _copyOnTickRules,
             fieldMaxLengths: widget.fieldMaxLengths,
             allFormFields: fields,
-            columns: widget.sectionColumns,
+            columns:
+                widget.sectionColumnsFor[entry.key] ?? widget.sectionColumns,
             dense: widget.compactSectionFields,
+            keepColumnWidth: widget.keepFieldColumnWidth,
           ),
         );
         tabSubs.add(_SubStep(
@@ -5816,18 +5838,20 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       ? 'Registration Info'
       : _stepHints[step];
 
-  /// sectionTabs (A.D.): the cards as tabs under the three steps. The first
-  /// card (registration) is step 1, summary / scrutiny / court cards step 3,
-  /// the rest (deceased, inquiry) step 2.
+  /// sectionTabs (A.D., N.C.): the cards as tabs under the three steps. The
+  /// first [DynamicFormScreen.registrationTabs] cards (registration) are
+  /// step 1, summary / scrutiny / court cards step 3, the rest (deceased,
+  /// inquiry) step 2.
   List<List<_SubStep>> _sectionTabSteps(List<_SubStep> subs) {
     final steps = [<_SubStep>[], <_SubStep>[], <_SubStep>[]];
+    final firstStep = widget.registrationTabs < 1 ? 1 : widget.registrationTabs;
     for (var i = 0; i < subs.length; i++) {
       final name = [subs[i].title, ...subs[i].keys].join(' ').toLowerCase();
       final closing = name.contains('summary') ||
           name.contains('scrutiny') ||
           name.contains('court') ||
           name.contains('disposal');
-      steps[i == 0 ? 0 : (closing ? 2 : 1)].add(subs[i]);
+      steps[i < firstStep ? 0 : (closing ? 2 : 1)].add(subs[i]);
     }
     return steps;
   }
