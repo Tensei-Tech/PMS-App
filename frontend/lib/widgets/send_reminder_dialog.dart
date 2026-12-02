@@ -6,7 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../modules/core/models/base_record.dart';
 import '../providers/auth_provider.dart';
-import '../services/firestore_service.dart';
+import '../services/backend_case_service.dart';
 import '../theme/app_theme.dart';
 
 class SendReminderDialog extends StatefulWidget {
@@ -39,7 +39,7 @@ class SendReminderDialog extends StatefulWidget {
 }
 
 class _SendReminderDialogState extends State<SendReminderDialog> {
-  final FirestoreService _firestore = FirestoreService();
+  final BackendCaseService _cases = BackendCaseService();
   final TextEditingController _notesCtrl = TextEditingController();
   late String _selectedPreset;
   bool _isSubmitting = false;
@@ -84,16 +84,12 @@ class _SendReminderDialogState extends State<SendReminderDialog> {
           ? widget.record.stationName.trim()
           : auth.stationName.trim();
 
-      await _firestore.sendCaseReminder(
+      await _cases.sendCaseReminder(
         caseId: widget.record.id,
         caseNumber: widget.record.caseNumber,
-        caseTitle: widget.record.title,
         stationName: station,
         ioName: ioName,
         ioUid: ioUid,
-        sentByUid: auth.uid,
-        sentByName: auth.displayName,
-        sentByDesignation: auth.designation,
         reminderType: _selectedPreset,
         notes: _notesCtrl.text.trim(),
       );

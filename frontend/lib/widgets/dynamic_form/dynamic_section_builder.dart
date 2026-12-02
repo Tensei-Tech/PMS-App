@@ -49,6 +49,9 @@ class DynamicSectionCard extends StatefulWidget {
   /// Show the collapse / expand arrow in the header.
   final bool showToggle;
 
+  /// Smaller boxes, as in the compact person cards (A.D.). Default false.
+  final bool dense;
+
   const DynamicSectionCard({
     super.key,
     required this.title,
@@ -76,6 +79,7 @@ class DynamicSectionCard extends StatefulWidget {
     this.showSectionHeadings = false,
     this.flat = false,
     this.showToggle = true,
+    this.dense = false,
   });
 
   @override
@@ -275,6 +279,13 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
   }
 
   bool _isFieldEmpty(DynamicFieldDef f) {
+    // A Recovered Property view (layout recovery_of) has no value of its
+    // own: it shows its source list's rows
+    final layout = f.fieldConfig?['layout']?.toString();
+    if (layout == 'recovery_of' || layout == 'part_of') {
+      final src = widget.values[f.fieldConfig?['source']?.toString()];
+      return src is! List || src.isEmpty;
+    }
     final ctrl = widget.controllers[f.fieldKey];
     if (ctrl != null && ctrl.text.trim().isNotEmpty) {
       if (ctrl.text.trim().toLowerCase() == 'false') return true;
@@ -540,7 +551,31 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
                             {bool oneLine = false,
                             bool hideLabel = false,
                             double? checkboxBoxHeight}) {
-                          final dateKey = '${f.fieldKey}_date';
+                          // A panchanama tick keeps its date & time in
+                          // '<key>_date'; when its own date & time is a field
+                          // (one datetime field opened by the tick, e.g.
+                          // Attempt to Murder Inquest Panchanama), the tick's
+                          // date button reads and fills that field instead,
+                          // inside the tick
+                          // (all fields, so it is known before the tick
+                          // opens it)
+                          final own = [
+                            for (final x in widget.fields)
+                              if (x.dependsOnFieldKey?.trim() == f.fieldKey &&
+                                  x.fieldType == 'datetime')
+                                x
+                          ];
+                          String lower(String? x) => (x ?? '').toLowerCase();
+                          final isPanchTick = f.fieldType == 'checkbox' &&
+                              (lower(f.fieldKey).contains('panch') ||
+                                  lower(f.fieldLabel).contains('panchanama') ||
+                                  lower(f.section).contains('panchanama') ||
+                                  lower(f.section).contains('panchnama'));
+                          final dateKey = isPanchTick &&
+                                  own.length == 1 &&
+                                  own.first.fieldType == 'datetime'
+                              ? own.first.fieldKey
+                              : '${f.fieldKey}_date';
                           TextEditingController? dateCtrl =
                               widget.controllers[dateKey];
                           if (dateCtrl == null) {
@@ -599,6 +634,7 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
                           final inner = nestedDates[f.fieldKey];
                           return DynamicControlFactory(
                             fieldDef: f,
+                            dense: widget.dense,
                             oneLineTextArea: oneLine,
                             hideLabel: hideLabel,
                             checkboxBoxHeight: checkboxBoxHeight,
@@ -760,6 +796,20 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
                             return src.isNotEmpty && !src.contains('yes_no');
                           }
 
+                          // A Yes / No radio, drawn as one checkbox tile
+                          bool isYesNo(DynamicFieldDef f) {
+                            if (f.fieldType != 'radio') return false;
+                            if (f.options.isEmpty) {
+                              return RegExp(r'(^|/)options/yes_no/?$').hasMatch(
+                                  (f.optionsSource ?? '').trim().toLowerCase());
+                            }
+                            final o = f.options
+                                .map((x) => x.trim().toLowerCase())
+                                .toSet();
+                            return o.length == 2 &&
+                                o.containsAll(const ['yes', 'no']);
+                          }
+
                           bool isFullWidth(DynamicFieldDef f) =>
                               f.fieldType == 'textarea' ||
                               f.fieldType == 'repeating_group' ||
@@ -783,6 +833,35 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
                           // Address) takes two slots instead of a full row
                           bool wideBox(DynamicFieldDef f) =>
                               perLine >= 3 && f.fieldType == 'textarea';
+                          // Yes / No tiles per line
+                          final tilesPerLine = constraints.maxWidth >= 640
+                              ? 3
+                              : constraints.maxWidth >= 360
+                                  ? 2
+                                  : 1;
+                          // Three per line, text box + one field + a run
+                          // of Yes / No tiles that would leave one tile
+                          // alone (Exact Place | Type of Location, then
+                          // 3 + 1 tiles): the text box takes one slot and
+                          // the first tile joins its line, three to a row
+                          bool narrowBoxBeforeTiles(int fi) {
+                            if (perLine < 3 || tilesPerLine != 3) {
+                              return false;
+                            }
+                            if (fields[fi].fieldType != 'textarea' ||
+                                fi + 2 >= fields.length) {
+                              return false;
+                            }
+                            final mid = fields[fi + 1];
+                            if (isFullWidth(mid) || isYesNo(mid)) return false;
+                            var n = 0;
+                            for (var j = fi + 2;
+                                j < fields.length && isYesNo(fields[j]);
+                                j++) {
+                              n++;
+                            }
+                            return n > 0 && n % 3 == 1;
+                          }
 
                           Widget lineItem(
                               DynamicFieldDef f, List<DynamicFieldDef> line) {
@@ -791,9 +870,12 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
                             final control = buildControl(f, oneLine: oneLine);
                             // level a checkbox with the boxes beside it,
                             // below their labels
+                            final tile =
+                                f.fieldType == 'checkbox' || isYesNo(f);
                             if (isDesktop &&
-                                f.fieldType == 'checkbox' &&
-                                line.any((x) => x.fieldType != 'checkbox')) {
+                                tile &&
+                                line.any((x) =>
+                                    x.fieldType != 'checkbox' && !isYesNo(x))) {
                               return Padding(
                                 padding: const EdgeInsets.only(top: 22),
                                 child: control,
@@ -920,6 +1002,56 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
                               fi++;
                               continue;
                             }
+                            // A run of Yes / No checkbox tiles ("Witness
+                            // Examined", "ANPR Data Checked"): three to a
+                            // line on a wide card, columns kept aligned
+                            if (isYesNo(f)) {
+                              final run = <DynamicFieldDef>[f];
+                              while (fi + 1 < fields.length &&
+                                  isYesNo(fields[fi + 1])) {
+                                run.add(fields[++fi]);
+                              }
+                              // A short line left by a narrowed text box:
+                              // the first tiles fill its spare slots
+                              if (perLine >= 3 &&
+                                  tilesPerLine == 3 &&
+                                  pending.isNotEmpty &&
+                                  pending.first.fieldType == 'textarea' &&
+                                  pendingW.first == 1 &&
+                                  used() < 3) {
+                                while (used() < 3 && run.isNotEmpty) {
+                                  pending.add(run.removeAt(0));
+                                  pendingW.add(1);
+                                }
+                              }
+                              flushPair();
+                              prevSharedCount = null;
+                              prevFull = false;
+                              final per = tilesPerLine;
+                              for (var s = 0; s < run.length; s += per) {
+                                items.add(
+                                  Padding(
+                                    padding:
+                                        EdgeInsets.only(bottom: rowSpacing),
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        for (var i = 0; i < per; i++) ...[
+                                          if (i > 0) const SizedBox(width: 12),
+                                          Expanded(
+                                            child: s + i < run.length
+                                                ? buildControl(run[s + i])
+                                                : const SizedBox.shrink(),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              }
+                              continue;
+                            }
                             if (isFullWidth(f) && !wideBox(f)) {
                               flushPair();
                               prevSharedCount = null;
@@ -932,11 +1064,18 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
                               );
                               continue;
                             }
-                            final w = wideBox(f) ? 2 : 1;
+                            final w =
+                                wideBox(f) && !narrowBoxBeforeTiles(fi) ? 2 : 1;
                             if (used() + w > perLine) flushPair();
                             pending.add(f);
                             pendingW.add(w);
-                            if (used() >= perLine) flushPair();
+                            // field_config line_end: the line ends after this
+                            // field (A.D. Year: AD No. | Year, then IO Name |
+                            // IO Designation, half each)
+                            if (used() >= perLine ||
+                                f.fieldConfig?['line_end'] == true) {
+                              flushPair();
+                            }
                           }
                           flushPair();
 

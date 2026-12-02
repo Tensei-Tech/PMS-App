@@ -245,6 +245,11 @@ void main() {
       await tester.tap(find.text('Date Filter'));
       await tester.pumpAndSettle();
 
+      // Last month, so the 15th and 20th are past days whatever today is
+      // (future days cannot be picked)
+      await tester.tap(find.byIcon(Icons.chevron_left_rounded));
+      await tester.pumpAndSettle();
+
       // Tap on day 15 in the month grid
       final day15 = find.text('15').first;
       await tester.tap(day15);
