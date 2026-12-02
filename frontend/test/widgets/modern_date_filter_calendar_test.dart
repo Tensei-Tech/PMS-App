@@ -245,7 +245,8 @@ void main() {
       await tester.tap(find.text('Date Filter'));
       await tester.pumpAndSettle();
 
-      // Navigate to the previous month so days 15 and 20 are always in the past
+      // Last month, so the 15th and 20th are past days whatever today is
+      // (future days cannot be picked)
       await tester.tap(find.byIcon(Icons.chevron_left_rounded));
       await tester.pumpAndSettle();
 

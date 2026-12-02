@@ -180,8 +180,8 @@ void main() {
       // Initially 'No' -> childField should NOT be visible
       expect(find.text('Vehicle Number'), findsNothing);
 
-      // Select 'Yes' on Radio
-      await tester.tap(find.text('Yes'));
+      // Tick the Yes / No tile (a Yes / No radio is one checkbox tile)
+      await tester.tap(find.byKey(const ValueKey('yes_no_has_vehicle')));
       await tester.pumpAndSettle();
 
       // Now childField should be visible
@@ -192,8 +192,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(formValues['vehicle_no'], equals('MH-12-AB-1234'));
 
-      // Switch Radio to 'No' -> child field must disappear and value must be cleared
-      await tester.tap(find.text('No'));
+      // Untick (saves 'No') -> child field must disappear and value must be cleared
+      await tester.tap(find.byKey(const ValueKey('yes_no_has_vehicle')));
       await tester.pumpAndSettle();
 
       expect(find.text('Vehicle Number'), findsNothing);
@@ -285,8 +285,8 @@ void main() {
       expect(find.text('Weapon Type'), findsOneWidget);
       expect(find.text('Firearm Caliber'), findsOneWidget);
 
-      // Tap 'No' on root 'Has Weapon'
-      await tester.tap(find.text('No'));
+      // Untick root 'Has Weapon' (saves 'No')
+      await tester.tap(find.byKey(const ValueKey('yes_no_has_weapon')));
       await tester.pumpAndSettle();
 
       // Both child and grandchild must be hidden and their values pruned
