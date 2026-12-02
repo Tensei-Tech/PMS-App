@@ -7,11 +7,13 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/notification_provider.dart';
+import '../services/case_service.dart';
 import '../services/firestore_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/app_constants.dart';
 import '../utils/translation_helper.dart';
 import '../widgets/module_hub_screen_app_bar.dart';
+import '../widgets/dynamic_form/dynamic_form_screen.dart';
 
 class NotificationScreen extends StatefulWidget {
   const NotificationScreen({super.key});
@@ -23,6 +25,46 @@ class NotificationScreen extends StatefulWidget {
 class _NotificationScreenState extends State<NotificationScreen> {
   Stream<List<Map<String, dynamic>>>? _remindersStream;
   String? _lastStreamKey;
+  bool _openingCase = false;
+
+  /// Open the case a reminder is about, so the officer can act on it.
+  Future<void> _openReminderCase(Map<String, dynamic> r) async {
+    final caseId = '${r['case_id'] ?? ''}'.trim();
+    if (caseId.isEmpty || _openingCase) return;
+    setState(() => _openingCase = true);
+    final record = await CaseService().fetchCaseById(caseId);
+    if (!mounted) return;
+    setState(() => _openingCase = false);
+    if (record == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            TranslationHelper.translate(context, 'Unable to open this case.'),
+          ),
+        ),
+      );
+      return;
+    }
+    await Navigator.push(
+      context,
+      AppTheme.fadeSlideRoute(
+        // Same form the DAR / NAFIS hubs open, so the IO can act on it
+        page: DynamicFormScreen(
+          categoryId: record.extraFields['categoryId'] ?? record.subCategory,
+          moduleLabel: record.firestoreCategoryDisplayName,
+          moduleKey: record.moduleKey,
+          subCategory: record.subCategory,
+          existingRecord: record,
+          // Open at the field the reminder asks to fill
+          focusFields: [
+            for (final f in (r['focus_fields'] as List?) ?? const []) '$f',
+          ],
+        ),
+      ),
+    );
+    // The action may be done now: refresh so finished reminders drop off
+    if (mounted) context.read<NotificationProvider>().loadCaseReminders();
+  }
 
   Stream<List<Map<String, dynamic>>> _getRemindersStream(
     AuthProvider auth,
@@ -50,8 +92,9 @@ class _NotificationScreenState extends State<NotificationScreen> {
     final auth = context.watch<AuthProvider>();
     final items = provider.notifications;
     final firestore = FirestoreService();
-    final reminderCount =
-        provider.rtiReminders.length + provider.detentionReminders.length;
+    final reminderCount = provider.caseReminders.length +
+        provider.rtiReminders.length +
+        provider.detentionReminders.length;
 
     return DefaultTabController(
       length: 2,
@@ -102,110 +145,105 @@ class _NotificationScreenState extends State<NotificationScreen> {
                   bottom: BorderSide(color: Color(0xFFE2E8F0), width: 1.0),
                 ),
               ),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 860),
-                  child: TabBar(
-                    labelColor: AppColors.navyDark,
-                    unselectedLabelColor: AppColors.lightSubText,
-                    indicatorColor: const Color(0xFF1976D2),
-                    indicatorWeight: 2.5,
-                    indicatorSize: TabBarIndicatorSize.tab,
-                    dividerColor: Colors.transparent,
-                    labelStyle: GoogleFonts.poppins(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                    unselectedLabelStyle: GoogleFonts.poppins(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w500,
-                    ),
-                    tabs: [
-                      Tab(
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.notifications_active_outlined,
-                              size: 17,
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              TranslationHelper.translate(
-                                context,
-                                'Case Reminders',
-                              ),
-                            ),
-                            if (reminderCount > 0) ...[
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 7,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFE8F1FC),
-                                  borderRadius:
-                                      BorderRadius.circular(AppRadius.full),
-                                ),
-                                child: Text(
-                                  '$reminderCount',
-                                  style: GoogleFonts.poppins(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: const Color(0xFF1976D2),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                      Tab(
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.mark_email_unread_outlined,
-                              size: 17,
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              TranslationHelper.translate(
-                                context,
-                                'System Alerts',
-                              ),
-                            ),
-                            if (provider.unreadCount > 0) ...[
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 7,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFFFF3E0),
-                                  borderRadius:
-                                      BorderRadius.circular(AppRadius.full),
-                                ),
-                                child: Text(
-                                  '${provider.unreadCount}',
-                                  style: GoogleFonts.poppins(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: const Color(0xFFE65100),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
+              child: TabBar(
+                labelColor: AppColors.navyDark,
+                unselectedLabelColor: AppColors.lightSubText,
+                indicatorColor: const Color(0xFF1976D2),
+                indicatorWeight: 2.5,
+                indicatorSize: TabBarIndicatorSize.tab,
+                dividerColor: Colors.transparent,
+                labelStyle: GoogleFonts.poppins(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
                 ),
+                unselectedLabelStyle: GoogleFonts.poppins(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w500,
+                ),
+                tabs: [
+                  Tab(
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.notifications_active_outlined,
+                          size: 17,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          TranslationHelper.translate(
+                            context,
+                            'Case Reminders',
+                          ),
+                        ),
+                        if (reminderCount > 0) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFE8F1FC),
+                              borderRadius:
+                                  BorderRadius.circular(AppRadius.full),
+                            ),
+                            child: Text(
+                              '$reminderCount',
+                              style: GoogleFonts.poppins(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: const Color(0xFF1976D2),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  Tab(
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.mark_email_unread_outlined,
+                          size: 17,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          TranslationHelper.translate(
+                            context,
+                            'System Alerts',
+                          ),
+                        ),
+                        if (provider.unreadCount > 0) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFF3E0),
+                              borderRadius:
+                                  BorderRadius.circular(AppRadius.full),
+                            ),
+                            child: Text(
+                              '${provider.unreadCount}',
+                              style: GoogleFonts.poppins(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: const Color(0xFFE65100),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
 
@@ -214,12 +252,48 @@ class _NotificationScreenState extends State<NotificationScreen> {
               child: TabBarView(
                 children: [
                   // ── TAB 1: MPDA detention reminders + live Case Reminders ─────
-                  Align(
-                    alignment: Alignment.topCenter,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 860),
-                      child: Column(
+                  StreamBuilder<List<Map<String, dynamic>>>(
+                    initialData: const <Map<String, dynamic>>[],
+                    stream: _getRemindersStream(auth, firestore),
+                    builder: (context, snapshot) {
+                      if (snapshot.connectionState == ConnectionState.waiting &&
+                          provider.caseReminders.isEmpty &&
+                          provider.rtiReminders.isEmpty &&
+                          provider.detentionReminders.isEmpty) {
+                        return const Center(
+                          child: CircularProgressIndicator(),
+                        );
+                      }
+
+                      final reminders = snapshot.data ?? [];
+                      if (provider.caseReminders.isEmpty &&
+                          provider.rtiReminders.isEmpty &&
+                          provider.detentionReminders.isEmpty &&
+                          reminders.isEmpty) {
+                        return _buildEmptyState(
+                          Icons.notifications_active_outlined,
+                          'No Case Reminders',
+                        );
+                      }
+                      final isSenior = SeniorOfficerRoles.isCpLevel(
+                            auth.designation,
+                          ) ||
+                          SeniorOfficerRoles.isSpLevel(
+                            auth.designation,
+                          ) ||
+                          auth.isSupervisor;
+
+                      return ListView(
+                        padding: const EdgeInsets.only(bottom: AppSpacing.md),
                         children: [
+                          if (provider.caseReminders.isNotEmpty)
+                            _buildReminderSection(
+                              provider.caseReminders,
+                              TranslationHelper.translate(
+                                context,
+                                'Reminders & Alerts from Seniors',
+                              ),
+                            ),
                           if (provider.rtiReminders.isNotEmpty)
                             _buildReminderSection(
                               provider.rtiReminders,
@@ -227,70 +301,65 @@ class _NotificationScreenState extends State<NotificationScreen> {
                             ),
                           if (provider.detentionReminders.isNotEmpty)
                             _buildDetentionReminders(provider),
-                          Expanded(
-                            child: StreamBuilder<List<Map<String, dynamic>>>(
-                              initialData: const <Map<String, dynamic>>[],
-                              stream: _getRemindersStream(auth, firestore),
-                              builder: (context, snapshot) {
-                                if (snapshot.connectionState ==
-                                    ConnectionState.waiting) {
-                                  return const Center(
-                                    child: CircularProgressIndicator(),
-                                  );
-                                }
-
-                                final reminders = snapshot.data ?? [];
-                                final isSenior = SeniorOfficerRoles.isCpLevel(
-                                      auth.designation,
-                                    ) ||
-                                    SeniorOfficerRoles.isSpLevel(
-                                      auth.designation,
-                                    ) ||
-                                    auth.isSupervisor;
-
-                                if (reminders.isEmpty) {
-                                  return _buildEmptyRemindersState(
-                                    isSenior: isSenior,
-                                    context: context,
-                                  );
-                                }
-
-                                return ListView.separated(
-                                  padding: const EdgeInsets.all(AppSpacing.md),
-                                  itemCount: reminders.length,
-                                  separatorBuilder: (_, __) =>
-                                      const SizedBox(height: 12),
-                                  itemBuilder: (context, index) {
-                                    final r = reminders[index];
-                                    return _buildReminderCard(
-                                      r,
+                          if (reminders.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                AppSpacing.md,
+                                AppSpacing.md,
+                                AppSpacing.md,
+                                0,
+                              ),
+                              child: Column(
+                                children: [
+                                  for (var i = 0;
+                                      i < reminders.length;
+                                      i++) ...[
+                                    if (i > 0) const SizedBox(height: 12),
+                                    _buildReminderCard(
+                                      reminders[i],
                                       isSenior: isSenior,
-                                    );
-                                  },
-                                );
-                              },
+                                    ),
+                                  ],
+                                ],
+                              ),
                             ),
-                          ),
                         ],
-                      ),
-                    ),
+                      );
+                    },
                   ),
 
                   // ── TAB 2: System / FCM Alerts ────────────────────────────────
-                  Align(
-                    alignment: Alignment.topCenter,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 860),
-                      child: items.isEmpty
-                          ? _buildEmptyState(context)
-                          : _buildList(items),
-                    ),
-                  ),
+                  items.isEmpty
+                      ? _buildEmptyState(
+                          Icons.notifications_off_outlined,
+                          'No System Alerts',
+                        )
+                      : _buildList(items),
                 ],
               ),
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildEmptyState(IconData icon, String title) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 48, color: AppColors.lightSubText),
+          const SizedBox(height: 12),
+          Text(
+            title,
+            style: GoogleFonts.poppins(
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              color: AppColors.navyDark,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -303,12 +372,11 @@ class _NotificationScreenState extends State<NotificationScreen> {
 
   /// Reminder cards with a section label (texts come from backend settings).
   Widget _buildReminderSection(List<Map<String, dynamic>> items, String label) {
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxHeight: 340),
-      child: ListView(
-        shrinkWrap: true,
-        padding: const EdgeInsets.fromLTRB(
-            AppSpacing.md, AppSpacing.md, AppSpacing.md, 0),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+          AppSpacing.md, AppSpacing.md, AppSpacing.md, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (label.isNotEmpty)
             Padding(
@@ -322,146 +390,109 @@ class _NotificationScreenState extends State<NotificationScreen> {
                 ),
               ),
             ),
-          for (final r in items)
-            Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.all(AppSpacing.md),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(AppRadius.lg),
-                border: Border.all(
-                  color: const Color(0xFFFECACA),
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.03),
-                    blurRadius: 6,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: const BoxDecoration(
-                      color: Color(0xFFFEE2E2),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.event_busy_rounded,
-                      size: 18,
-                      color: Color(0xFFDC2626),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if ('${r['title'] ?? ''}'.isNotEmpty)
-                          Text(
-                            '${r['title']}',
-                            style: GoogleFonts.poppins(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: const Color(0xFFDC2626),
-                            ),
-                          ),
-                        Text(
-                          '${r['message'] ?? ''}',
-                          style: GoogleFonts.poppins(
-                            fontSize: 12.5,
-                            color: AppColors.navyDark,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  // Manual reminders carry no days-left count
-                  if (r['days_left'] != null) ...[
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFEE2E2),
-                        borderRadius: BorderRadius.circular(AppRadius.full),
-                      ),
-                      child: Text(
-                        '${r['days_left']}',
-                        style: GoogleFonts.poppins(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFFDC2626),
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
+          for (final r in items) _buildReminderTile(r),
         ],
       ),
     );
   }
 
-  Widget _buildEmptyRemindersState({
-    required bool isSenior,
-    required BuildContext context,
-  }) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(22),
-              decoration: const BoxDecoration(
-                color: Color(0xFFE8F1FC),
-                shape: BoxShape.circle,
+  Widget _buildReminderTile(Map<String, dynamic> r) {
+    final canOpen = '${r['case_id'] ?? ''}'.trim().isNotEmpty;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          onTap: canOpen ? () => _openReminderCase(r) : null,
+          child: Ink(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(AppRadius.lg),
+              border: Border.all(
+                color: const Color(0xFFFECACA),
               ),
-              child: const Icon(
-                Icons.notifications_active_outlined,
-                size: 46,
-                color: Color(0xFF1976D2),
-              ),
-            ),
-            const SizedBox(height: 18),
-            Text(
-              TranslationHelper.translate(
-                context,
-                isSenior ? 'No Directives Issued Yet' : 'No Case Reminders',
-              ),
-              style: GoogleFonts.poppins(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: AppColors.navyDark,
-              ),
-            ),
-            const SizedBox(height: 6),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Text(
-                TranslationHelper.translate(
-                  context,
-                  isSenior
-                      ? 'Supervisory directives (PCR, FSL, Charge Sheet) you issue to Investigating Officers will appear here.'
-                      : 'Supervisory directives sent by Senior Officers will appear here.',
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.03),
+                  blurRadius: 6,
+                  offset: const Offset(0, 2),
                 ),
-                textAlign: TextAlign.center,
-                style: GoogleFonts.poppins(
-                  fontSize: 12.5,
-                  color: AppColors.lightSubText,
-                  height: 1.4,
-                ),
-              ),
+              ],
             ),
-          ],
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFFEE2E2),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.event_busy_rounded,
+                    size: 18,
+                    color: Color(0xFFDC2626),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if ('${r['title'] ?? ''}'.isNotEmpty)
+                        Text(
+                          '${r['title']}',
+                          style: GoogleFonts.poppins(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: const Color(0xFFDC2626),
+                          ),
+                        ),
+                      Text(
+                        '${r['message'] ?? ''}',
+                        style: GoogleFonts.poppins(
+                          fontSize: 12.5,
+                          color: AppColors.navyDark,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                // Manual reminders carry no days-left count
+                if (r['days_left'] != null) ...[
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEE2E2),
+                      borderRadius: BorderRadius.circular(AppRadius.full),
+                    ),
+                    child: Text(
+                      '${r['days_left']}',
+                      style: GoogleFonts.poppins(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFFDC2626),
+                      ),
+                    ),
+                  ),
+                ],
+                if (canOpen) ...[
+                  const SizedBox(width: 4),
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    size: 22,
+                    color: AppColors.lightSubText,
+                  ),
+                ],
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -607,56 +638,6 @@ class _NotificationScreenState extends State<NotificationScreen> {
             ),
           ],
         ],
-      ),
-    );
-  }
-
-  Widget _buildEmptyState(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(22),
-              decoration: const BoxDecoration(
-                color: Color(0xFFE8F1FC),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.notifications_off_outlined,
-                size: 46,
-                color: Color(0xFF1976D2),
-              ),
-            ),
-            const SizedBox(height: 18),
-            Text(
-              TranslationHelper.translate(context, 'No System Alerts'),
-              style: GoogleFonts.poppins(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: AppColors.navyDark,
-              ),
-            ),
-            const SizedBox(height: 6),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Text(
-                TranslationHelper.translate(
-                  context,
-                  'You\'re all caught up! Push notifications and system alerts will appear here.',
-                ),
-                textAlign: TextAlign.center,
-                style: GoogleFonts.poppins(
-                  fontSize: 12.5,
-                  color: AppColors.lightSubText,
-                  height: 1.4,
-                ),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

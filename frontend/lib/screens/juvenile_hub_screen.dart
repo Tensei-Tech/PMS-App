@@ -812,26 +812,22 @@ class _JuvenileHubScreenState extends State<JuvenileHubScreen>
           ),
         ),
       ),
+      // Full width like the other hubs (Arrested, Detected, ...)
       body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1000),
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(
-                isCompact ? 12 : 24,
-                isCompact ? 10 : 16,
-                isCompact ? 12 : 24,
-                isCompact ? 10 : 16,
-              ),
-              child: TabBarView(
-                controller: _tabController,
-                children: [
-                  _buildCaseWiseTab(isCompact),
-                  _buildTimeWiseTab(isCompact),
-                  _buildIOWiseTab(isCompact),
-                ],
-              ),
-            ),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            isCompact ? 12 : 24,
+            isCompact ? 10 : 16,
+            isCompact ? 12 : 24,
+            isCompact ? 10 : 16,
+          ),
+          child: TabBarView(
+            controller: _tabController,
+            children: [
+              _buildCaseWiseTab(isCompact),
+              _buildTimeWiseTab(isCompact),
+              _buildIOWiseTab(isCompact),
+            ],
           ),
         ),
       ),

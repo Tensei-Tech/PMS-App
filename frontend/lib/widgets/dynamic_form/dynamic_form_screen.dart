@@ -59,6 +59,10 @@ class DynamicFormScreen extends StatefulWidget {
   /// form unchanged.
   final bool showSectionNumbers;
 
+  /// Field keys (matched first) or label words to open the form at, e.g.
+  /// the field a case reminder asks the officer to fill.
+  final List<String>? focusFields;
+
   /// Fields per line on a wide section card when [sectionsInDisplayOrder]
   /// draws the cards (A.D. uses 4, like the Common Form). Default 2 keeps
   /// every existing form unchanged.
@@ -89,6 +93,7 @@ class DynamicFormScreen extends StatefulWidget {
     this.sectionsInDisplayOrder = false,
     this.showLoadingSpinner = true,
     this.showSectionNumbers = true,
+    this.focusFields,
     this.sectionColumns = 2,
     this.compactSectionFields = false,
     this.sectionTabs = false,
@@ -141,6 +146,61 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
   List<List<_SubStep>> _lastSteps = const [];
 
   final Map<int, GlobalKey> _stepTabKeys = {};
+
+  /// [DynamicFormScreen.focusFields] is applied once, on the first build
+  /// that has the form's steps.
+  bool _focusApplied = false;
+
+  /// The first visible form field [DynamicFormScreen.focusFields] names:
+  /// by key (any case), else by a label containing one of the words.
+  DynamicFieldDef? _findFocusField() {
+    final terms = [
+      for (final t in widget.focusFields ?? const <String>[])
+        if (t.trim().isNotEmpty) t.trim().toLowerCase(),
+    ];
+    final fields = [
+      for (final f in _formDef?.fields ?? const <DynamicFieldDef>[])
+        if ((f.section ?? '').isNotEmpty && _isFieldVisible(f)) f,
+    ];
+    for (final t in terms) {
+      for (final f in fields) {
+        if (f.fieldKey.toLowerCase() == t) return f;
+      }
+    }
+    for (final t in terms) {
+      for (final f in fields) {
+        if (f.fieldLabel.toLowerCase().contains(t)) return f;
+      }
+    }
+    return null;
+  }
+
+  /// Open the step / sub-step holding the focus field and name it.
+  void _jumpToFocusField() {
+    if (!mounted) return;
+    final field = _findFocusField();
+    final sec = field?.section;
+    if (field == null || sec == null) return;
+    for (var i = 0; i < _lastSteps.length; i++) {
+      final j = _lastSteps[i].indexWhere((x) => x.keys.contains(sec));
+      if (j >= 0) {
+        _goTo(i, j);
+        break;
+      }
+    }
+    if (_collapsedReadOnlySections.remove(sec) || _readOnlyAllCollapsed) {
+      setState(() => _readOnlyAllCollapsed = false);
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Please fill: ${field.fieldLabel} ($sec)',
+          style: GoogleFonts.poppins(),
+        ),
+        backgroundColor: AppColors.navyMid,
+      ),
+    );
+  }
 
   void _goTo(int step, int sub) {
     setState(() {
@@ -2900,80 +2960,42 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
           ],
         ),
         actions: [
-          if (widget.existingRecord != null) ...[
-            if (widget.readOnly)
-              FilledButton.icon(
-                onPressed: () {
-                  Navigator.pushReplacement(
-                    context,
-                    AppTheme.fadeSlideRoute(
-                      page: DynamicFormScreen(
-                        categoryId: widget.categoryId,
-                        moduleLabel: widget.moduleLabel,
-                        moduleKey: widget.moduleKey,
-                        subCategory: widget.subCategory,
-                        existingRecord: widget.existingRecord,
-                        readOnly: false,
-                      ),
+          if (widget.existingRecord != null && widget.readOnly) ...[
+            FilledButton.icon(
+              onPressed: () {
+                Navigator.pushReplacement(
+                  context,
+                  AppTheme.fadeSlideRoute(
+                    page: DynamicFormScreen(
+                      categoryId: widget.categoryId,
+                      moduleLabel: widget.moduleLabel,
+                      moduleKey: widget.moduleKey,
+                      subCategory: widget.subCategory,
+                      existingRecord: widget.existingRecord,
+                      readOnly: false,
                     ),
-                  );
-                },
-                icon: const Icon(Icons.edit_note_rounded,
-                    size: 16, color: Colors.white),
-                label: Text(
-                  'Edit',
-                  style: GoogleFonts.poppins(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white,
                   ),
-                ),
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.navyMid,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
-              )
-            else
-              OutlinedButton.icon(
-                onPressed: () {
-                  Navigator.pushReplacement(
-                    context,
-                    AppTheme.fadeSlideRoute(
-                      page: DynamicFormScreen(
-                        categoryId: widget.categoryId,
-                        moduleLabel: widget.moduleLabel,
-                        moduleKey: widget.moduleKey,
-                        subCategory: widget.subCategory,
-                        existingRecord: widget.existingRecord,
-                        readOnly: true,
-                      ),
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.visibility_outlined,
-                    size: 16, color: AppColors.navyMid),
-                label: Text(
-                  'View Entered Only',
-                  style: GoogleFonts.poppins(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.navyMid,
-                  ),
-                ),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.navyMid,
-                  side: const BorderSide(color: AppColors.navyMid),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
+                );
+              },
+              icon: const Icon(Icons.edit_note_rounded,
+                  size: 16, color: Colors.white),
+              label: Text(
+                'Edit',
+                style: GoogleFonts.poppins(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
                 ),
               ),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.navyMid,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+            ),
             const SizedBox(width: 8),
           ],
           Container(
@@ -4058,6 +4080,13 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             ? _sectionTabSteps(tabSubs)
             : _commonFormSteps(byKey, extraCards, isWideLayout);
     _lastSteps = steps;
+    if (!_focusApplied &&
+        (widget.focusFields?.isNotEmpty ?? false) &&
+        _formDef != null &&
+        steps.any((s) => s.isNotEmpty)) {
+      _focusApplied = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToFocusField());
+    }
     final shownSteps = [
       for (var i = 0; i < steps.length; i++)
         if (steps[i].isNotEmpty) i,
