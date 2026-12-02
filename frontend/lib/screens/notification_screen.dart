@@ -302,7 +302,9 @@ class _NotificationScreenState extends State<NotificationScreen> {
                               ),
                               child: Column(
                                 children: [
-                                  for (var i = 0; i < reminders.length; i++) ...[
+                                  for (var i = 0;
+                                      i < reminders.length;
+                                      i++) ...[
                                     if (i > 0) const SizedBox(height: 12),
                                     _buildReminderCard(
                                       reminders[i],
