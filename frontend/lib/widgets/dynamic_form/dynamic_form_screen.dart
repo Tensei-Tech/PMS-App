@@ -63,6 +63,20 @@ class DynamicFormScreen extends StatefulWidget {
   /// the field a case reminder asks the officer to fill.
   final List<String>? focusFields;
 
+  /// Fields per line on a wide section card when [sectionsInDisplayOrder]
+  /// draws the cards (A.D. uses 4, like the Common Form). Default 2 keeps
+  /// every existing form unchanged.
+  final int sectionColumns;
+
+  /// Smaller boxes on those section cards, like the compact person cards
+  /// (A.D.). Default false keeps every existing form unchanged.
+  final bool compactSectionFields;
+
+  /// With [sectionsInDisplayOrder]: each card is a folder tab in one panel
+  /// with the Previous / Submit / Next bar, like the Common Form, instead of
+  /// stacked cards (A.D.). Default false keeps every existing form unchanged.
+  final bool sectionTabs;
+
   const DynamicFormScreen({
     super.key,
     this.categoryId,
@@ -80,6 +94,9 @@ class DynamicFormScreen extends StatefulWidget {
     this.showLoadingSpinner = true,
     this.showSectionNumbers = true,
     this.focusFields,
+    this.sectionColumns = 2,
+    this.compactSectionFields = false,
+    this.sectionTabs = false,
   });
 
   @override
@@ -236,7 +253,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
 
   /// Step layout shows one section at a time, so its sections are always
   /// open (closing one would only leave a blank page)
-  bool get _sectionsAlwaysOpen => !widget.sectionsInDisplayOrder;
+  bool get _sectionsAlwaysOpen =>
+      !widget.sectionsInDisplayOrder || widget.sectionTabs;
 
   bool _isSectionExpanded(String sectionKey) {
     if (_sectionsAlwaysOpen) return true;
@@ -3782,6 +3800,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
         widget.existingRecord?.stationName ?? auth.stationName;
     int sectionCounter = 1;
     final sectionCards = <Widget>[];
+    // sectionTabs: the display-order cards as folder tabs of one step
+    final tabSubs = <_SubStep>[];
     final hasBaseline = _formDef?.hasCommonFormBaseline ?? false;
     // Fixed Common Form sections only on forms that have the Common Form or
     // that define fields in that section
@@ -3803,6 +3823,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
 
       final cards = <MapEntry<String, List<DynamicFieldDef>>>[];
       final sectionsInCard = <String, int>{};
+      // Section names in each card (a tab jumps here on an error in one)
+      final namesInCard = <String, List<String>>{};
       for (final e in sorted) {
         if (widget.readOnly &&
             _hideEmptyInViewMode &&
@@ -3814,14 +3836,18 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
         if (i >= 0) {
           cards[i].value.addAll(e.value);
           sectionsInCard[card] = (sectionsInCard[card] ?? 1) + 1;
+          namesInCard[card]!.add(e.key);
         } else {
-          cards.add(MapEntry(card.isEmpty ? e.key : card, [...e.value]));
+          final name = card.isEmpty ? e.key : card;
+          cards.add(MapEntry(name, [...e.value]));
+          namesInCard[name] = [e.key];
         }
       }
       for (final entry in cards) {
         final idx = sectionCounter++;
         sectionCards.add(
           DynamicSectionCard(
+            flat: widget.sectionTabs,
             showToggle: !_sectionsAlwaysOpen,
             key: ValueKey('sec_${entry.key}'),
             sectionIndex: widget.showSectionNumbers ? idx : null,
@@ -3842,8 +3868,15 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             copyOnTickRules: _copyOnTickRules,
             fieldMaxLengths: widget.fieldMaxLengths,
             allFormFields: fields,
+            columns: widget.sectionColumns,
+            dense: widget.compactSectionFields,
           ),
         );
+        tabSubs.add(_SubStep(
+          title: _subStepNames[entry.key] ?? entry.key,
+          keys: namesInCard[entry.key]!,
+          card: sectionCards.last,
+        ));
       }
     }
 
@@ -4025,8 +4058,11 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             copyOnTickRules: _copyOnTickRules,
             fieldMaxLengths: widget.fieldMaxLengths,
             allFormFields: fields,
-            // Post-Mortem & FSL: two tick boxes (with their dates) per line
-            columns: entry.key.toLowerCase().contains('post-mortem') ? 2 : 4,
+            // Post-Mortem & FSL: two tick boxes (with their dates) per line;
+            // Vehicle Theft: three fields per line (nine in three rows)
+            columns: lower.contains('post-mortem')
+                ? 2
+                : (lower == 'vehicle theft' ? 3 : 4),
           ),
         ));
       }
@@ -4035,11 +4071,14 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     final screenWidth = MediaQuery.sizeOf(context).width;
     final isCompact = screenWidth < 600;
 
-    final useSteps = !widget.sectionsInDisplayOrder;
+    final useSteps = !widget.sectionsInDisplayOrder || widget.sectionTabs;
     final isWideLayout = screenWidth >= 1000;
-    final steps = useSteps
-        ? _commonFormSteps(byKey, extraCards, isWideLayout)
-        : const <List<_SubStep>>[];
+    final steps = !useSteps
+        ? const <List<_SubStep>>[]
+        : widget.sectionsInDisplayOrder
+            // sectionTabs: the cards as tabs under three steps
+            ? _sectionTabSteps(tabSubs)
+            : _commonFormSteps(byKey, extraCards, isWideLayout);
     _lastSteps = steps;
     if (!_focusApplied &&
         (widget.focusFields?.isNotEmpty ?? false) &&
@@ -4297,6 +4336,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     'Seizure Records': 'Seizure',
     'Special Section / Template Details': 'Special Section',
     'Court Filing and Final Summary': 'Court Filing & Summary',
+    'AD Registration Info and Year': 'Registration Info',
+    'Deceased & Inquiry Details': 'Deceased Details',
   };
 
   /// The three steps, each split into numbered sub-steps (1.1, 1.2, ...),
@@ -4331,11 +4372,36 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       ['Scrutiny', 'Court Filing and Final Summary'],
     ];
 
+    // Extra sections drawn right after Complainant (Murder's deceased, post-
+    // mortem and panchnama), in this order; the other extra sections stay
+    // at the end of step 2
+    const afterComplainant = [
+      'Deceased Details',
+      'Post-Mortem & FSL',
+      'Inquest & Exhumation Panchnama',
+    ];
+    final early = [
+      for (final name in afterComplainant)
+        ...extraCards.where((e) => e.key == name),
+    ];
+    final late = [
+      for (final e in extraCards)
+        if (!afterComplainant.contains(e.key)) e,
+    ];
+
     final steps = <List<_SubStep>>[];
     for (var s = 0; s < plan.length; s++) {
       final subs = <_SubStep>[];
       String label() => '${s + 1}.${subs.length + 1}';
+      void addEarly() {
+        for (final e in early) {
+          subs.add(
+              _SubStep(title: e.key, keys: [e.key], card: e.value(label())));
+        }
+      }
+
       for (final key in plan[s]) {
+        if (key == 'Accused') addEarly();
         if (key == 'Arrest') {
           // Arrest and Remand & Custody share one sub-step, for the accused
           // picked in the bar above them
@@ -4359,7 +4425,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
         ));
       }
       if (s == 1) {
-        for (final e in extraCards) {
+        for (final e in late) {
           subs.add(
               _SubStep(title: e.key, keys: [e.key], card: e.value(label())));
         }
@@ -5484,7 +5550,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                   const SizedBox(width: 8),
                   Flexible(
                     child: Text(
-                      _stepHints[shown[n]],
+                      _stepLabel(shown[n]),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: GoogleFonts.poppins(
@@ -5771,6 +5837,28 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
         ),
       ],
     );
+  }
+
+  /// Step header label: FIR / Investigation / Charge Sheet; with
+  /// sectionTabs (A.D.) the first step is Registration Info.
+  String _stepLabel(int step) => widget.sectionsInDisplayOrder && step == 0
+      ? 'Registration Info'
+      : _stepHints[step];
+
+  /// sectionTabs (A.D.): the cards as tabs under the three steps. The first
+  /// card (registration) is step 1, summary / scrutiny / court cards step 3,
+  /// the rest (deceased, inquiry) step 2.
+  List<List<_SubStep>> _sectionTabSteps(List<_SubStep> subs) {
+    final steps = [<_SubStep>[], <_SubStep>[], <_SubStep>[]];
+    for (var i = 0; i < subs.length; i++) {
+      final name = [subs[i].title, ...subs[i].keys].join(' ').toLowerCase();
+      final closing = name.contains('summary') ||
+          name.contains('scrutiny') ||
+          name.contains('court') ||
+          name.contains('disposal');
+      steps[i == 0 ? 0 : (closing ? 2 : 1)].add(subs[i]);
+    }
+    return steps;
   }
 
   /// Side gutter for the ‹ › arrows beside the tab panel; the step header

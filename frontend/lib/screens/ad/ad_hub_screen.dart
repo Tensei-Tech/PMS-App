@@ -215,6 +215,11 @@ class _AdHubScreenState extends State<AdHubScreen>
           sectionsInDisplayOrder: true,
           showLoadingSpinner: false,
           showSectionNumbers: false,
+          // Four fields per line, like the Common Form
+          sectionColumns: 4,
+          compactSectionFields: true,
+          // Sections as folder tabs with Previous / Submit / Next
+          sectionTabs: true,
           onSubmitCustom: (payload, isEdit) async {
             final res = id == null
                 ? await _service.create(cat, payload)
