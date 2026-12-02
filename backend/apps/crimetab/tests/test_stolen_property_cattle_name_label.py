@@ -15,7 +15,9 @@ class StolenPropertyCattleNameLabelTests(TestCase):
     def setUp(self):
         for tmpl_name, (key, _cattle) in MIG.PLANS.items():
             tmpl, _ = FieldTemplate.objects.get_or_create(template_name=tmpl_name)
-            FieldTemplateField.objects.get_or_create(
+            # update_or_create: on a migrated database the real row already
+            # exists; the test starts from its own config
+            FieldTemplateField.objects.update_or_create(
                 template=tmpl, field_key=key,
                 defaults={'field_label': 'Name of Property', 'field_source': 'custom',
                           'field_type': 'text', 'is_required': False,

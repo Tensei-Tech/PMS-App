@@ -85,6 +85,12 @@ class RobberyTicksWithDatesTests(TestCase):
         if not FieldTemplate.objects.filter(template_name=TD.TEMPLATE).exists():
             importlib.import_module(
                 'apps.crimetab.migrations.0143_robbery_dacoity_extra_fields').forwards(django_apps, None)
+        # A migrated database already ran 0211 - 0213 (no deceased Aadhaar /
+        # PAN, one-column address, no injured PAN): undo them, newest first,
+        # so 0210 is checked on its own
+        for m in ('0213_robbery_injured_no_pan', '0212_robbery_deceased_address_one_column',
+                  '0211_robbery_deceased_no_aadhaar_pan'):
+            importlib.import_module(f'apps.crimetab.migrations.{m}').backwards(django_apps, None)
         for m in ('0208_robbery_person_cards', '0209_robbery_postmortem_checkbox'):
             importlib.import_module(f'apps.crimetab.migrations.{m}').forwards(django_apps, None)
         TD.forwards(django_apps, None)
@@ -135,6 +141,10 @@ class RobberyDeceasedNoAadhaarPanTests(TestCase):
         if not FieldTemplate.objects.filter(template_name=NA.TEMPLATE).exists():
             importlib.import_module(
                 'apps.crimetab.migrations.0143_robbery_dacoity_extra_fields').forwards(django_apps, None)
+        # A migrated database already ran 0213 (no injured PAN): undo it so
+        # 0211 is checked on its own
+        importlib.import_module(
+            'apps.crimetab.migrations.0213_robbery_injured_no_pan').backwards(django_apps, None)
         for m in ('0208_robbery_person_cards', '0209_robbery_postmortem_checkbox',
                   '0210_robbery_person_ticks_with_dates'):
             importlib.import_module(f'apps.crimetab.migrations.{m}').forwards(django_apps, None)

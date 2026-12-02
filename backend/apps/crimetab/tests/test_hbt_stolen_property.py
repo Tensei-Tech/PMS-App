@@ -27,6 +27,13 @@ class HbtStolenPropertyTests(TestCase):
         if not FieldTemplate.objects.filter(template_name=MIG.TEMPLATE).exists():
             M0153.forwards(django_apps, None)
         MIG.forwards(django_apps, None)
+        # A migrated database already ran the later recovery changes (Other
+        # (type) 0222, Total / Partial instead of Recovered Value 0224,
+        # Recovered Details 0225): undo them, newest first, so 0216 is
+        # checked on its own
+        for name in ('0225_stolen_property_recovery_note', '0224_stolen_property_recovery_extent',
+                     '0222_stolen_property_returned_other'):
+            importlib.import_module(f'apps.crimetab.migrations.{name}').backwards(django_apps, None)
 
     def _fields(self):
         return {f.field_key: f

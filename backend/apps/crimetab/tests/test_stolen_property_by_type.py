@@ -77,7 +77,9 @@ class StolenPropertyByTypeTests(TestCase):
         self.assertEqual((f['theft_vehicle_number'].depends_on_field_key,
                           f['theft_vehicle_number'].depends_on_value), ('theft_types', 'Vehicle Theft'))
         self.assertEqual(f['theft_cable_type_other'].depends_on_field_key, 'theft_cable_type')
-        self.assertEqual(f['theft_ornament_name'].depends_on_value, MIG.T_A)
+        # (Name of Ornament: removed later by 0220, so absent on a migrated database)
+        if 'theft_ornament_name' in f:
+            self.assertEqual(f['theft_ornament_name'].depends_on_value, MIG.T_A)
         # Lines are in the order of the list
         first = METAL.ORDER[MIG.THEFT]   # 0205: Metal right after the name
         line = first + [k for k, *_ in MIG.THEFT_ITEM if k not in first]
@@ -188,6 +190,11 @@ class StolenPropertyByTypeTests(TestCase):
             self.assertEqual(loaded[2]['theft_vehicle_photo'], 'Yes')
 
     def test_backwards_restores_and_forwards_again(self):
+        # A migrated database already removed Name of Ornament (0220 Theft,
+        # 0221 Robbery / Dacoity): put it back first, as 0203 found it
+        for name in ('0221_stolen_property_precious_metal_name',
+                     '0220_theft_precious_metal_no_ornament_name'):
+            importlib.import_module(f'apps.crimetab.migrations.{name}').backwards(django_apps, None)
         MIG.backwards(django_apps, None)
         f = self._fields(MIG.THEFT)
         self.assertEqual((f['theft_types'].field_type, f['theft_types'].parent_field_key),

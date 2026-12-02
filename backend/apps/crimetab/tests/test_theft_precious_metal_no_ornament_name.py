@@ -15,7 +15,9 @@ class TheftPreciousMetalNoOrnamentNameTests(TestCase):
         tmpl, _ = FieldTemplate.objects.get_or_create(template_name=MIG.TEMPLATE_NAME)
         FieldTemplateField.objects.get_or_create(
             template=tmpl, field_key=MIG.REMOVED_KEY, defaults=dict(MIG.REMOVED_ROW))
-        FieldTemplateField.objects.get_or_create(
+        # update_or_create: on a migrated database the real row already
+        # exists; the test starts from its own config
+        FieldTemplateField.objects.update_or_create(
             template=tmpl, field_key=MIG.NAME_KEY,
             defaults={'field_label': 'Name of Stolen Property', 'field_source': 'custom',
                       'field_type': 'text', 'is_required': False,

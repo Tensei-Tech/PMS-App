@@ -26,12 +26,16 @@ class VehicleTheftExtraFieldsTests(TestCase):
         return {f['field_key']: f for f in get_form_definition(category.pk)['fields']}
 
     def test_nine_fields_show_only_for_two_four_wheeler_theft(self):
+        # Same end state whether or not the database already ran 0217, which
+        # renamed the "D. Vehicle Theft" tab "Vehicle Theft"
+        importlib.import_module(
+            'apps.crimetab.migrations.0217_vehicle_theft_section_title').forwards(django_apps, None)
         fields = self._fields(self.vehicle)
         keys = [k for _, k, _, _, _ in mig.FIELDS]
         self.assertEqual(len(keys), 9)
         for key in keys:
             self.assertIn(key, fields)
-            self.assertEqual(fields[key]['section'], 'D. Vehicle Theft')
+            self.assertEqual(fields[key]['section'], 'Vehicle Theft')
             self.assertFalse(fields[key]['is_required'])
         self.assertFalse(any(k.startswith('vt_') for k in self._fields(self.other)))
 

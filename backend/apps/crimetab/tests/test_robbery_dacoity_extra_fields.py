@@ -48,6 +48,19 @@ class RobberyDacoityExtraFieldTests(TestCase):
         # ... shown under its own heading (0207)
         importlib.import_module(
             'apps.crimetab.migrations.0207_recovered_property_own_section').forwards(django_apps, None)
+        # Injured / Deceased person cards: ticks with one Date & Time box each
+        # (0208 - 0210), no deceased Aadhaar / PAN (0211), one-column address
+        # (0212), no injured PAN (0213)
+        for name in ('0208_robbery_person_cards', '0209_robbery_postmortem_checkbox',
+                     '0210_robbery_person_ticks_with_dates',
+                     '0211_robbery_deceased_no_aadhaar_pan',
+                     '0212_robbery_deceased_address_one_column',
+                     '0213_robbery_injured_no_pan'):
+            importlib.import_module(f'apps.crimetab.migrations.{name}').forwards(django_apps, None)
+        # No "Name of Ornament": the name box reads "Name of Property /
+        # Ornaments" on Precious Metal lines (0221)
+        importlib.import_module(
+            'apps.crimetab.migrations.0221_stolen_property_precious_metal_name').forwards(django_apps, None)
         # Vehicle line asks only Type of Vehicle (0228)
         importlib.import_module(
             'apps.crimetab.migrations.0228_robbery_vehicle_type_only').forwards(django_apps, None)
@@ -125,10 +138,10 @@ class RobberyDacoityExtraFieldTests(TestCase):
             # One line per stolen item: its type and that type's fields
             'rd_stolen_props': [
                 {'rd_property_types': 'Precious Metal / Jewellery', 'rd_stolen_name': 'Gold Chain',
-                 'rd_ornament_name': 'Chain', 'rd_ornament_metal': 'Gold',
+                 'rd_ornament_metal': 'Gold',
                  'rd_ornament_value': '120000'},
                 {'rd_property_types': 'Precious Metal / Jewellery', 'rd_stolen_name': 'Anklet',
-                 'rd_ornament_name': 'Anklet', 'rd_ornament_metal': 'Other',
+                 'rd_ornament_metal': 'Other',
                  'rd_ornament_metal_other': 'White Gold', 'rd_ornament_value': '30000'},
                 {'rd_property_types': 'Vehicle', 'rd_stolen_name': 'Motorcycle',
                  'rd_vehicle_type': 'Two Wheeler (Motorcycle / Scooter / Moped)',
@@ -151,8 +164,8 @@ class RobberyDacoityExtraFieldTests(TestCase):
             'rd_deceased_persons': [
                 {'rd_deceased_name': 'Ramesh Patil', 'rd_deceased_occupation': 'Shopkeeper',
                  'rd_deceased_address': 'Main Road, Wardha', 'rd_postmortem': 'Yes',
-                 'rd_postmortem_date': '29/10/2026', 'rd_postmortem_time': '11:30',
-                 'rd_viscera_fsl': 'Yes', 'rd_viscera_fsl_date': '30/10/2026', 'rd_viscera_fsl_time': '10:00',
+                 'rd_postmortem_date': '29/10/2026 11:30',
+                 'rd_viscera_fsl': 'Yes', 'rd_viscera_fsl_date': '30/10/2026 10:00',
                  'rd_fsl_report': 'No'},
             ],
         }
@@ -161,11 +174,14 @@ class RobberyDacoityExtraFieldTests(TestCase):
     def test_form_definition_has_fields_for_robbery_and_dacoity(self):
         for cat in (self.robbery, self.dacoity):
             fields = {f['field_key']: f for f in get_form_definition(cat.category_id)['fields']}
-            for key in ('rd_stolen_props', 'rd_property_types', 'rd_ornament_name',
+            for key in ('rd_stolen_props', 'rd_property_types', 'rd_ornament_metal',
                         'rd_vehicle_type', 'rd_cash_total', 'rd_recovered',
                         'rd_injured_persons', 'rd_injured_death_datetime', 'rd_deceased_persons',
-                        'rd_postmortem_date', 'rd_fsl_report_time'):
+                        'rd_postmortem_date', 'rd_fsl_report_date'):
                 self.assertIn(key, fields, f'{cat.category_name}: missing {key}')
+            # Gone: Name of Ornament (0221) and the separate time boxes (0210)
+            for key in ('rd_ornament_name', 'rd_postmortem_time', 'rd_fsl_report_time'):
+                self.assertNotIn(key, fields, f'{cat.category_name}: still has {key}')
             # Vehicle details are filled in one "Detail" box, after the value (0230)
             value = fields['rd_stolen_value']
             for key in ('rd_vehicle_engine_number', 'rd_vehicle_chassis_number',
@@ -289,7 +305,7 @@ class RobberyDacoityExtraFieldTests(TestCase):
             self.assertEqual(rows[('rd_injured_death_datetime', 0)], '28/10/2026 22:15')
             self.assertEqual(rows[('rd_injured_died', 1)], 'No')
             self.assertEqual(rows[('rd_deceased_address', 0)], 'Main Road, Wardha')
-            self.assertEqual(rows[('rd_viscera_fsl_time', 0)], '10:00')
+            self.assertEqual(rows[('rd_viscera_fsl_date', 0)], '30/10/2026 10:00')
 
             # Moved out of the JSON; other keys kept.
             case.refresh_from_db()
@@ -302,7 +318,7 @@ class RobberyDacoityExtraFieldTests(TestCase):
             self.assertEqual([p['rd_injured_name'] for p in loaded['rd_injured_persons']],
                              ['Ramesh Patil', 'Suman Patil'])
             self.assertEqual(loaded['rd_stolen_props'][1]['rd_ornament_value'], '30000')
-            self.assertEqual(loaded['rd_deceased_persons'][0]['rd_postmortem_time'], '11:30')
+            self.assertEqual(loaded['rd_deceased_persons'][0]['rd_postmortem_date'], '29/10/2026 11:30')
 
     def test_dacoity_case_saved_too(self):
         with TenantContext('maharashtra'):
