@@ -252,65 +252,69 @@ class _NotificationScreenState extends State<NotificationScreen> {
               child: TabBarView(
                 children: [
                   // ── TAB 1: MPDA detention reminders + live Case Reminders ─────
-                  Column(
-                    children: [
-                      if (provider.caseReminders.isNotEmpty)
-                        _buildReminderSection(
-                          provider.caseReminders,
-                          TranslationHelper.translate(
-                            context,
-                            'Reminders & Alerts from Seniors',
-                          ),
-                        ),
-                      if (provider.rtiReminders.isNotEmpty)
-                        _buildReminderSection(
-                          provider.rtiReminders,
-                          provider.rtiReminderLabel,
-                        ),
-                      if (provider.detentionReminders.isNotEmpty)
-                        _buildDetentionReminders(provider),
-                      Expanded(
-                        child: StreamBuilder<List<Map<String, dynamic>>>(
-                          initialData: const <Map<String, dynamic>>[],
-                          stream: _getRemindersStream(auth, firestore),
-                          builder: (context, snapshot) {
-                            if (snapshot.connectionState ==
-                                ConnectionState.waiting) {
-                              return const Center(
-                                child: CircularProgressIndicator(),
-                              );
-                            }
+                  StreamBuilder<List<Map<String, dynamic>>>(
+                    initialData: const <Map<String, dynamic>>[],
+                    stream: _getRemindersStream(auth, firestore),
+                    builder: (context, snapshot) {
+                      if (snapshot.connectionState == ConnectionState.waiting &&
+                          provider.caseReminders.isEmpty &&
+                          provider.rtiReminders.isEmpty &&
+                          provider.detentionReminders.isEmpty) {
+                        return const Center(
+                          child: CircularProgressIndicator(),
+                        );
+                      }
 
-                            final reminders = snapshot.data ?? [];
-                            final isSenior = SeniorOfficerRoles.isCpLevel(
-                                  auth.designation,
-                                ) ||
-                                SeniorOfficerRoles.isSpLevel(
-                                  auth.designation,
-                                ) ||
-                                auth.isSupervisor;
+                      final reminders = snapshot.data ?? [];
+                      final isSenior = SeniorOfficerRoles.isCpLevel(
+                            auth.designation,
+                          ) ||
+                          SeniorOfficerRoles.isSpLevel(
+                            auth.designation,
+                          ) ||
+                          auth.isSupervisor;
 
-                            if (reminders.isEmpty) {
-                              return const SizedBox.shrink();
-                            }
-
-                            return ListView.separated(
-                              padding: const EdgeInsets.all(AppSpacing.md),
-                              itemCount: reminders.length,
-                              separatorBuilder: (_, __) =>
-                                  const SizedBox(height: 12),
-                              itemBuilder: (context, index) {
-                                final r = reminders[index];
-                                return _buildReminderCard(
-                                  r,
-                                  isSenior: isSenior,
-                                );
-                              },
-                            );
-                          },
-                        ),
-                      ),
-                    ],
+                      return ListView(
+                        padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                        children: [
+                          if (provider.caseReminders.isNotEmpty)
+                            _buildReminderSection(
+                              provider.caseReminders,
+                              TranslationHelper.translate(
+                                context,
+                                'Reminders & Alerts from Seniors',
+                              ),
+                            ),
+                          if (provider.rtiReminders.isNotEmpty)
+                            _buildReminderSection(
+                              provider.rtiReminders,
+                              provider.rtiReminderLabel,
+                            ),
+                          if (provider.detentionReminders.isNotEmpty)
+                            _buildDetentionReminders(provider),
+                          if (reminders.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                AppSpacing.md,
+                                AppSpacing.md,
+                                AppSpacing.md,
+                                0,
+                              ),
+                              child: Column(
+                                children: [
+                                  for (var i = 0; i < reminders.length; i++) ...[
+                                    if (i > 0) const SizedBox(height: 12),
+                                    _buildReminderCard(
+                                      reminders[i],
+                                      isSenior: isSenior,
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                        ],
+                      );
+                    },
                   ),
 
                   // ── TAB 2: System / FCM Alerts ────────────────────────────────
@@ -332,12 +336,11 @@ class _NotificationScreenState extends State<NotificationScreen> {
 
   /// Reminder cards with a section label (texts come from backend settings).
   Widget _buildReminderSection(List<Map<String, dynamic>> items, String label) {
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxHeight: 340),
-      child: ListView(
-        shrinkWrap: true,
-        padding: const EdgeInsets.fromLTRB(
-            AppSpacing.md, AppSpacing.md, AppSpacing.md, 0),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+          AppSpacing.md, AppSpacing.md, AppSpacing.md, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (label.isNotEmpty)
             Padding(
