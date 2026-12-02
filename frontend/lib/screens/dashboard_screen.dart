@@ -114,7 +114,6 @@ import 'admin_panel_screen.dart';
 import 'analytics_performance_screen.dart';
 import 'app_settings_screen.dart';
 import 'case_detail_screen.dart';
-import 'case_form_screen.dart';
 import 'common_form_screen.dart';
 import 'feedback_form_screen.dart';
 import 'form_i_v_selection_screen.dart';
@@ -4277,13 +4276,7 @@ class _HomeTabState extends State<_HomeTab> {
       return;
     }
 
-    // Dashboard tools (Tadipar ...) open their category's case form
-    if (ServiceData.dashboardTools.any((t) => t.moduleKey == item.moduleKey)) {
-      open(CaseFormScreen(categoryName: item.categoryName ?? label));
-      return;
-    }
-
-    // Everything else is one case category (POCSO, RTI, MPDA, N.C ...)
+    // All remaining case categories and dashboard tools (POCSO, RTI, MPDA, N.C, Tadipar ...)
     CategoryNavigationHelper.handleDashboardCategoryTap(
       context: context,
       categoryName: item.categoryName ?? item.name,
