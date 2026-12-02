@@ -47,3 +47,46 @@ class VehicleTheftExtraFieldsTests(TestCase):
         mig.backwards(django_apps, None)
         self.assertFalse(FieldTemplate.objects.filter(template_name=mig.TEMPLATE_NAME).exists())
         self.assertFalse(any(k.startswith('vt_') for k in self._fields(self.vehicle)))
+
+
+class VehicleTheftSectionTitleTests(TestCase):
+    """0217: the "D. Vehicle Theft" tab is called "Vehicle Theft"."""
+
+    def setUp(self):
+        self.mig = importlib.import_module('apps.crimetab.migrations.0217_vehicle_theft_section_title')
+        mig.forwards(django_apps, None)
+        self.mig.forwards(django_apps, None)
+
+    def _sections(self):
+        return set(FieldTemplateField.objects.filter(template__template_name=mig.TEMPLATE_NAME)
+                   .values_list('section', flat=True))
+
+    def test_renamed_and_back(self):
+        self.assertEqual(self._sections(), {'Vehicle Theft'})
+        self.mig.forwards(django_apps, None)   # idempotent
+        self.assertEqual(self._sections(), {'Vehicle Theft'})
+        self.mig.backwards(django_apps, None)
+        self.assertEqual(self._sections(), {'D. Vehicle Theft'})
+
+
+class VehicleTheftLabelsUnnumberedTests(TestCase):
+    """0218: no "1. " .. "9. " before the Vehicle Theft labels."""
+
+    def setUp(self):
+        self.mig = importlib.import_module('apps.crimetab.migrations.0218_vehicle_theft_labels_unnumbered')
+        mig.forwards(django_apps, None)
+        self.mig.forwards(django_apps, None)
+
+    def _labels(self):
+        return dict(FieldTemplateField.objects.filter(template__template_name=mig.TEMPLATE_NAME)
+                    .values_list('field_key', 'field_label'))
+
+    def test_unnumbered_and_back(self):
+        labels = self._labels()
+        self.assertEqual(labels['vt_vehicle_number'], 'Vehicle Number')
+        self.assertEqual(labels['vt_engine_number'], 'Engine Number (optional)')
+        self.assertFalse(any(l[0].isdigit() for l in labels.values()))
+        self.mig.forwards(django_apps, None)   # idempotent
+        self.assertEqual(self._labels(), labels)
+        self.mig.backwards(django_apps, None)
+        self.assertEqual(self._labels()['vt_rc_number'], '7. Registration Certificate (RC) Number')
