@@ -266,6 +266,15 @@ class _NotificationScreenState extends State<NotificationScreen> {
                       }
 
                       final reminders = snapshot.data ?? [];
+                      if (provider.caseReminders.isEmpty &&
+                          provider.rtiReminders.isEmpty &&
+                          provider.detentionReminders.isEmpty &&
+                          reminders.isEmpty) {
+                        return _buildEmptyState(
+                          Icons.notifications_active_outlined,
+                          'No Case Reminders',
+                        );
+                      }
                       final isSenior = SeniorOfficerRoles.isCpLevel(
                             auth.designation,
                           ) ||
@@ -320,12 +329,37 @@ class _NotificationScreenState extends State<NotificationScreen> {
                   ),
 
                   // ── TAB 2: System / FCM Alerts ────────────────────────────────
-                  items.isEmpty ? const SizedBox.shrink() : _buildList(items),
+                  items.isEmpty
+                      ? _buildEmptyState(
+                          Icons.notifications_off_outlined,
+                          'No System Alerts',
+                        )
+                      : _buildList(items),
                 ],
               ),
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildEmptyState(IconData icon, String title) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 48, color: AppColors.lightSubText),
+          const SizedBox(height: 12),
+          Text(
+            title,
+            style: GoogleFonts.poppins(
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              color: AppColors.navyDark,
+            ),
+          ),
+        ],
       ),
     );
   }
