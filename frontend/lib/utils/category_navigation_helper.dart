@@ -1,4 +1,6 @@
 // lib/utils/category_navigation_helper.dart
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../screens/ad/ad_hub_screen.dart';
@@ -119,8 +121,67 @@ class CategoryNavigationHelper {
     return null;
   }
 
+  /// True while a tile is opening: more taps are ignored, so one tap opens
+  /// one screen (a second tap used to open the screen twice)
+  static bool _opening = false;
+
+  /// What a tile needs before it can open (the category list and each hub's
+  /// target category), fetched together; each is cached once it arrives
+  static Future<List<Object>> _routingData() => Future.wait<Object>([
+        CaseService().fetchAllCategories(),
+        RtiService().fetchConfig(),
+        HistorySheeterService().fetchConfig(),
+        MpdaService().fetchConfig(),
+        NcService().fetchConfig(),
+        AdService().fetchConfig(),
+      ]);
+
+  /// Fetch what tiles need while the dashboard is showing, so the first tap
+  /// opens at once instead of waiting for the server
+  static void preload() {
+    _routingData().catchError((Object _) => const <Object>[]);
+  }
+
   /// Shared navigation handler for standalone dashboard tiles and global search tiles.
+  ///
+  /// A tile waits for the server the first time (category list, hub
+  /// settings, sub-tabs): after a moment a spinner shows, and taps made
+  /// while it waits are ignored.
   static Future<void> handleDashboardCategoryTap({
+    required BuildContext context,
+    required String categoryName,
+    required String moduleKey,
+    dynamic categoryId,
+    String? categoryCode,
+    bool readOnly = false,
+  }) async {
+    if (_opening) return;
+    _opening = true;
+    final overlay = Overlay.maybeOf(context, rootOverlay: true);
+    OverlayEntry? spinner;
+    // Only a wait the user would notice shows the spinner
+    final showSpinner = Timer(const Duration(milliseconds: 150), () {
+      if (overlay == null || !overlay.mounted) return;
+      spinner = OverlayEntry(builder: (_) => const _OpeningSpinner());
+      overlay.insert(spinner!);
+    });
+    try {
+      await _openCategory(
+        context: context,
+        categoryName: categoryName,
+        moduleKey: moduleKey,
+        categoryId: categoryId,
+        categoryCode: categoryCode,
+        readOnly: readOnly,
+      );
+    } finally {
+      showSpinner.cancel();
+      spinner?.remove();
+      _opening = false;
+    }
+  }
+
+  static Future<void> _openCategory({
     required BuildContext context,
     required String categoryName,
     required String moduleKey,
@@ -188,7 +249,10 @@ class CategoryNavigationHelper {
     // 1. Resolve categoryCode dynamically from database categories
     String? resolvedCode = categoryCode;
     Map<String, dynamic>? matchedDbCategory;
-    final allCats = await CaseService().fetchAllCategories();
+    // The category list and the five hub settings, asked for together (they
+    // used to be fetched one after another, before every first tap)
+    final data = await _routingData();
+    final allCats = data[0] as List<Map<String, dynamic>>;
     if (allCats.isNotEmpty) {
       final cleanKey = moduleKey.trim().toLowerCase().replaceAll('-', '_');
 
@@ -231,22 +295,16 @@ class CategoryNavigationHelper {
       }
     }
 
-    // 2. Fetch target_category_codes dynamically from config endpoints
-    final rtiConfig = await RtiService().fetchConfig();
-    final targetRtiCode = rtiConfig['target_category_code']?.toString().trim();
-
-    final hsConfig = await HistorySheeterService().fetchConfig();
-    final targetHsCode = hsConfig['target_category_code']?.toString().trim();
-
-    final mpdaConfig = await MpdaService().fetchConfig();
-    final targetMpdaCode =
-        mpdaConfig['target_category_code']?.toString().trim();
-
-    final ncConfig = await NcService().fetchConfig();
-    final targetNcCode = ncConfig['target_category_code']?.toString().trim();
-
-    final adConfig = await AdService().fetchConfig();
-    final targetAdCode = adConfig['target_category_code']?.toString().trim();
+    // 2. target_category_codes from the config endpoints (fetched above)
+    String? target(int i) =>
+        (data[i] as Map<String, dynamic>)['target_category_code']
+            ?.toString()
+            .trim();
+    final targetRtiCode = target(1);
+    final targetHsCode = target(2);
+    final targetMpdaCode = target(3);
+    final targetNcCode = target(4);
+    final targetAdCode = target(5);
 
     // A tile label may be written differently from its DB row ("A.D" vs
     // "A.D.", "N.C" vs "N.C."). If nothing matched exactly, accept a name
@@ -505,6 +563,39 @@ class CategoryNavigationHelper {
           readOnly: readOnly,
         ),
       ),
+    );
+  }
+}
+
+/// Shown over the screen while a tile waits for the server: a small spinner,
+/// and a clear barrier that takes the taps so nothing else opens meanwhile
+class _OpeningSpinner extends StatelessWidget {
+  const _OpeningSpinner();
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        const ModalBarrier(dismissible: false, color: Colors.transparent),
+        Center(
+          child: Container(
+            key: const ValueKey('tile_opening_spinner'),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              boxShadow: const [
+                BoxShadow(color: Color(0x22000000), blurRadius: 12),
+              ],
+            ),
+            child: const SizedBox(
+              width: 26,
+              height: 26,
+              child: CircularProgressIndicator(strokeWidth: 2.6),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

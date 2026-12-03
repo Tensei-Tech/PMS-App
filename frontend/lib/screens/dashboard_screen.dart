@@ -2249,6 +2249,9 @@ class _HomeTabState extends State<_HomeTab> {
     // DashboardScreen already refreshed stale caches for this user/station.
     _loadDashboardTools();
     _loadBackendCategories();
+    // What a category tile needs before it opens (category list, RTI / HS /
+    // MPDA / N.C. / A.D. settings), fetched now so the first tap opens at once
+    CategoryNavigationHelper.preload();
     // MPDA detention end reminders of this station (bell badge + list)
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
