@@ -206,8 +206,14 @@ class _NcHubScreenState extends State<NcHubScreen>
           // instead of stretching across the card
           keepFieldColumnWidth: true,
           // Crime Spot two per line: Village / Town | Area Name, then
-          // Address | Occurrence Date & Time (no box left stretched alone)
-          sectionColumnsFor: const {'Crime Spot': 2},
+          // Address | Occurrence Date & Time (no box left stretched alone);
+          // the officer tabs three per line: Name | Designation | Mobile
+          // across the whole card, no empty quarter on the right
+          sectionColumnsFor: const {
+            'Crime Spot': 2,
+            'Investigation Officer': 3,
+            'Registered By': 3,
+          },
           onSubmitCustom: readOnly
               ? null
               : (payload, isEdit) async {

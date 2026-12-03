@@ -396,11 +396,16 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
           .fetchOptions('/api/options/surety_relations/');
       final yesNo =
           await DynamicOptionsService().fetchOptions('/api/options/yes_no/');
+      final victimRelations = await DynamicOptionsService()
+          .fetchOptions('/api/options/victim_accused_relations/');
       if (mounted) {
         setState(() {
           if (opts.isNotEmpty) _genderOptions = opts;
           if (relations.isNotEmpty) _suretyRelationChoices = relations;
           if (yesNo.isNotEmpty) _yesNoOptions = yesNo;
+          if (victimRelations.isNotEmpty) {
+            _victimRelationOptions = victimRelations;
+          }
         });
       }
     } catch (_) {}
@@ -410,6 +415,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
 
   /// Yes / No answers from the database (/api/options/yes_no/), first = Yes
   List<String> _yesNoOptions = [];
+
+  /// Accused's relation to the victim (/api/options/victim_accused_relations/)
+  List<String> _victimRelationOptions = [];
 
   final bool _hideEmptyInViewMode = true;
   List<String> _designationOptions = [];
@@ -679,6 +687,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
               'address': item['address']?.toString() ?? '',
               'medical': item['medical']?.toString() ?? '',
               'medical_date': item['medical_date']?.toString() ?? '',
+              'relation': item['relation']?.toString() ?? '',
+              'relation_other': item['relation_other']?.toString() ?? '',
               'role': 'accused',
             });
           }
@@ -715,6 +725,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
               'address': p['address']?.toString() ?? '',
               'medical': p['medical']?.toString() ?? '',
               'medical_date': p['medical_date']?.toString() ?? '',
+              'relation': p['relation']?.toString() ?? '',
+              'relation_other': p['relation_other']?.toString() ?? '',
               'role': 'accused',
             });
           }
@@ -5727,7 +5739,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      subs[j].title,
+                      folderTabLabel(subs[j].title),
                       style: GoogleFonts.poppins(
                         fontSize: 12.5,
                         fontWeight:
@@ -7097,6 +7109,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
               genderOptions: _genderOptions,
               showMedical: true,
               yesNoOptions: _yesNoOptions,
+              relationOptions: _victimRelationOptions,
               key: ObjectKey(item),
               index: idx,
               roleTitle: 'Accused',
@@ -10170,6 +10183,10 @@ class _InlinePersonCard extends StatefulWidget {
   final bool showMedical;
   final List<String> yesNoOptions;
 
+  /// Relation to Victim choices (/api/options/victim_accused_relations/);
+  /// empty hides the box. "Other" asks for the relation in words.
+  final List<String> relationOptions;
+
   const _InlinePersonCard({
     super.key,
     required this.index,
@@ -10184,6 +10201,7 @@ class _InlinePersonCard extends StatefulWidget {
     this.genderOptions = const [],
     this.showMedical = false,
     this.yesNoOptions = const [],
+    this.relationOptions = const [],
   });
 
   @override
@@ -10201,8 +10219,10 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
   late final TextEditingController _casteCtrl;
   late final TextEditingController _addressCtrl;
   late final TextEditingController _medicalDateCtrl;
+  late final TextEditingController _relationOtherCtrl;
   String _selectedGender = '';
   String _medical = '';
+  String _relation = '';
   bool _isCollapsed = false;
   bool get _collapsed => widget.collapsed ?? _isCollapsed;
 
@@ -10232,6 +10252,11 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
     final g = widget.data['gender']?.toString();
     _selectedGender = g ?? '';
     _medical = widget.data['medical']?.toString() ?? '';
+    _relation = widget.data['relation']?.toString() ?? '';
+    _relationOtherCtrl = TextEditingController(
+        text: widget.data['relation_other']?.toString() ?? '');
+    _relationOtherCtrl
+        .addListener(() => _sync('relation_other', _relationOtherCtrl.text));
     _medicalDateCtrl = TextEditingController(
         text: _displayDate(widget.data['medical_date']?.toString() ?? ''));
 
@@ -10258,6 +10283,8 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
 
   bool get _medicalDone =>
       widget.yesNoOptions.isNotEmpty && _medical == widget.yesNoOptions.first;
+
+  bool get _relationIsOther => _relation.trim().toLowerCase() == 'other';
 
   void _sync(String key, String val) {
     widget.data[key] = val;
@@ -10298,6 +10325,7 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
     _casteCtrl.dispose();
     _addressCtrl.dispose();
     _medicalDateCtrl.dispose();
+    _relationOtherCtrl.dispose();
     super.dispose();
   }
 
@@ -10536,6 +10564,41 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
                 _sync('medical', val);
                 // The date belongs to a done medical only
                 if (!_medicalDone) _medicalDateCtrl.clear();
+              },
+        decoration: _inputDeco('Select'),
+        icon: const Icon(Icons.keyboard_arrow_down_rounded,
+            color: AppColors.navyMid, size: 20),
+        dropdownColor: Colors.white,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+      ),
+    );
+  }
+
+  Widget _buildRelationField() {
+    final options = widget.relationOptions;
+    return _labeled(
+      'Relation to Victim',
+      DropdownButtonFormField<String>(
+        key: ValueKey('relation_${options.length}'),
+        initialValue: options.contains(_relation) ? _relation : null,
+        isExpanded: true,
+        items: options
+            .map((o) => DropdownMenuItem(
+                  value: o,
+                  child: Text(o,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.poppins(
+                          fontSize: 13, color: AppColors.lightText)),
+                ))
+            .toList(),
+        onChanged: widget.readOnly
+            ? null
+            : (val) {
+                if (val == null) return;
+                setState(() => _relation = val);
+                _sync('relation', val);
+                // The words belong to "Other" only
+                if (!_relationIsOther) _relationOtherCtrl.clear();
               },
         decoration: _inputDeco('Select'),
         icon: const Icon(Icons.keyboard_arrow_down_rounded,
@@ -10843,12 +10906,26 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
                   maxLines: 3,
                   minLines: 1,
                 );
-                final medicalFlds = widget.showMedical
+                // Relation to Victim (and its Other box) come before
+                // Medical, on the last line with Address
+                final relationFlds = widget.relationOptions.isNotEmpty
                     ? [
-                        _buildMedicalField(),
-                        if (_medicalDone) _buildMedicalDateField(),
+                        _buildRelationField(),
+                        if (_relationIsOther)
+                          _buildField(
+                            label: 'Other Relation (type)',
+                            controller: _relationOtherCtrl,
+                            hint: 'Enter Relation',
+                          ),
                       ]
                     : const <Widget>[];
+                final medicalFlds = [
+                  ...relationFlds,
+                  if (widget.showMedical) ...[
+                    _buildMedicalField(),
+                    if (_medicalDone) _buildMedicalDateField(),
+                  ],
+                ];
 
                 final entries = <MapEntry<Widget, bool>>[
                   MapEntry(nameFld, _nameCtrl.text.trim().isNotEmpty),
@@ -10860,10 +10937,16 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
                   MapEntry(panFld, _panCtrl.text.trim().isNotEmpty),
                   MapEntry(relFld, _religionCtrl.text.trim().isNotEmpty),
                   MapEntry(casteFld, _casteCtrl.text.trim().isNotEmpty),
-                  if (medicalFlds.isNotEmpty)
-                    MapEntry(medicalFlds.first, _medical.trim().isNotEmpty),
-                  if (medicalFlds.length > 1)
-                    MapEntry(medicalFlds[1],
+                  if (relationFlds.isNotEmpty)
+                    MapEntry(relationFlds.first, _relation.trim().isNotEmpty),
+                  if (relationFlds.length > 1)
+                    MapEntry(relationFlds[1],
+                        _relationOtherCtrl.text.trim().isNotEmpty),
+                  if (widget.showMedical)
+                    MapEntry(medicalFlds[relationFlds.length],
+                        _medical.trim().isNotEmpty),
+                  if (widget.showMedical && _medicalDone)
+                    MapEntry(medicalFlds.last,
                         _medicalDateCtrl.text.trim().isNotEmpty),
                   MapEntry(addrFld, _addressCtrl.text.trim().isNotEmpty),
                 ];
@@ -13103,6 +13186,11 @@ class _CustodyAccusedCardState extends State<_CustodyAccusedCard> {
     );
   }
 }
+
+/// A section's folder-tab text: "CAW - Victim Details" shows as
+/// "Victim Details" (the section name itself is kept for saving and errors).
+String folderTabLabel(String title) =>
+    title.replaceFirst(RegExp(r'^\s*CAW\s*-\s*', caseSensitive: false), '');
 
 /// One numbered sub-step of the common form (e.g. 1.2 Acts & Sections).
 class _SubStep {

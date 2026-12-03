@@ -151,6 +151,13 @@ class DynamicControlFactory extends StatelessWidget {
       if (twoTopics && rest.toLowerCase().startsWith(last)) {
         return label;
       }
+      // Keep the full name when the label starts with the whole of a
+      // several-word section name: in "Registered By", "Registered By Name"
+      // would become "By Name"
+      final whole = secWords.join(' ').toLowerCase();
+      if (secWords.length > 1 && label.toLowerCase().startsWith('$whole ')) {
+        return label;
+      }
       return rest[0].toUpperCase() + rest.substring(1);
     }
     return fieldDef.fieldLabel;
@@ -2883,7 +2890,7 @@ class _DynamicOfficerPickerWidgetState
               borderSide:
                   const BorderSide(color: AppColors.navyMid, width: 1.5),
             ),
-            hintText: 'Enter ${widget.fieldDef.fieldLabel}',
+            hintText: _officerHint(widget.fieldDef.fieldLabel),
             hintStyle: GoogleFonts.poppins(
                 fontSize: 12, color: AppColors.lightSubText),
             // Compact: the icon no longer makes the box taller than a
@@ -3366,4 +3373,15 @@ class _YearPickerFieldState extends State<YearPickerField> {
       ),
     );
   }
+}
+
+/// Hint of an officer name box: "Enter IO Name", but a long label
+/// ("Registered By Name") reads "Enter name" so it is not cut short
+String _officerHint(String label) {
+  final l = label.trim();
+  final words = l.split(RegExp(r'\s+'));
+  if (words.length > 2 && words.last.toLowerCase() == 'name') {
+    return 'Enter name';
+  }
+  return 'Enter $l';
 }

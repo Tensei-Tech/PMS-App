@@ -60,3 +60,33 @@ class NcPersonCardTests(TestCase):
             self.assertEqual(self._f(address).field_config, {'x': 1})
             self.assertEqual((self._f(address).display_order, self._f(aadhaar).display_order),
                              (address_order, aadhaar_order))
+
+
+NA = importlib.import_module('apps.crimetab.migrations.0257_nc_non_applicant_open_four_per_line')
+
+
+class NcNonApplicantOpenFourPerLineTests(TestCase):
+    """0257: Non Applicant opens with one card, four fields per line."""
+
+    def setUp(self):
+        NcPersonCardTests.setUp(self)
+        MIG.forwards(django_apps, None)   # 0256 first, as on the database
+
+    def _f(self, key):
+        return FieldTemplateField.objects.get(
+            template__template_name=NA.TEMPLATE, field_key=key)
+
+    def test_open_four_per_line_and_back(self):
+        NA.forwards(django_apps, None)
+        NA.forwards(django_apps, None)   # idempotent
+        self.assertEqual(self._f(NA.LIST).field_config,
+                         {'x': 1, 'card_columns': 4, 'start_with_one_row': True})
+        self.assertEqual(self._f(NA.ADDRESS).field_config, {'x': 1, 'card_span': 1})
+        # Complainant keeps 0256's three per line, closed until Add
+        self.assertEqual(self._f('nc_complainants').field_config,
+                         {'x': 1, 'card_columns': 3})
+        self.assertEqual(self._f('nc_cmp_address').field_config, {'x': 1, 'card_span': 2})
+
+        NA.backwards(django_apps, None)
+        self.assertEqual(self._f(NA.LIST).field_config, {'x': 1, 'card_columns': 3})
+        self.assertEqual(self._f(NA.ADDRESS).field_config, {'x': 1, 'card_span': 2})
