@@ -51,7 +51,26 @@ class CaseVisibility {
     return CaseVisibilityMode.ownCasesOnly;
   }
 
+  /// Admin roles supervise every case of their area. The server already
+  /// sends them only their area's cases, so their designation text
+  /// (e.g. 'SP/Addl. SP') must not narrow it to their own cases.
+  static const Set<String> adminRoles = {
+    'master_admin',
+    'admin',
+    'super_admin',
+    'state_super_admin',
+    'state_admin',
+    'district_admin',
+    'city_admin',
+    'division_admin',
+    'station_head',
+    'station_admin',
+  };
+
   static CaseVisibilityMode resolveFor(AuthProvider auth) {
+    if (adminRoles.contains(auth.role.trim().toLowerCase())) {
+      return CaseVisibilityMode.stationWide;
+    }
     return resolveMode(
       designation: auth.designation,
       stationCaseViewGranted: auth.stationCaseViewGranted,
