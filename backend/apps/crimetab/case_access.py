@@ -95,6 +95,33 @@ def scope_by_station(queryset, user, field='station_name'):
     return queryset.filter(q)
 
 
+_ALL_STATIONS = {'all', 'all stations'}
+
+
+def filter_by_station_param(queryset, station_param, field='station_name'):
+    """Narrow a case queryset by the ?station_name= the app sends. The app sends
+    the officer's station, or - for an officer with no station (state / district
+    level) - their district or 'ALL':
+      a station (a police station, or a station name cases use) -> that station;
+      a district -> the district's stations;
+      'ALL' or anything else -> no narrowing (the officer's own scope applies).
+    Run inside the tenant context."""
+    from apps.cases.models import CaseRecord
+    from apps.stations.models import PoliceStation
+    name = str(station_param or '').strip()
+    if not name or name.lower() in _ALL_STATIONS:
+        return queryset
+    if (PoliceStation.objects.filter(station_name__iexact=name).exists()
+            or CaseRecord.objects.filter(station_name__iexact=name).exists()):
+        return queryset.filter(**{f'{field}__iexact': name})
+    district_stations = list(PoliceStation.objects.filter(
+        Q(district_name__iexact=name) | Q(district__name__iexact=name)
+    ).values_list('station_name', flat=True))
+    if district_stations:
+        return queryset.filter(**{f'{field}__in': district_stations})
+    return queryset
+
+
 def can_access_station(user, station_name):
     stations = allowed_stations(user)
     if stations is None:

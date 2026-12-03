@@ -2257,6 +2257,8 @@ class _HomeTabState extends State<_HomeTab> {
             Provider.of<NotificationProvider>(context, listen: false);
         notifications.loadDetentionReminders();
         notifications.loadRtiReminders();
+        notifications.loadCaseReminders();
+        notifications.startCaseReminderPolling();
       } on ProviderNotFoundException {
         // Screen used without the notification provider (tests)
       }

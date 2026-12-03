@@ -1766,8 +1766,9 @@ class CrimeCaseManageView(APIView):
                             )
                             qs = qs.filter(q_mod).distinct()
 
-                    if station_name and station_name.strip().upper() not in ['ALL', '']:
-                        qs = qs.filter(station_name__iexact=station_name)
+                    if station_name:
+                        from apps.crimetab.case_access import filter_by_station_param
+                        qs = filter_by_station_param(qs, station_name)
                     if status_filter:
                         st_lower = status_filter.lower().strip()
                         if st_lower in ['disposal', 'disposed', 'closed', 'resolved']:

@@ -64,6 +64,7 @@ ChangeNotifierProxyProvider<AuthProvider, T>
           stationId: station,
           uid: auth.uid,
           visibilityMode: CaseVisibility.resolveFor(auth),
+          stationIsOwn: auth.activeStation.isNotEmpty,
         );
       } else if (!auth.isSessionActive) {
         p.clearStationContext(clearRecords: true);
