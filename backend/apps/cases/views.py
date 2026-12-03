@@ -316,19 +316,14 @@ class CaseRecordViewSet(viewsets.ModelViewSet):
         if assigned_uid:
             queryset = queryset.filter(assigned_officer_uid=assigned_uid)
 
-feat/nc-form-ad-look
-        # 'ALL' (an admin without a station of their own) means every station
-        # they may see, not a station called ALL.
-        station_param = (self.request.query_params.get('station_name') or '').strip()
-        if station_param and station_param.upper() not in ('ALL', 'ALL STATIONS'):
-            queryset = queryset.filter(station_name__iexact=station_param)
-=======
+        # Narrow to the station (or district) the app asks for; 'ALL' means
+        # every station the user may see. The hierarchy scope above still
+        # applies, so this never widens what the user sees.
         station_param = self.request.query_params.get('station_name')
         if station_param:
             with TenantContext(target_schema):
                 from apps.crimetab.case_access import filter_by_station_param
                 queryset = filter_by_station_param(queryset, station_param)
-dev
 
         return queryset
 
