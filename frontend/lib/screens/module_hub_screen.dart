@@ -59,6 +59,7 @@ import '../modules/uapa/providers/uapa_provider.dart';
 import '../modules/undetected/providers/undetected_provider.dart';
 import '../modules/victim/providers/victim_provider.dart';
 import '../providers/auth_provider.dart';
+import '../utils/police_rbac_helper.dart';
 import '../theme/app_theme.dart';
 import '../utils/ad_disposal_helper.dart';
 import '../utils/common_form_module.dart';
@@ -119,6 +120,14 @@ class ModuleHubScreen extends StatefulWidget {
 }
 
 class _ModuleHubScreenState extends State<ModuleHubScreen> {
+  /// Edit and Delete show only on cases the signed-in officer created.
+  bool _canChange(ModuleRecord record) =>
+      !widget.readOnly &&
+      PoliceRbacHelper.canEditRecord(
+        record,
+        Provider.of<AuthProvider>(context, listen: false),
+      );
+
   String _filter = 'All';
   final TextEditingController _searchCtrl = TextEditingController();
   late int _reportMonth;
@@ -2308,6 +2317,7 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
           child:
               Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+            if (_canChange(record)) ...[
             _actionBtn(Icons.edit_note_rounded, 'Edit', AppColors.infoBlue, () {
               if (widget.moduleKey == 'ad') {
                 Navigator.push(
@@ -2388,6 +2398,7 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
               Navigator.push(ctx, AppTheme.fadeSlideRoute(page: page));
             }),
             Container(width: 1, height: 24, color: AppColors.lightBorder),
+            ],
             _actionBtn(Icons.picture_as_pdf_rounded, 'PDF', AppColors.dangerRed,
                 () {
               ModulePdfHelper.generatePdf(record, ctx);
@@ -2407,12 +2418,14 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
                           ),
                   ));
             }),
+            if (_canChange(record)) ...[
             Container(width: 1, height: 24, color: AppColors.lightBorder),
             _actionBtn(
                 Icons.delete_outline_rounded, 'Delete', AppColors.warningOrange,
                 () {
               _confirmDelete(ctx, record);
             }),
+            ],
           ]),
         ),
       ]),
@@ -3020,7 +3033,7 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
                     const SizedBox(width: 8),
 
                     // 6. Action Buttons: Edit, View, PDF, Delete
-                    if (!widget.readOnly) ...[
+                    if (_canChange(record)) ...[
                       _buildCompactIconBtn(
                         icon: Icons.edit_outlined,
                         label: 'Edit',
@@ -3039,7 +3052,7 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
                       label: 'PDF',
                       onTap: () => _handlePdf(ctx, record),
                     ),
-                    if (!widget.readOnly) ...[
+                    if (_canChange(record)) ...[
                       const SizedBox(width: 6),
                       _buildCompactIconBtn(
                         icon: Icons.delete_outline_rounded,
@@ -3216,7 +3229,7 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
         Row(
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
-            if (!widget.readOnly) ...[
+            if (_canChange(record)) ...[
               _buildCompactIconBtn(
                 icon: Icons.edit_outlined,
                 label: 'Edit',
@@ -3235,7 +3248,7 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
               label: 'PDF',
               onTap: () => _handlePdf(ctx, record),
             ),
-            if (!widget.readOnly) ...[
+            if (_canChange(record)) ...[
               const SizedBox(width: 6),
               _buildCompactIconBtn(
                 icon: Icons.delete_outline_rounded,
@@ -4210,7 +4223,11 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (!readOnly) ...[
+              if (!readOnly &&
+                  PoliceRbacHelper.canEditRecord(
+                    record,
+                    Provider.of<AuthProvider>(context, listen: false),
+                  )) ...[
                 _buildCompactActionButton(
                   context: context,
                   icon: Icons.edit_outlined,

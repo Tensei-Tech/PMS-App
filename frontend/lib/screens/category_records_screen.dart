@@ -2,6 +2,9 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+import '../providers/auth_provider.dart';
+import '../utils/police_rbac_helper.dart';
 import '../providers/module_registry.dart';
 import '../modules/core/models/base_record.dart';
 import '../theme/app_theme.dart';
@@ -186,16 +189,18 @@ class CategoryRecordsScreen extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
-              _actionbtn(
-                  context, Icons.edit_note_rounded, 'Edit', AppColors.infoBlue,
-                  () {
-                Navigator.push(
-                  context,
-                  AppTheme.fadeSlideRoute(
-                      page: CaseFormScreen(
-                          categoryName: categoryName, existingCase: record)),
-                );
-              }),
+              if (PoliceRbacHelper.canEditRecord(
+                  record, Provider.of<AuthProvider>(context, listen: false)))
+                _actionbtn(
+                    context, Icons.edit_note_rounded, 'Edit', AppColors.infoBlue,
+                    () {
+                  Navigator.push(
+                    context,
+                    AppTheme.fadeSlideRoute(
+                        page: CaseFormScreen(
+                            categoryName: categoryName, existingCase: record)),
+                  );
+                }),
               _actionbtn(context, Icons.picture_as_pdf_rounded, 'PDF',
                   AppColors.dangerRed, () {
                 PdfHelper.generateCasePdf(record);
