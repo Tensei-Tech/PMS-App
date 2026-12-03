@@ -42,7 +42,6 @@ class MpdaHubScreen extends StatefulWidget {
 
 class _MpdaHubScreenState extends State<MpdaHubScreen>
     with SingleTickerProviderStateMixin {
-
   /// Edit shows only on records the signed-in officer created.
   bool _isOwn(Map<String, dynamic> item) => PoliceRbacHelper.isCreatedBy(
         item['created_by']?.toString(),

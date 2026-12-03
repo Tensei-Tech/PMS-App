@@ -13,14 +13,16 @@ void main() {
     test('anyone else, whatever their role, is read-only', () {
       expect(PoliceRbacHelper.isCreator('uid-1', uid: 'uid-2'), isFalse);
       expect(
-        PoliceRbacHelper.isCreator('uid-1', uid: 'nagpur-admin', name: 'Nagpur'),
+        PoliceRbacHelper.isCreator('uid-1',
+            uid: 'nagpur-admin', name: 'Nagpur'),
         isFalse,
       );
     });
 
     test('older records that hold the creator name', () {
       expect(
-        PoliceRbacHelper.isCreator('Ramesh Patil', uid: 'u', name: 'ramesh patil'),
+        PoliceRbacHelper.isCreator('Ramesh Patil',
+            uid: 'u', name: 'ramesh patil'),
         isTrue,
       );
     });

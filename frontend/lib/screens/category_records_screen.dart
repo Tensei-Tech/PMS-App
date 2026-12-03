@@ -191,9 +191,8 @@ class CategoryRecordsScreen extends StatelessWidget {
             children: [
               if (PoliceRbacHelper.canEditRecord(
                   record, Provider.of<AuthProvider>(context, listen: false)))
-                _actionbtn(
-                    context, Icons.edit_note_rounded, 'Edit', AppColors.infoBlue,
-                    () {
+                _actionbtn(context, Icons.edit_note_rounded, 'Edit',
+                    AppColors.infoBlue, () {
                   Navigator.push(
                     context,
                     AppTheme.fadeSlideRoute(

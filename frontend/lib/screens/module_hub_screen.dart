@@ -2318,86 +2318,89 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
           child:
               Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
             if (_canChange(record)) ...[
-            _actionBtn(Icons.edit_note_rounded, 'Edit', AppColors.infoBlue, () {
-              if (widget.moduleKey == 'ad') {
-                Navigator.push(
-                  ctx,
-                  AppTheme.fadeSlideRoute(
-                    page: ADFormScreen(existingRecord: record),
-                  ),
-                );
-                return;
-              }
-              if (widget.moduleKey == 'nc') {
-                Navigator.push(
-                  ctx,
-                  AppTheme.fadeSlideRoute(
-                    page: NcFormScreen(
-                      moduleLabel: record.firestoreCategoryDisplayName,
-                      subCategory: widget.subCategory,
-                      existingRecord: record,
+              _actionBtn(Icons.edit_note_rounded, 'Edit', AppColors.infoBlue,
+                  () {
+                if (widget.moduleKey == 'ad') {
+                  Navigator.push(
+                    ctx,
+                    AppTheme.fadeSlideRoute(
+                      page: ADFormScreen(existingRecord: record),
                     ),
-                  ),
-                );
-                return;
-              }
-              if (widget.moduleKey == 'missing') {
-                Navigator.push(
-                  ctx,
-                  AppTheme.fadeSlideRoute(
-                    page: MissingFormScreen(
-                      moduleLabel: record.firestoreCategoryDisplayName,
-                      subCategory: widget.subCategory,
-                      existingRecord: record,
+                  );
+                  return;
+                }
+                if (widget.moduleKey == 'nc') {
+                  Navigator.push(
+                    ctx,
+                    AppTheme.fadeSlideRoute(
+                      page: NcFormScreen(
+                        moduleLabel: record.firestoreCategoryDisplayName,
+                        subCategory: widget.subCategory,
+                        existingRecord: record,
+                      ),
                     ),
-                  ),
-                );
-                return;
-              }
-              if (widget.moduleKey == 'preventive' ||
-                  record.moduleKey == 'preventive') {
-                Navigator.push(
-                  ctx,
-                  AppTheme.fadeSlideRoute(
-                    page: PreventiveFormScreen(
-                      moduleLabel: record.firestoreCategoryDisplayName,
-                      subCategory: widget.subCategory,
-                      existingRecord: record,
+                  );
+                  return;
+                }
+                if (widget.moduleKey == 'missing') {
+                  Navigator.push(
+                    ctx,
+                    AppTheme.fadeSlideRoute(
+                      page: MissingFormScreen(
+                        moduleLabel: record.firestoreCategoryDisplayName,
+                        subCategory: widget.subCategory,
+                        existingRecord: record,
+                      ),
                     ),
-                  ),
-                );
-                return;
-              }
-              if (widget.moduleKey == 'mpda' || record.moduleKey == 'mpda') {
-                Navigator.push(
-                  ctx,
-                  AppTheme.fadeSlideRoute(
-                    page: MpdaFormScreen(
-                      moduleLabel: record.firestoreCategoryDisplayName,
-                      subCategory: widget.subCategory,
-                      existingRecord: record,
+                  );
+                  return;
+                }
+                if (widget.moduleKey == 'preventive' ||
+                    record.moduleKey == 'preventive') {
+                  Navigator.push(
+                    ctx,
+                    AppTheme.fadeSlideRoute(
+                      page: PreventiveFormScreen(
+                        moduleLabel: record.firestoreCategoryDisplayName,
+                        subCategory: widget.subCategory,
+                        existingRecord: record,
+                      ),
                     ),
-                  ),
-                );
-                return;
-              }
-              final page = moduleUsesCommonCrimeForm(widget.moduleKey,
-                      record.subCategory ?? record.firestoreCategoryDisplayName)
-                  ? CommonFormScreen(
-                      moduleLabel: record.firestoreCategoryDisplayName,
-                      moduleKey: widget.moduleKey,
-                      subCategory: record.subCategory,
-                      existingRecord: record,
-                    )
-                  : ModuleFormScreen(
-                      moduleLabel: record.firestoreCategoryDisplayName,
-                      moduleKey: widget.moduleKey,
-                      subCategory: record.subCategory,
-                      existingRecord: record,
-                    );
-              Navigator.push(ctx, AppTheme.fadeSlideRoute(page: page));
-            }),
-            Container(width: 1, height: 24, color: AppColors.lightBorder),
+                  );
+                  return;
+                }
+                if (widget.moduleKey == 'mpda' || record.moduleKey == 'mpda') {
+                  Navigator.push(
+                    ctx,
+                    AppTheme.fadeSlideRoute(
+                      page: MpdaFormScreen(
+                        moduleLabel: record.firestoreCategoryDisplayName,
+                        subCategory: widget.subCategory,
+                        existingRecord: record,
+                      ),
+                    ),
+                  );
+                  return;
+                }
+                final page = moduleUsesCommonCrimeForm(
+                        widget.moduleKey,
+                        record.subCategory ??
+                            record.firestoreCategoryDisplayName)
+                    ? CommonFormScreen(
+                        moduleLabel: record.firestoreCategoryDisplayName,
+                        moduleKey: widget.moduleKey,
+                        subCategory: record.subCategory,
+                        existingRecord: record,
+                      )
+                    : ModuleFormScreen(
+                        moduleLabel: record.firestoreCategoryDisplayName,
+                        moduleKey: widget.moduleKey,
+                        subCategory: record.subCategory,
+                        existingRecord: record,
+                      );
+                Navigator.push(ctx, AppTheme.fadeSlideRoute(page: page));
+              }),
+              Container(width: 1, height: 24, color: AppColors.lightBorder),
             ],
             _actionBtn(Icons.picture_as_pdf_rounded, 'PDF', AppColors.dangerRed,
                 () {
@@ -2419,12 +2422,11 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
                   ));
             }),
             if (_canChange(record)) ...[
-            Container(width: 1, height: 24, color: AppColors.lightBorder),
-            _actionBtn(
-                Icons.delete_outline_rounded, 'Delete', AppColors.warningOrange,
-                () {
-              _confirmDelete(ctx, record);
-            }),
+              Container(width: 1, height: 24, color: AppColors.lightBorder),
+              _actionBtn(Icons.delete_outline_rounded, 'Delete',
+                  AppColors.warningOrange, () {
+                _confirmDelete(ctx, record);
+              }),
             ],
           ]),
         ),

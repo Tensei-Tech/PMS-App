@@ -40,7 +40,6 @@ class NcHubScreen extends StatefulWidget {
 
 class _NcHubScreenState extends State<NcHubScreen>
     with SingleTickerProviderStateMixin {
-
   /// Edit shows only on records the signed-in officer created.
   bool _isOwn(Map<String, dynamic> item) => PoliceRbacHelper.isCreatedBy(
         item['created_by']?.toString(),

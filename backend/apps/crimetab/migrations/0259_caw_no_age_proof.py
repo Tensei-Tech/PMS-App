@@ -66,6 +66,13 @@ def backwards(apps, schema_editor):
 
 class Migration(migrations.Migration):
 
+    reviewed_dangerous = (
+        'Deletes two CAW form-config fields (caw_age_proof, caw_age_proof_other) and '
+        'their saved answers in case_extra_field_values; no other case data. Applied '
+        'on the shared DB 2026-12-03: both fields gone, no answers left for them. '
+        'Backwards recreates the fields; deleted answers do not come back.'
+    )
+
     dependencies = [
         ('crimetab', '0258_caw_victims_tab'),
     ]
