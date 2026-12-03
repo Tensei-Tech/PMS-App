@@ -1,30 +1,85 @@
 """
-Who may see, edit and delete which case records.
+Who may see, edit and delete which case records, by the admin hierarchy:
 
-Same rule as apps.cases.views.CaseRecordViewSet: master admins and roles
-granted 'district:view_data' or 'state:view_all' see every station of their
-state tenant; everyone else sees only their own station and their
-additional_stations. Station names are compared case-insensitively.
+- master admin, state admin: every station of their state tenant;
+- district admin, city admin: the police stations of their district / city;
+- division admin: the police stations of their sub-division;
+- station head and officers: their own station and additional_stations.
+
+Station names are compared case-insensitively.
 """
 from django.db.models import Q
 
 from apps.core.permissions import check_dynamic_permission
 
 
+def _level(user):
+    from apps.authentication.approval_scope import MASTER, STATE, caller_level
+    if getattr(user, 'role_id', '') == 'master_admin' or getattr(user, 'user_type', '') == 'master':
+        return MASTER
+    level = caller_level(user)
+    # A role granted state-wide viewing sees the whole state.
+    if level < STATE and check_dynamic_permission(user, 'state:view_all'):
+        level = STATE
+    return level
+
+
 def sees_all_stations(user):
     if not user or not getattr(user, 'is_authenticated', False):
         return False
-    if getattr(user, 'role_id', '') == 'master_admin' or getattr(user, 'user_type', '') == 'master':
-        return True
-    return check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')
+    from apps.authentication.approval_scope import STATE
+    return _level(user) >= STATE
+
+
+def _own_stations(user):
+    names = [getattr(user, 'station_name', '')] + list(getattr(user, 'additional_stations', None) or [])
+    return [n.strip() for n in names if isinstance(n, str) and n.strip()]
+
+
+def district_stations(district, district_id=''):
+    """The police stations of a district (or city): from the station list,
+    plus the stations of officers posted there (cities have no list yet)."""
+    from apps.stations.models import PoliceStation
+    from apps.users.models import OfficerProfile
+    district, district_id = (district or '').strip(), (district_id or '').strip()
+    if not (district or district_id):
+        return []
+    station_q, officer_q = Q(pk__in=[]), Q(pk__in=[])
+    if district:
+        # The station's own district / city name wins; its district link
+        # counts only when that name is blank (a city station keeps the
+        # surrounding district's link but is named for the city).
+        unnamed = Q(district_name__isnull=True) | Q(district_name='')
+        station_q |= Q(district_name__iexact=district) | (unnamed & Q(district__name__iexact=district))
+        officer_q |= Q(district__iexact=district)
+    if district_id:
+        station_q |= Q(district_id=district_id)
+        officer_q |= Q(district_id=district_id)
+    names = list(PoliceStation.objects.filter(station_q).values_list('station_name', flat=True))
+    names += list(OfficerProfile.objects.filter(officer_q).values_list('station_name', flat=True))
+    seen, out = set(), []
+    for n in names:
+        n = (n or '').strip()
+        if n and n.casefold() not in seen:
+            seen.add(n.casefold())
+            out.append(n)
+    return out
 
 
 def allowed_stations(user):
-    """None when the user may see every station, else the list of their station names."""
-    if sees_all_stations(user):
+    """None when the user may see every station, else the list of station names they may see."""
+    from apps.authentication.approval_scope import DISTRICT, STATE
+    if not user or not getattr(user, 'is_authenticated', False):
+        return []
+    level = _level(user)
+    if level >= STATE:
         return None
-    names = [getattr(user, 'station_name', '')] + list(getattr(user, 'additional_stations', None) or [])
-    return [n.strip() for n in names if isinstance(n, str) and n.strip()]
+    if level == DISTRICT:
+        return district_stations(getattr(user, 'district', '') or getattr(user, 'district_name', ''),
+                                 getattr(user, 'district_id', ''))
+    # Division admin: their own station plus the division's stations
+    # (kept in additional_stations); station head and officers: their own.
+    return _own_stations(user)
 
 
 def scope_by_station(queryset, user, field='station_name'):
