@@ -36,6 +36,9 @@ class RobberyDacoityExtraFieldTests(TestCase):
         from django.apps import apps as django_apps
         importlib.import_module(
             'apps.crimetab.migrations.0203_stolen_property_one_line_per_type').forwards(django_apps, None)
+        # 0265 later hid these cards on the tab; they are checked as they were
+        importlib.import_module(
+            'apps.crimetab.migrations.0265_person_cards_from_ad').backwards(django_apps, None)
         # Nothing is required (0204)
         importlib.import_module(
             'apps.crimetab.migrations.0204_robbery_dacoity_fields_optional').forwards(django_apps, None)
