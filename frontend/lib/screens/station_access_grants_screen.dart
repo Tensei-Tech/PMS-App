@@ -595,6 +595,34 @@ class _OfficerGrantCard extends StatelessWidget {
               height: 24,
               child: CircularProgressIndicator(strokeWidth: 2),
             )
+          else if (!eligible)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.verified_user_outlined,
+                    size: 13,
+                    color: AppColors.navyMid,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    'Active (Rank)',
+                    style: GoogleFonts.poppins(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.navyMid,
+                    ),
+                  ),
+                ],
+              ),
+            )
           else
             Column(
               crossAxisAlignment: CrossAxisAlignment.end,
@@ -610,6 +638,8 @@ class _OfficerGrantCard extends StatelessWidget {
                   value: granted,
                   activeTrackColor: AppColors.navyMid,
                   activeThumbColor: Colors.white,
+                  inactiveThumbColor: Colors.white,
+                  inactiveTrackColor: const Color(0xFFCBD5E1),
                   materialTapTargetSize: MaterialTapTargetSize.padded,
                   onChanged: onChanged,
                 ),

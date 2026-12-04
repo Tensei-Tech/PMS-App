@@ -1420,7 +1420,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             ),
                             child: CircleAvatar(
                               radius: avatarRadius,
-                              backgroundColor: AppColors.goldPrimary,
+                              backgroundColor:
+                                  Colors.white.withValues(alpha: 0.16),
                               child: auth.profilePhoto.isNotEmpty
                                   ? ClipOval(
                                       child: Image.network(
@@ -1432,8 +1433,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                           initial,
                                           style: GoogleFonts.poppins(
                                             fontSize: avatarIconSize * 0.65,
-                                            fontWeight: FontWeight.w800,
-                                            color: AppColors.navyDark,
+                                            fontWeight: FontWeight.w700,
+                                            color: Colors.white,
                                           ),
                                         ),
                                       ),
@@ -1442,8 +1443,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                       initial,
                                       style: GoogleFonts.poppins(
                                         fontSize: avatarIconSize * 0.65,
-                                        fontWeight: FontWeight.w800,
-                                        color: AppColors.navyDark,
+                                        fontWeight: FontWeight.w700,
+                                        color: Colors.white,
                                       ),
                                     ),
                             ),
@@ -1749,14 +1750,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Widget _buildWebProfileSidebar(AuthProvider auth, AppLocalizations l10n) {
     // WEB FIX: persistent profile menu sidebar on wide web
-    return SizedBox(
-      // WEB FIX: fixed sidebar width to match Drawer width
-      width: 280, // WEB FIX: match drawer width
+    return Container(
+      width: 280,
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(
+          right: BorderSide(color: Color(0xFFE2E8F0)),
+        ),
+      ),
       child: Material(
-        // WEB FIX: ensure proper ink + theme on web
-        color: Colors.white, // WEB FIX: keep same drawer background
-        child: _buildProfileMenuContent(
-            auth, l10n), // WEB FIX: exact same menu as Android drawer
+        color: Colors.white,
+        child: _buildProfileMenuContent(auth, l10n),
       ),
     );
   }
@@ -1771,171 +1775,227 @@ class _DashboardScreenState extends State<DashboardScreen> {
         final availableHeight = constraints.maxHeight;
         // Scale header: use ~28% of space but clamp between 130-180
         final headerHeight = (availableHeight * 0.28).clamp(130.0, 180.0);
+
+        final hasAdmin = PoliceHierarchyHelper.hasAdminAuthority(
+            auth.designation, auth.roleId);
+        final hasAlerts = PoliceHierarchyHelper.canSendAlerts(
+                auth.designation, auth.roleId) ||
+            PoliceHierarchyHelper.canSendReminders(
+                auth.designation, auth.roleId);
+        final hasSwitch =
+            SeniorOfficerRoles.canSwitchLocation(auth.designation);
+        final hasAnalytics =
+            SeniorOfficerRoles.canSwitchLocation(auth.designation) ||
+                auth.isSupervisor ||
+                auth.isAdmin;
+        final hasTransfers =
+            TransferRequestRoles.canApproveTransfers(auth.designation);
+        final hasGrants = TransferRequestRoles.isPiOrApi(auth.designation);
+        final hasAssign =
+            TransferRequestRoles.canAssignOfficers(auth.designation);
+        final hasCommandSection = hasAdmin ||
+            hasAlerts ||
+            hasSwitch ||
+            hasAnalytics ||
+            hasTransfers ||
+            hasGrants ||
+            hasAssign;
+
         return Column(
           children: [
             _buildDrawerHeader(auth, l10n, headerHeight: headerHeight),
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.symmetric(vertical: 4),
+                padding: const EdgeInsets.symmetric(vertical: 10),
                 physics: const BouncingScrollPhysics(),
                 children: [
-                  // ── ROLE-BASED UNIFIED ADMIN PANEL ──
-                  if (PoliceHierarchyHelper.hasAdminAuthority(
-                      auth.designation, auth.roleId)) ...[
-                    _drawerItem(
-                      Icons.admin_panel_settings_rounded,
-                      MenuLocalizations.get(lang, 'adminPanel'),
-                      // Like the other items: the menu stays open, so Back
-                      // returns to it.
-                      () => Navigator.push(
-                        context,
-                        AppTheme.fadeSlideRoute(page: const AdminPanelScreen()),
+                  if (hasCommandSection) ...[
+                    _drawerSectionLabel('Command & Administration'),
+                    if (hasAdmin)
+                      _drawerItem(
+                        Icons.admin_panel_settings_rounded,
+                        MenuLocalizations.get(lang, 'adminPanel'),
+                        () => Navigator.push(
+                          context,
+                          AppTheme.fadeSlideRoute(
+                              page: const AdminPanelScreen()),
+                        ),
                       ),
-                    ),
-                  ],
-                  if (PoliceHierarchyHelper.canSendAlerts(
-                          auth.designation, auth.roleId) ||
-                      PoliceHierarchyHelper.canSendReminders(
-                          auth.designation, auth.roleId)) ...[
-                    _drawerItem(
-                      Icons.campaign_rounded,
-                      PoliceHierarchyHelper.isStateSuperAdmin(
-                              auth.designation, auth.roleId)
-                          ? MenuLocalizations.get(lang, 'sendAlertsState')
-                          : (PoliceHierarchyHelper.isDistrictAdmin(
-                                  auth.designation, auth.roleId)
-                              ? MenuLocalizations.get(
-                                  lang, 'sendAlertsDistrict')
-                              : MenuLocalizations.get(lang, 'sendReminderIO')),
-                      () => SendBroadcastAlertDialog.show(context),
-                    ),
-                    const Divider(height: 1),
-                  ],
-                  // ── Switch Policestation (senior officers only) ──
-                  if (SeniorOfficerRoles.canSwitchLocation(
-                      auth.designation)) ...[
-                    Material(
-                      color: Colors.transparent,
-                      child: ListTile(
-                        dense: true,
-                        visualDensity: const VisualDensity(vertical: -1),
-                        leading: Icon(
-                          Icons.swap_horiz_rounded,
-                          size: 20,
+                    if (hasAlerts)
+                      _drawerItem(
+                        Icons.campaign_rounded,
+                        PoliceHierarchyHelper.isStateSuperAdmin(
+                                auth.designation, auth.roleId)
+                            ? MenuLocalizations.get(lang, 'sendAlertsState')
+                            : (PoliceHierarchyHelper.isDistrictAdmin(
+                                    auth.designation, auth.roleId)
+                                ? MenuLocalizations.get(
+                                    lang, 'sendAlertsDistrict')
+                                : MenuLocalizations.get(
+                                    lang, 'sendReminderIO')),
+                        () => SendBroadcastAlertDialog.show(context),
+                      ),
+                    if (hasSwitch)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 3),
+                        child: Material(
                           color: auth.isViewingOtherStation
-                              ? AppColors.goldPrimary
-                              : AppColors.lightText,
-                        ),
-                        title: Text(
-                          MenuLocalizations.get(lang, 'switchStation'),
-                          style: GoogleFonts.poppins(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                            color: auth.isViewingOtherStation
-                                ? AppColors.goldPrimary
-                                : AppColors.lightText,
-                          ),
-                        ),
-                        subtitle: Text(
-                          auth.isViewingOtherStation
-                              ? 'Viewing: ${auth.stationName}'
-                              : auth.stationName,
-                          style: GoogleFonts.poppins(
-                            fontSize: 10,
-                            color: auth.isViewingOtherStation
-                                ? AppColors.goldPrimary.withValues(alpha: 0.8)
-                                : AppColors.lightSubText,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        trailing: auth.isViewingOtherStation
-                            ? GestureDetector(
-                                onTap: () {
-                                  auth.resetToHomeStation();
-                                },
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8, vertical: 3),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.dangerRed
-                                        .withValues(alpha: 0.1),
-                                    borderRadius:
-                                        BorderRadius.circular(AppRadius.sm),
-                                  ),
-                                  child: Text(
-                                    MenuLocalizations.get(lang, 'reset'),
-                                    style: GoogleFonts.poppins(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w600,
-                                      color: AppColors.dangerRed,
+                              ? AppColors.navyMid.withValues(alpha: 0.06)
+                              : const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(12),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () => _showStationSwitcher(context, auth),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 9),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: auth.isViewingOtherStation
+                                      ? AppColors.navyMid
+                                          .withValues(alpha: 0.35)
+                                      : const Color(0xFFE2E8F0),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 34,
+                                    height: 34,
+                                    decoration: BoxDecoration(
+                                      color: AppColors.navyMid
+                                          .withValues(alpha: 0.1),
+                                      borderRadius: BorderRadius.circular(9),
+                                    ),
+                                    child: const Icon(
+                                      Icons.swap_horiz_rounded,
+                                      size: 18,
+                                      color: AppColors.navyMid,
                                     ),
                                   ),
-                                ),
-                              )
-                            : null,
-                        onTap: () => _showStationSwitcher(context, auth),
-                      ),
-                    ),
-                    const Divider(height: 1),
-                  ],
-                  if (SeniorOfficerRoles.canSwitchLocation(auth.designation) ||
-                      auth.isSupervisor ||
-                      auth.isAdmin) ...[
-                    _drawerItem(
-                      Icons.analytics_rounded,
-                      MenuLocalizations.get(lang, 'crimeAnalytics'),
-                      () => Navigator.push(
-                        context,
-                        AppTheme.fadeSlideRoute(
-                          page: const AnalyticsPerformanceScreen(),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          MenuLocalizations.get(
+                                              lang, 'switchStation'),
+                                          style: GoogleFonts.poppins(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: AppColors.navyDark,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        Text(
+                                          auth.isViewingOtherStation
+                                              ? 'Viewing: ${auth.stationName}'
+                                              : auth.stationName,
+                                          style: GoogleFonts.poppins(
+                                            fontSize: 10.5,
+                                            color: auth.isViewingOtherStation
+                                                ? AppColors.navyMid
+                                                : AppColors.lightSubText,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  if (auth.isViewingOtherStation)
+                                    InkWell(
+                                      borderRadius: BorderRadius.circular(8),
+                                      onTap: () => auth.resetToHomeStation(),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 8, vertical: 4),
+                                        decoration: BoxDecoration(
+                                          color: AppColors.dangerRed
+                                              .withValues(alpha: 0.1),
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                        ),
+                                        child: Text(
+                                          MenuLocalizations.get(lang, 'reset'),
+                                          style: GoogleFonts.poppins(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: AppColors.dangerRed,
+                                          ),
+                                        ),
+                                      ),
+                                    )
+                                  else
+                                    const Icon(
+                                      Icons.chevron_right_rounded,
+                                      size: 18,
+                                      color: AppColors.lightSubText,
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                    const Divider(height: 1),
-                  ],
-                  if (TransferRequestRoles.canApproveTransfers(
-                      auth.designation)) ...[
-                    _drawerItem(
-                      Icons.pending_actions_rounded,
-                      TransferRequestRoles.isPiOrApi(auth.designation)
-                          ? MenuLocalizations.get(lang, 'pendingTransfers')
-                          : MenuLocalizations.get(lang, 'pendingPiTransfers'),
-                      () => Navigator.push(
-                        context,
-                        AppTheme.fadeSlideRoute(
-                          page: const PendingTransfersScreen(),
+                    if (hasAnalytics)
+                      _drawerItem(
+                        Icons.analytics_rounded,
+                        MenuLocalizations.get(lang, 'crimeAnalytics'),
+                        () => Navigator.push(
+                          context,
+                          AppTheme.fadeSlideRoute(
+                            page: const AnalyticsPerformanceScreen(),
+                          ),
                         ),
                       ),
-                    ),
-                  ],
-                  if (TransferRequestRoles.isPiOrApi(auth.designation)) ...[
-                    _drawerItem(
-                      Icons.dashboard_customize_rounded,
-                      MenuLocalizations.get(lang, 'accessGrants'),
-                      () => Navigator.push(
-                        context,
-                        AppTheme.fadeSlideRoute(
-                          page: const StationAccessGrantsScreen(),
+                    if (hasTransfers)
+                      _drawerItem(
+                        Icons.pending_actions_rounded,
+                        TransferRequestRoles.isPiOrApi(auth.designation)
+                            ? MenuLocalizations.get(lang, 'pendingTransfers')
+                            : MenuLocalizations.get(lang, 'pendingPiTransfers'),
+                        () => Navigator.push(
+                          context,
+                          AppTheme.fadeSlideRoute(
+                            page: const PendingTransfersScreen(),
+                          ),
                         ),
                       ),
-                    ),
-                    const Divider(height: 1),
-                  ],
-                  if (TransferRequestRoles.canAssignOfficers(auth.designation))
-                    _drawerItem(
-                      Icons.person_add_rounded,
-                      MenuLocalizations.get(lang, 'assignOfficer'),
-                      () => Navigator.push(
-                        context,
-                        AppTheme.fadeSlideRoute(
-                            page: const AssignOfficerScreen()),
+                    if (hasGrants)
+                      _drawerItem(
+                        Icons.dashboard_customize_rounded,
+                        MenuLocalizations.get(lang, 'accessGrants'),
+                        () => Navigator.push(
+                          context,
+                          AppTheme.fadeSlideRoute(
+                            page: const StationAccessGrantsScreen(),
+                          ),
+                        ),
                       ),
+                    if (hasAssign)
+                      _drawerItem(
+                        Icons.person_add_rounded,
+                        MenuLocalizations.get(lang, 'assignOfficer'),
+                        () => Navigator.push(
+                          context,
+                          AppTheme.fadeSlideRoute(
+                              page: const AssignOfficerScreen()),
+                        ),
+                      ),
+                    const Padding(
+                      padding:
+                          EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      child: Divider(height: 1, color: Color(0xFFE2E8F0)),
                     ),
-                  if (TransferRequestRoles.canAssignOfficers(auth.designation))
-                    const Divider(height: 1),
-                  if (MediaQuery.of(context).size.width <
-                      Breakpoints.tablet) ...[
+                  ],
+                  _drawerSectionLabel('Account & Preferences'),
+                  if (MediaQuery.of(context).size.width < Breakpoints.tablet)
                     _drawerItem(
                       Icons.folder_shared_outlined,
                       MenuLocalizations.get(lang, 'myCases'),
@@ -1944,8 +2004,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         AppTheme.fadeSlideRoute(page: const MyCasesScreen()),
                       ),
                     ),
-                    const Divider(height: 1),
-                  ],
                   _drawerItem(
                     Icons.lock_person_rounded,
                     l10n.loginSecurity,
@@ -1968,7 +2026,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     'Language / भाषा',
                     () => _showLanguageSheet(),
                   ),
-                  const Divider(height: 1),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    child: Divider(height: 1, color: Color(0xFFE2E8F0)),
+                  ),
+                  _drawerSectionLabel('Support'),
                   _drawerItem(
                     Icons.feedback_rounded,
                     l10n.feedback,
@@ -1993,7 +2055,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       AppTheme.fadeSlideRoute(page: const AboutAppScreen()),
                     ),
                   ),
-                  const Divider(height: 1),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    child: Divider(height: 1, color: Color(0xFFE2E8F0)),
+                  ),
                   _drawerItem(
                     Icons.logout_rounded,
                     l10n.logout,
@@ -2020,20 +2085,70 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+  Widget _drawerSectionLabel(String title) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+      child: Text(
+        title.toUpperCase(),
+        style: GoogleFonts.poppins(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
+          color: AppColors.lightSubText,
+          letterSpacing: 0.8,
+        ),
+      ),
+    );
+  }
+
   Widget _drawerItem(IconData icon, String label, VoidCallback onTap,
       {Color? color}) {
-    final c = color ?? AppColors.lightText;
-    return Material(
-      color: Colors.transparent,
-      child: ListTile(
-        dense: true,
-        visualDensity: const VisualDensity(
-            vertical: -1), // RESPONSIVE FIX: tighter spacing for small screens
-        leading: Icon(icon, size: 20, color: c),
-        title: Text(label,
-            style: GoogleFonts.poppins(
-                fontSize: 13, fontWeight: FontWeight.w500, color: c)),
-        onTap: onTap, // Removed Navigator.pop to keep drawer open (Persistence)
+    final isDanger = color == AppColors.dangerRed;
+    final iconColor = color ?? AppColors.navyMid;
+    final textColor = color ?? AppColors.navyDark;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 1.5),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          hoverColor: isDanger
+              ? AppColors.dangerRed.withValues(alpha: 0.06)
+              : const Color(0xFFF1F5F9),
+          onTap:
+              onTap, // Removed Navigator.pop to keep drawer open (Persistence)
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 42),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            child: Row(
+              children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: isDanger
+                        ? AppColors.dangerRed.withValues(alpha: 0.08)
+                        : const Color(0xFFF1F5F9),
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: Icon(icon, size: 17, color: iconColor),
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: GoogleFonts.poppins(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: textColor,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
