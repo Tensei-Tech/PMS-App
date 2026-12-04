@@ -82,10 +82,14 @@ NO_RELATION = importlib.import_module(
     'apps.crimetab.migrations.0260_caw_relation_to_accused_cards')
 
 
+LAYOUT = importlib.import_module('apps.crimetab.migrations.0261_caw_victim_card_layout')
+
+
 class CawNoRelationTests(TestCase):
     """0260: Relation to Accused leaves the Victims tab (the Accused cards ask it)."""
 
     def setUp(self):
+        LAYOUT.backwards(django_apps, None)   # 0261 already ran on a migrated database
         NO_RELATION.backwards(django_apps, None)
         CawNoAgeProofTests.setUp(self)
         NO_PROOF.forwards(django_apps, None)   # 0259 first, as on the database
@@ -105,14 +109,10 @@ class CawNoRelationTests(TestCase):
         self.assertIn('caw_relation_other', self._keys())
 
 
-LAYOUT = importlib.import_module('apps.crimetab.migrations.0261_caw_victim_card_layout')
-
-
 class CawVictimCardLayoutTests(TestCase):
     """0261: card order, Major / Minor age, Religion choices, Mobile Number tick."""
 
     def setUp(self):
-        LAYOUT.backwards(django_apps, None)
         CawNoRelationTests.setUp(self)
         NO_RELATION.forwards(django_apps, None)   # 0260 first, as on the database
 
