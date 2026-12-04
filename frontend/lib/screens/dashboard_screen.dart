@@ -1595,20 +1595,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void _showLanguageSheet() {
     final activeLang = context.read<SettingsProvider>().locale.languageCode;
     final langs = [
-      ('English', 'Nagaland, Arunachal Pradesh, Meghalaya', 'en'),
-      (
-        'Hindi (हिंदी)',
-        'Uttar Pradesh, Bihar, Madhya Pradesh, Rajasthan, Haryana, Himachal, Jharkhand, Chhattisgarh, Uttarakhand',
-        'hi'
-      ),
-      ('Marathi (मराठी)', 'Maharashtra', 'mr'),
-      ('Gujarati (ગુજરાતી)', 'Gujarat', 'gu'),
-      ('Bengali (বাংলা)', 'West Bengal, Tripura', 'bn'),
-      ('Telugu (తెలుగు)', 'Andhra Pradesh, Telangana', 'te'),
-      ('Tamil (தமிழ்)', 'Tamil Nadu, Puducherry', 'ta'),
-      ('Kannada (ಕನ್ನಡ)', 'Karnataka', 'kn'),
-      ('Malayalam (മലയാളം)', 'Kerala, Lakshadweep', 'ml'),
-      ('Punjabi (ਪੰਜਾਬੀ)', 'Punjab', 'pa'),
+      ('English', 'en'),
+      ('Hindi (हिंदी)', 'hi'),
+      ('Marathi (मराठी)', 'mr'),
+      ('Gujarati (ગુજરાતી)', 'gu'),
+      ('Bengali (বাংলা)', 'bn'),
+      ('Telugu (తెలుగు)', 'te'),
+      ('Tamil (தமிழ்)', 'ta'),
+      ('Kannada (ಕನ್ನಡ)', 'kn'),
+      ('Malayalam (മലയാളം)', 'ml'),
+      ('Punjabi (ਪੰਜਾਬੀ)', 'pa'),
     ];
 
     showModalBottomSheet(
@@ -1674,7 +1670,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 itemCount: langs.length,
                 itemBuilder: (ctx, i) {
                   final l = langs[i];
-                  final isSelected = activeLang == l.$3;
+                  final isSelected = activeLang == l.$2;
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: Material(
@@ -1685,7 +1681,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       child: InkWell(
                         borderRadius: BorderRadius.circular(12),
                         onTap: () {
-                          context.read<SettingsProvider>().setLanguage(l.$3);
+                          context.read<SettingsProvider>().setLanguage(l.$2);
                           Navigator.pop(context);
                           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                             content: Text(
@@ -1713,30 +1709,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           child: Row(
                             children: [
                               Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      l.$1,
-                                      style: GoogleFonts.poppins(
-                                        fontSize: 14,
-                                        fontWeight: isSelected
-                                            ? FontWeight.w700
-                                            : FontWeight.w600,
-                                        color: isSelected
-                                            ? AppColors.navyMid
-                                            : AppColors.navyDark,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      l.$2,
-                                      style: GoogleFonts.poppins(
-                                        fontSize: 11,
-                                        color: AppColors.lightSubText,
-                                      ),
-                                    ),
-                                  ],
+                                child: Text(
+                                  l.$1,
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 14,
+                                    fontWeight: isSelected
+                                        ? FontWeight.w700
+                                        : FontWeight.w600,
+                                    color: isSelected
+                                        ? AppColors.navyMid
+                                        : AppColors.navyDark,
+                                  ),
                                 ),
                               ),
                               const SizedBox(width: 10),
