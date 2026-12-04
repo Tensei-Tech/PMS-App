@@ -324,7 +324,7 @@ class _PreventiveFormScreenState extends State<PreventiveFormScreen> {
             ),
             Text(
               'Preventative Action · Istegasha Record (प्रतिबंधक कारवाई / इस्तेगाशा नोंद)',
-              style: GoogleFonts.inter(
+              style: GoogleFonts.poppins(
                 fontSize: 11,
                 fontWeight: FontWeight.w500,
                 color: const Color(0xFF64748B),
@@ -367,7 +367,7 @@ class _PreventiveFormScreenState extends State<PreventiveFormScreen> {
                     size: 16, color: Color(0xFF64748B)),
                 label: Text(
                   'Cancel',
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.poppins(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                     color: const Color(0xFF64748B),
@@ -388,7 +388,7 @@ class _PreventiveFormScreenState extends State<PreventiveFormScreen> {
                     size: 16, color: Color(0xFF0EA5E9)),
                 label: Text(
                   'PDF Preview',
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.poppins(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                     color: const Color(0xFF0EA5E9),
@@ -419,7 +419,7 @@ class _PreventiveFormScreenState extends State<PreventiveFormScreen> {
                     _isSaving
                         ? 'Saving...'
                         : (_isEdit ? 'Update Record' : 'Done / Save Record'),
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.poppins(
                       fontSize: 13,
                       fontWeight: FontWeight.w700,
                       color: Colors.white,
