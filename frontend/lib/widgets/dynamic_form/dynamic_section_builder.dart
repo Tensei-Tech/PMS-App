@@ -52,6 +52,11 @@ class DynamicSectionCard extends StatefulWidget {
   /// Smaller boxes, as in the compact person cards (A.D.). Default false.
   final bool dense;
 
+  /// With three or more [columns]: every field keeps one column's width
+  /// (a text box two), and a short line leaves the rest of the line empty
+  /// instead of stretching its fields across it (N.C.). Default false.
+  final bool keepColumnWidth;
+
   const DynamicSectionCard({
     super.key,
     required this.title,
@@ -80,6 +85,7 @@ class DynamicSectionCard extends StatefulWidget {
     this.flat = false,
     this.showToggle = true,
     this.dense = false,
+    this.keepColumnWidth = false,
   });
 
   @override
@@ -896,6 +902,39 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
                             final line = [...pending];
                             var widths = [...pendingW];
                             final full = used() == perLine;
+                            // keepColumnWidth (N.C.): each field one column
+                            // wide, the rest of a short line left empty
+                            if (widget.keepColumnWidth && perLine >= 3) {
+                              final rest = perLine - used();
+                              pending.clear();
+                              pendingW.clear();
+                              prevSharedCount = null;
+                              prevFull = true;
+                              items.add(
+                                Padding(
+                                  padding: EdgeInsets.only(bottom: rowSpacing),
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      for (var i = 0; i < line.length; i++) ...[
+                                        if (i > 0) const SizedBox(width: 18),
+                                        Expanded(
+                                          flex: widths[i],
+                                          child: lineItem(line[i], line),
+                                        ),
+                                      ],
+                                      for (var i = 0; i < rest; i++) ...[
+                                        const SizedBox(width: 18),
+                                        const Expanded(
+                                            child: SizedBox.shrink()),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              );
+                              return;
+                            }
                             // Same number of fields as a short line just
                             // above it: split equally so the columns line up
                             // (e.g. Address | Occurrence under Village |

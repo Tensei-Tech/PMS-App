@@ -263,28 +263,53 @@ class RegisterView(views.APIView):
                 if role_id == 'city_admin' and not district_val:
                     return Response({'error': 'Enter the city for the City Admin.'}, status=status.HTTP_400_BAD_REQUEST)
 
-            # A city admin, and everyone a city admin onboards, holds a city designation.
-            if role_id == 'city_admin' or getattr(caller, 'role_id', '') == 'city_admin':
+            # A Division Admin account itself is held by a DCP, an ACP or an SDPO,
+            # whoever creates it (the caller checks below narrow it further).
+            if role_id == 'division_admin':
+                from apps.public_master.designation_matrix import DIVISION_ADMIN_DESIGNATIONS, is_division_admin_designation
+                if not is_division_admin_designation(designation):
+                    return Response({
+                        'error': f'A Division Admin\'s designation must be one of: {", ".join(DIVISION_ADMIN_DESIGNATIONS)}.'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+            # A Station Head is a PI, an API or a PSI, whoever creates them.
+            if role_id == 'station_head':
+                from apps.public_master.designation_matrix import STATION_HEAD_DESIGNATIONS, is_station_head_designation
+                if not is_station_head_designation(designation):
+                    return Response({
+                        'error': f'A Station Head\'s designation must be one of: {", ".join(STATION_HEAD_DESIGNATIONS)}.'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+            # A City Admin account itself is held by a CP, a Jt.CP or an Addl. CP.
+            if role_id == 'city_admin':
+                from apps.public_master.designation_matrix import CITY_ADMIN_DESIGNATIONS, is_city_admin_designation
+                if not is_city_admin_designation(designation):
+                    return Response({
+                        'error': f'A City Admin\'s designation must be one of: {", ".join(CITY_ADMIN_DESIGNATIONS)}.'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Everyone a city admin onboards holds a city designation.
+            elif getattr(caller, 'role_id', '') == 'city_admin':
                 from apps.public_master.designation_matrix import CITY_DESIGNATIONS, is_city_designation
                 if not is_city_designation(designation):
                     return Response({
                         'error': f'Under a City Admin the designation must be one of: {", ".join(CITY_DESIGNATIONS)}.'
                     }, status=status.HTTP_400_BAD_REQUEST)
 
-            # Likewise a district admin, and everyone a district admin onboards.
-            elif role_id == 'district_admin' or getattr(caller, 'role_id', '') == 'district_admin':
+            # A District Admin account itself is held by an SP or an Addl. SP.
+            elif role_id == 'district_admin':
+                from apps.public_master.designation_matrix import DISTRICT_ADMIN_DESIGNATIONS, is_district_admin_designation
+                if not is_district_admin_designation(designation):
+                    return Response({
+                        'error': f'A District Admin\'s designation must be one of: {", ".join(DISTRICT_ADMIN_DESIGNATIONS)}.'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Everyone a district admin onboards holds a district designation.
+            elif getattr(caller, 'role_id', '') == 'district_admin':
                 from apps.public_master.designation_matrix import DISTRICT_DESIGNATIONS, is_district_designation
                 if not is_district_designation(designation):
                     return Response({
                         'error': f'Under a District Admin the designation must be one of: {", ".join(DISTRICT_DESIGNATIONS)}.'
-                    }, status=status.HTTP_400_BAD_REQUEST)
-
-            # A division admin made by anyone else holds a city or a district designation.
-            elif role_id == 'division_admin':
-                from apps.public_master.designation_matrix import DIVISION_DESIGNATIONS, is_division_designation
-                if not is_division_designation(designation):
-                    return Response({
-                        'error': f'A Division Admin\'s designation must be one of: {", ".join(DIVISION_DESIGNATIONS)}.'
                     }, status=status.HTTP_400_BAD_REQUEST)
 
             # An admin creates accounts only below them and inside their own area:
