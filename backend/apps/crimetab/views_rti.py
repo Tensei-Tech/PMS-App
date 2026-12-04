@@ -19,6 +19,7 @@ from apps.core.models import AuditLog
 from apps.users.models import OfficerProfile
 from apps.crimetab.models import RTIApplication, OptionValue, ModuleSetting, FieldTemplateField
 from apps.crimetab import settings_cache
+from apps.crimetab.case_access import is_case_creator
 from apps.crimetab.serializers_rti import RTIApplicationSerializer, RTIApplicationListSerializer, format_rti_serial
 from apps.crimetab.age_limits import MAX_AGE, MIN_AGE
 
@@ -1326,6 +1327,8 @@ class RTIDetailView(APIView):
             ).filter(pk=pk, trimmed_station__iexact=station_name).first()
             if not rti:
                 return Response({'error': 'RTI application not found.'}, status=status.HTTP_404_NOT_FOUND)
+            if not is_case_creator(user, rti):
+                return Response({'error': 'You can edit only the records you created.'}, status=status.HTTP_403_FORBIDDEN)
 
             raw_data = request.data
             data = {}

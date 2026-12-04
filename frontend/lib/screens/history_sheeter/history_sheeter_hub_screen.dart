@@ -4,6 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import 'package:provider/provider.dart';
+import '../../providers/auth_provider.dart';
+import '../../utils/police_rbac_helper.dart';
 import '../../services/history_sheeter_service.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/translation_helper.dart';
@@ -38,6 +41,12 @@ class HistorySheeterHubScreen extends StatefulWidget {
 
 class _HistorySheeterHubScreenState extends State<HistorySheeterHubScreen>
     with SingleTickerProviderStateMixin {
+  /// Edit shows only on records the signed-in officer created.
+  bool _isOwn(Map<String, dynamic> item) => PoliceRbacHelper.isCreatedBy(
+        item['created_by']?.toString(),
+        Provider.of<AuthProvider>(context, listen: false),
+      );
+
   final HistorySheeterService _hsService = HistorySheeterService();
   late TabController _tabController;
 
@@ -629,7 +638,9 @@ class _HistorySheeterHubScreenState extends State<HistorySheeterHubScreen>
     final headers = (_config['chart_headers'] as Map?) ?? {};
     final actionLabels = (_config['action_labels'] as Map?) ?? {};
     final viewLabel = _getConfigString(actionLabels, 'view', fallback: 'View');
-    final editLabel = _getConfigString(actionLabels, 'edit', fallback: 'Edit');
+    final editLabel = _isOwn(item)
+        ? _getConfigString(actionLabels, 'edit', fallback: 'Edit')
+        : '';
     final pdfLabel = _getConfigString(actionLabels, 'pdf', fallback: 'PDF');
 
     Widget buildActionButtons() {
@@ -1213,7 +1224,8 @@ class _HistorySheeterHubScreenState extends State<HistorySheeterHubScreen>
             '';
 
     final actionLabels = (_config['action_labels'] as Map?) ?? {};
-    final editLabel = _getConfigString(actionLabels, 'edit');
+    final editLabel =
+        _isOwn(item) ? _getConfigString(actionLabels, 'edit') : '';
     final viewLabel = _getConfigString(actionLabels, 'view');
     final pdfLabel = _getConfigString(actionLabels, 'pdf');
 

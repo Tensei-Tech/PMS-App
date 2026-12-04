@@ -49,7 +49,11 @@ void main() {
           sectionTabs: true,
           registrationTabs: 3,
           keepFieldColumnWidth: true,
-          sectionColumnsFor: {'Crime Spot': 2},
+          sectionColumnsFor: {
+            'Crime Spot': 2,
+            'Investigation Officer': 3,
+            'Registered By': 3,
+          },
         ),
       ),
     ));
@@ -126,7 +130,11 @@ void main() {
           sectionTabs: true,
           registrationTabs: 3,
           keepFieldColumnWidth: true,
-          sectionColumnsFor: {'Crime Spot': 2},
+          sectionColumnsFor: {
+            'Crime Spot': 2,
+            'Investigation Officer': 3,
+            'Registered By': 3,
+          },
         ),
       ),
     ));
@@ -148,7 +156,105 @@ void main() {
     expect(occurrence.dx, closeTo(area.dx, 1));
     expect(area.dx - village.dx, greaterThan(1400 / 3));
   });
+
+  testWidgets(
+      'N.C. Investigation Officer and Registered By: three per line, '
+      'same left edges, full labels', (tester) async {
+    ApiService().setAuthToken('test-token');
+    CaseService().clearCache();
+    addTearDown(() => ApiService.clientForTesting = null);
+    ApiService.clientForTesting = MockClient((req) async {
+      if (req.url.path.contains('/form-definition/')) {
+        return http.Response(_officersDefinition, 200,
+            headers: {'content-type': 'application/json'});
+      }
+      return http.Response('{}', 200,
+          headers: {'content-type': 'application/json'});
+    });
+    tester.view.physicalSize = const Size(1400, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider(create: (_) => AuthProvider()),
+        ChangeNotifierProvider(create: (_) => FormIVProvider()),
+      ],
+      child: const MaterialApp(
+        home: DynamicFormScreen(
+          // Its own category: the form definition is cached per category
+          categoryId: 'TEST_NC_OFFICERS',
+          moduleLabel: 'N.C.',
+          moduleKey: 'nc',
+          sectionsInDisplayOrder: true,
+          showSectionNumbers: false,
+          sectionColumns: 4,
+          compactSectionFields: true,
+          sectionTabs: true,
+          registrationTabs: 3,
+          keepFieldColumnWidth: true,
+          sectionColumnsFor: {
+            'Crime Spot': 2,
+            'Investigation Officer': 3,
+            'Registered By': 3,
+          },
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    Offset at(String label) => tester
+        .getTopLeft(find.text(label, findRichText: true).hitTestable().first);
+
+    // Investigation Officer: IO Name | IO Designation | Mobile Number in
+    // three columns, not four
+    final ioName = at('IO Name');
+    final ioDesig = at('IO Designation');
+    final ioMobile = at('Mobile Number');
+    expect(ioDesig.dy, ioName.dy);
+    expect(ioMobile.dy, ioName.dy);
+    // Equal steps, each a third of the card: wider than a step of four
+    // columns would be (the card's own width, inside the tab panel)
+    final step = ioDesig.dx - ioName.dx;
+    expect(ioMobile.dx - ioDesig.dx, closeTo(step, 1));
+    final card = tester.getSize(find.byType(DynamicFormScreen)).width;
+    expect(step, greaterThan(card / 5));
+
+    await tester.tap(find.text('Next'));
+    await tester.pumpAndSettle();
+
+    // Registered By: the full label (not "By Name"), the same columns
+    expect(find.text('By Name', findRichText: true), findsNothing);
+    final regName = at('Registered By Name');
+    final regDesig = at('Designation');
+    final regMobile = at('Mobile Number');
+    expect(regDesig.dy, regName.dy);
+    expect(regMobile.dy, regName.dy);
+    expect(regName.dx, closeTo(ioName.dx, 1));
+    expect(regDesig.dx, closeTo(ioDesig.dx, 1));
+    expect(regMobile.dx, closeTo(ioMobile.dx, 1));
+  });
 }
+
+const _officersDefinition = '''{
+  "category_id": 50,
+  "category_name": "N.C.",
+  "sections": [],
+  "fields": [
+    {"field_key": "nc_io_name", "field_label": "IO Name", "field_type": "text",
+     "section": "Investigation Officer", "display_order": 70},
+    {"field_key": "nc_io_designation", "field_label": "IO Designation", "field_type": "dropdown",
+     "section": "Investigation Officer", "display_order": 71},
+    {"field_key": "nc_io_mobile", "field_label": "Mobile Number", "field_type": "text",
+     "section": "Investigation Officer", "display_order": 72},
+    {"field_key": "nc_reg_name", "field_label": "Registered By Name", "field_type": "text",
+     "section": "Registered By", "display_order": 80},
+    {"field_key": "nc_reg_designation", "field_label": "Designation", "field_type": "dropdown",
+     "section": "Registered By", "display_order": 81},
+    {"field_key": "nc_reg_mobile", "field_label": "Mobile Number", "field_type": "text",
+     "section": "Registered By", "display_order": 82}
+  ]
+}''';
 
 const _crimeSpotDefinition = '''{
   "category_id": 50,

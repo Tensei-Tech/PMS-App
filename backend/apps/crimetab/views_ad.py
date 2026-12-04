@@ -233,6 +233,7 @@ class AdListCreateView(APIView):
                 'id': r.id,
                 'case_number': r.case_number or '',
                 'station_name': r.station_name,
+                'created_by': r.created_by or '',
                 'is_disposal': disposal,
                 'status_label': svc.record_status_label(disposal, settings),
                 'card_rows': svc.build_list_card(values, field_defs, settings),

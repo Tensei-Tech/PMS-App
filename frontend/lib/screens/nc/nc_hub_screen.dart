@@ -5,6 +5,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import 'package:provider/provider.dart';
+import '../../providers/auth_provider.dart';
+import '../../utils/police_rbac_helper.dart';
 import '../../services/nc_service.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/translation_helper.dart';
@@ -37,6 +40,12 @@ class NcHubScreen extends StatefulWidget {
 
 class _NcHubScreenState extends State<NcHubScreen>
     with SingleTickerProviderStateMixin {
+  /// Edit shows only on records the signed-in officer created.
+  bool _isOwn(Map<String, dynamic> item) => PoliceRbacHelper.isCreatedBy(
+        item['created_by']?.toString(),
+        Provider.of<AuthProvider>(context, listen: false),
+      );
+
   static const List<String> _tabKeys = ['total', 'pending', 'disposal'];
 
   final NcService _service = NcService();
@@ -206,8 +215,14 @@ class _NcHubScreenState extends State<NcHubScreen>
           // instead of stretching across the card
           keepFieldColumnWidth: true,
           // Crime Spot two per line: Village / Town | Area Name, then
-          // Address | Occurrence Date & Time (no box left stretched alone)
-          sectionColumnsFor: const {'Crime Spot': 2},
+          // Address | Occurrence Date & Time (no box left stretched alone);
+          // the officer tabs three per line: Name | Designation | Mobile
+          // across the whole card, no empty quarter on the right
+          sectionColumnsFor: const {
+            'Crime Spot': 2,
+            'Investigation Officer': 3,
+            'Registered By': 3,
+          },
           onSubmitCustom: readOnly
               ? null
               : (payload, isEdit) async {
@@ -774,13 +789,15 @@ class _NcHubScreenState extends State<NcHubScreen>
                 label: viewLabel,
                 onTap: () => _openView(item),
               ),
-              const SizedBox(width: 6),
-              _buildCompactActionButton(
-                context: context,
-                icon: Icons.edit_outlined,
-                label: editLabel,
-                onTap: () => _openForm(id: item['id']),
-              ),
+              if (_isOwn(item)) ...[
+                const SizedBox(width: 6),
+                _buildCompactActionButton(
+                  context: context,
+                  icon: Icons.edit_outlined,
+                  label: editLabel,
+                  onTap: () => _openForm(id: item['id']),
+                ),
+              ],
               const SizedBox(width: 6),
               _buildCompactActionButton(
                 context: context,

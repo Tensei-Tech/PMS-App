@@ -532,7 +532,16 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
                         }
                         final nestedKeys = {
                           for (final l in nestedDates.values)
-                            for (final f in l) f.fieldKey
+                            for (final f in l) f.fieldKey,
+                          // Drawn inside their tick (field_config 'with_date')
+                          for (final f in visibleFields)
+                            if (f.fieldConfig?['with_date'] == true)
+                              '${f.fieldKey}_date',
+                          // Drawn on the line of their first step
+                          for (final f in visibleFields)
+                            if (f.fieldConfig?['step'] != null &&
+                                f.fieldConfig?['step'] != 1)
+                              f.fieldKey,
                         };
                         // Court Filing numbers: only one of them can be
                         // entered; once one is filled the empty others lock
@@ -556,6 +565,8 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
                         Widget buildControl(DynamicFieldDef f,
                             {bool oneLine = false,
                             bool hideLabel = false,
+                            bool stepLocked = false,
+                            bool stepLine = false,
                             double? checkboxBoxHeight}) {
                           // A panchanama tick keeps its date & time in
                           // '<key>_date'; when its own date & time is a field
@@ -642,6 +653,8 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
                             fieldDef: f,
                             dense: widget.dense,
                             oneLineTextArea: oneLine,
+                            stepLocked: stepLocked,
+                            stepLine: stepLine,
                             hideLabel: hideLabel,
                             checkboxBoxHeight: checkboxBoxHeight,
                             lockedHint: groupLockHint(f),
@@ -743,6 +756,66 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
 
                         final rowSpacing = isCompact ? 8.0 : 10.0;
 
+                        // A line of steps (field_config 'step'): the first
+                        // one, then the fields that open on its Yes, greyed
+                        // out until then
+                        Widget stepsLine(DynamicFieldDef first) {
+                          final open =
+                              widget.values[first.fieldKey]?.toString() ==
+                                  'Yes';
+                          final next = [
+                            for (final x in widget.fields)
+                              if (x.fieldConfig?['step'] != null &&
+                                  x.dependsOnFieldKey?.trim() == first.fieldKey)
+                                x
+                          ]..sort((a, b) => (a.fieldConfig!['step'] as int)
+                              .compareTo(b.fieldConfig!['step'] as int));
+                          final row = constraints.maxWidth >= 560;
+                          final steps = [
+                            buildControl(first,
+                                stepLine: row && next.isNotEmpty),
+                            for (final x in next)
+                              buildControl(x,
+                                  stepLocked: !open,
+                                  stepLine: row && x != next.last),
+                          ];
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Text(
+                                first.fieldConfig?['step_title']?.toString() ??
+                                    first.fieldLabel,
+                                style: GoogleFonts.poppins(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.navyDark,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              if (row)
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    for (var i = 0; i < steps.length; i++) ...[
+                                      if (i > 0) const SizedBox(width: 18),
+                                      Expanded(child: steps[i]),
+                                    ],
+                                  ],
+                                )
+                              else
+                                for (var i = 0; i < steps.length; i++)
+                                  Padding(
+                                    padding: EdgeInsets.only(
+                                        top: i > 0 ? rowSpacing : 0),
+                                    child: steps[i],
+                                  ),
+                              const SizedBox(height: 14),
+                              const Divider(
+                                  height: 1, color: AppColors.lightBorder),
+                            ],
+                          );
+                        }
+
                         Widget layoutFields(List<DynamicFieldDef> all) {
                           final fields = all
                               .where((f) => !nestedKeys.contains(f.fieldKey))
@@ -753,7 +826,9 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
                               children: fields.map((f) {
                                 return Padding(
                                   padding: EdgeInsets.only(bottom: rowSpacing),
-                                  child: buildControl(f),
+                                  child: f.fieldConfig?['step'] == 1
+                                      ? stepsLine(f)
+                                      : buildControl(f),
                                 );
                               }).toList(),
                             );
@@ -805,6 +880,12 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
                           // A Yes / No radio, drawn as one checkbox tile
                           bool isYesNo(DynamicFieldDef f) {
                             if (f.fieldType != 'radio') return false;
+                            // (a 'check_text' tick is an ordinary field; a
+                            // tick with its date has its own line below)
+                            if (f.fieldConfig?['check_text'] != null ||
+                                f.fieldConfig?['with_date'] == true) {
+                              return false;
+                            }
                             if (f.options.isEmpty) {
                               return RegExp(r'(^|/)options/yes_no/?$').hasMatch(
                                   (f.optionsSource ?? '').trim().toLowerCase());
@@ -830,8 +911,10 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
 
                           // Fields per line: the card's columns on a wide
                           // card, otherwise two
+                          // (five per line: short fields, so narrower)
+                          final minW = widget.columns == 5 ? 150 : 190;
                           final cap =
-                              math.max(2, constraints.maxWidth ~/ 190).toInt();
+                              math.max(2, constraints.maxWidth ~/ minW).toInt();
                           final perLine = widget.columns > 2
                               ? widget.columns.clamp(2, cap).clamp(2, 6)
                               : 2;
@@ -876,8 +959,10 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
                             final control = buildControl(f, oneLine: oneLine);
                             // level a checkbox with the boxes beside it,
                             // below their labels
-                            final tile =
-                                f.fieldType == 'checkbox' || isYesNo(f);
+                            // (a 'check_text' tick has its own label above)
+                            final tile = (f.fieldType == 'checkbox' &&
+                                    f.fieldConfig?['check_text'] == null) ||
+                                isYesNo(f);
                             if (isDesktop &&
                                 tile &&
                                 line.any((x) =>
@@ -896,6 +981,15 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
                           int? prevSharedCount;
                           // The last line filled the grid
                           var prevFull = false;
+
+                          // Five per line: a wide box also covers the gaps
+                          // between its columns, so the fields of both lines
+                          // sit exactly under each other
+                          int spanFlex(int w) {
+                            if (perLine != 5) return w;
+                            final col = (constraints.maxWidth - 4 * 18) / 5;
+                            return ((col * w + 18 * (w - 1)) * 10).round();
+                          }
 
                           void flushPair() {
                             if (pending.isEmpty) return;
@@ -994,7 +1088,8 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
                                     for (var i = 0; i < slots; i++) ...[
                                       if (i > 0) const SizedBox(width: 18),
                                       Expanded(
-                                        flex: i < widths.length ? widths[i] : 1,
+                                        flex: spanFlex(
+                                            i < widths.length ? widths[i] : 1),
                                         child: i >= line.length
                                             ? const SizedBox.shrink()
                                             : lineItem(line[i], line),
@@ -1039,6 +1134,89 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
                                 ),
                               );
                               fi++;
+                              continue;
+                            }
+                            if (f.fieldConfig?['step'] == 1) {
+                              flushPair();
+                              prevSharedCount = null;
+                              prevFull = false;
+                              items.add(
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 14),
+                                  child: stepsLine(f),
+                                ),
+                              );
+                              continue;
+                            }
+                            // A run of ticks with their date inside
+                            // (Post-Mortem): four to a line on a wide card
+                            bool hasDate(DynamicFieldDef f) =>
+                                f.fieldConfig?['with_date'] == true;
+                            if (hasDate(f)) {
+                              final run = <DynamicFieldDef>[f];
+                              while (fi + 1 < fields.length &&
+                                  hasDate(fields[fi + 1])) {
+                                run.add(fields[++fi]);
+                              }
+                              flushPair();
+                              prevSharedCount = null;
+                              prevFull = false;
+                              final per = constraints.maxWidth >= 700 ? 4 : 2;
+                              // Post-Mortem not ticked yet: say what it opens
+                              if (run.length == 1 &&
+                                  f.fieldKey == 'caw_postmortem' &&
+                                  !widget.readOnly) {
+                                items.add(
+                                  Padding(
+                                    padding:
+                                        EdgeInsets.only(bottom: rowSpacing),
+                                    child: Row(
+                                      children: [
+                                        SizedBox(
+                                          width: (constraints.maxWidth -
+                                                  12 * (per - 1)) /
+                                              per,
+                                          child: buildControl(f),
+                                        ),
+                                        const SizedBox(width: 18),
+                                        Expanded(
+                                          child: Text(
+                                            'Tick Post-Mortem to open the '
+                                            'report and viscera boxes',
+                                            style: GoogleFonts.poppins(
+                                              fontSize: 12.5,
+                                              color: AppColors.lightSubText,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                                continue;
+                              }
+                              for (var s = 0; s < run.length; s += per) {
+                                items.add(
+                                  Padding(
+                                    padding:
+                                        EdgeInsets.only(bottom: rowSpacing),
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        for (var i = 0; i < per; i++) ...[
+                                          if (i > 0) const SizedBox(width: 12),
+                                          Expanded(
+                                            child: s + i < run.length
+                                                ? buildControl(run[s + i])
+                                                : const SizedBox.shrink(),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              }
                               continue;
                             }
                             // A run of Yes / No checkbox tiles ("Witness

@@ -12,6 +12,7 @@ from apps.crimetab.services.dynamic_form_service import get_form_definition
 caw = importlib.import_module('apps.crimetab.migrations.0115_crime_against_women_extra_fields')
 every = importlib.import_module('apps.crimetab.migrations.0116_every_crime_vehicle_and_absconding_fields')
 pocso = importlib.import_module('apps.crimetab.migrations.0110_pocso_extra_fields')
+layout = importlib.import_module('apps.crimetab.migrations.0261_caw_victim_card_layout')
 
 
 def _options(group):
@@ -29,6 +30,7 @@ class CrimeAgainstWomenExtraFieldsTests(TestCase):
                                         category_code='STAND_WOMEN', display_order=1)
         self.other = CaseCategory.objects.create(group=group, category_name='TEST Other',
                                                  category_code='TEST_OTHER', display_order=2)
+        layout.backwards(django_apps, None)   # 0261 already ran on a migrated database
         caw.forwards(django_apps, None)
 
     def _fields(self, category):

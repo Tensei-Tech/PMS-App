@@ -19,6 +19,12 @@ import 'package:khakhi_diary/modules/form_iv/providers/form_iv_provider.dart';
 import 'package:khakhi_diary/widgets/dynamic_form/dynamic_form_screen.dart';
 import 'package:khakhi_diary/widgets/pdf_document_view_screen.dart';
 
+/// Signed in as the officer who created the record: only the creator gets Edit
+class _CreatorAuth extends AuthProvider {
+  @override
+  String get uid => 'TEST-UID';
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -355,6 +361,7 @@ void main() {
             "results": [
               {
                 "id": 1,
+                "created_by": "TEST-UID",
                 "proposal_no_and_year": "1/2026",
                 "proposal_outcome": "Rejected",
                 "accused_name": "Ganesh K"
@@ -419,7 +426,7 @@ void main() {
       await tester.pumpWidget(
         MultiProvider(
           providers: [
-            ChangeNotifierProvider(create: (_) => AuthProvider()),
+            ChangeNotifierProvider<AuthProvider>(create: (_) => _CreatorAuth()),
             ChangeNotifierProvider(create: (_) => FormIVProvider()),
           ],
           child: const MaterialApp(

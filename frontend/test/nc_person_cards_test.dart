@@ -90,4 +90,73 @@ void main() {
     expect(left('Aadhar Card Number'), closeTo(left('Name'), 1));
     expect(left('Address'), closeTo(left('Age'), 1));
   });
+
+  nonApplicantTests();
+}
+
+// Non Applicant as 0257 leaves it: open from the start, four per line,
+// Address one column
+DynamicFieldDef _n(int id, String key, String label, String type,
+        {Map<String, dynamic>? cfg}) =>
+    _f(id, key, label, type, parent: 'nc_non_applicants', cfg: cfg);
+
+final _naList = _f(60, 'nc_non_applicants', 'Non Applicant', 'repeating_group',
+    cfg: {'card_columns': 4, 'start_with_one_row': true});
+final _naKids = [
+  _n(61, 'nc_na_name', 'Name', 'text'),
+  _n(62, 'nc_na_age', 'Age', 'number'),
+  _n(63, 'nc_na_gender', 'Gender', 'text'),
+  _n(64, 'nc_na_cast', 'Caste', 'text'),
+  _n(65, 'nc_na_profession', 'Profession', 'text'),
+  _n(66, 'nc_na_mobile', 'Mobile Number', 'mobile'),
+  _n(67, 'nc_na_aadhaar', 'Aadhar Card Number', 'text'),
+  _n(68, 'nc_na_address', 'Address', 'textarea', cfg: {'card_span': 1}),
+];
+
+void nonApplicantTests() {
+  testWidgets(
+      'Non Applicant: the first card is open without Add, four per line',
+      (tester) async {
+    tester.view.physicalSize = const Size(1400, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: DynamicControlFactory(
+            fieldDef: _naList,
+            value: const [], // a new N.C.: nothing saved yet
+            allFields: [_naList, ..._naKids],
+            formValues: const {},
+            onChanged: (_) {},
+            onMultiFieldChanged: (_) {},
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    double top(String label) =>
+        tester.getTopLeft(find.text(label, findRichText: true).first).dy;
+    double left(String label) =>
+        tester.getTopLeft(find.text(label, findRichText: true).first).dx;
+
+    // Open from the start: its fields show, no "added yet" message
+    expect(find.textContaining('added yet'), findsNothing);
+    expect(find.text('Name', findRichText: true), findsOneWidget);
+    // Line 1: Name | Age | Gender | Caste
+    for (final l in ['Age', 'Gender', 'Caste']) {
+      expect(top(l), top('Name'), reason: l);
+    }
+    // Line 2: Profession | Mobile Number | Aadhaar | Address, under line 1
+    expect(top('Profession'), greaterThan(top('Name')));
+    for (final l in ['Mobile Number', 'Aadhar Card Number', 'Address']) {
+      expect(top(l), top('Profession'), reason: l);
+    }
+    expect(left('Profession'), closeTo(left('Name'), 1));
+    expect(left('Mobile Number'), closeTo(left('Age'), 1));
+    expect(left('Aadhar Card Number'), closeTo(left('Gender'), 1));
+    expect(left('Address'), closeTo(left('Caste'), 1));
+  });
 }
