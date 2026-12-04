@@ -346,35 +346,38 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
             title: Text('Police stations in this division',
                 style: GoogleFonts.poppins(
                     fontSize: 14, fontWeight: FontWeight.w700)),
-            content: SizedBox(
-              width: 420,
-              height: 420,
-              child: Column(
-                children: [
-                  TextField(
-                    onChanged: (v) => setLocal(() => query = v),
-                    style: GoogleFonts.poppins(fontSize: 12.5),
-                    decoration: _buildInputDecoration(
-                        hintText: 'Search stations',
-                        prefixIcon: Icons.search_rounded),
-                  ),
-                  const SizedBox(height: 8),
-                  Expanded(
-                    child: ListView(
-                      children: shown
-                          .map((st) => CheckboxListTile(
-                                dense: true,
-                                value: selection.contains(st),
-                                title: Text(st,
-                                    style: GoogleFonts.poppins(fontSize: 12.5)),
-                                onChanged: (on) => setLocal(() => on == true
-                                    ? selection.add(st)
-                                    : selection.remove(st)),
-                              ))
-                          .toList(),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420, maxHeight: 420),
+              child: SizedBox(
+                width: double.maxFinite,
+                child: Column(
+                  children: [
+                    TextField(
+                      onChanged: (v) => setLocal(() => query = v),
+                      style: GoogleFonts.poppins(fontSize: 12.5),
+                      decoration: _buildInputDecoration(
+                          hintText: 'Search stations',
+                          prefixIcon: Icons.search_rounded),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 8),
+                    Expanded(
+                      child: ListView(
+                        children: shown
+                            .map((st) => CheckboxListTile(
+                                  dense: true,
+                                  value: selection.contains(st),
+                                  title: Text(st,
+                                      style:
+                                          GoogleFonts.poppins(fontSize: 12.5)),
+                                  onChanged: (on) => setLocal(() => on == true
+                                      ? selection.add(st)
+                                      : selection.remove(st)),
+                                ))
+                            .toList(),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
             actions: [
@@ -445,43 +448,45 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
             title: Text(title,
                 style: GoogleFonts.poppins(
                     fontSize: 14, fontWeight: FontWeight.w700)),
-            content: SizedBox(
-              width: 420,
-              height: 420,
-              child: Column(
-                children: [
-                  TextField(
-                    autofocus: true,
-                    onChanged: (v) => setLocal(() => query = v),
-                    style: GoogleFonts.poppins(fontSize: 12.5),
-                    decoration: _buildInputDecoration(
-                        hintText: 'Search', prefixIcon: Icons.search_rounded),
-                  ),
-                  const SizedBox(height: 8),
-                  Expanded(
-                    child: shown.isEmpty
-                        ? Center(
-                            child: Text('No match',
-                                style: GoogleFonts.poppins(
-                                    fontSize: 12.5,
-                                    color: Colors.grey.shade500)))
-                        : ListView(
-                            children: shown
-                                .map((it) => ListTile(
-                                      dense: true,
-                                      title: Text(it,
-                                          style: GoogleFonts.poppins(
-                                              fontSize: 12.5)),
-                                      trailing: it == current
-                                          ? const Icon(Icons.check_rounded,
-                                              color: AppColors.navyDark)
-                                          : null,
-                                      onTap: () => Navigator.pop(ctx, it),
-                                    ))
-                                .toList(),
-                          ),
-                  ),
-                ],
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420, maxHeight: 420),
+              child: SizedBox(
+                width: double.maxFinite,
+                child: Column(
+                  children: [
+                    TextField(
+                      autofocus: true,
+                      onChanged: (v) => setLocal(() => query = v),
+                      style: GoogleFonts.poppins(fontSize: 12.5),
+                      decoration: _buildInputDecoration(
+                          hintText: 'Search', prefixIcon: Icons.search_rounded),
+                    ),
+                    const SizedBox(height: 8),
+                    Expanded(
+                      child: shown.isEmpty
+                          ? Center(
+                              child: Text('No match',
+                                  style: GoogleFonts.poppins(
+                                      fontSize: 12.5,
+                                      color: Colors.grey.shade500)))
+                          : ListView(
+                              children: shown
+                                  .map((it) => ListTile(
+                                        dense: true,
+                                        title: Text(it,
+                                            style: GoogleFonts.poppins(
+                                                fontSize: 12.5)),
+                                        trailing: it == current
+                                            ? const Icon(Icons.check_rounded,
+                                                color: AppColors.navyDark)
+                                            : null,
+                                        onTap: () => Navigator.pop(ctx, it),
+                                      ))
+                                  .toList(),
+                            ),
+                    ),
+                  ],
+                ),
               ),
             ),
             actions: [

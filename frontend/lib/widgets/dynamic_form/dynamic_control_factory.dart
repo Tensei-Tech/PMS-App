@@ -2640,42 +2640,45 @@ class _DynamicMultiSelectWidgetState extends State<_DynamicMultiSelectWidget> {
                 color: AppColors.navyDark),
           ),
           contentPadding: const EdgeInsets.symmetric(vertical: 8),
-          content: SizedBox(
-            width: 400,
-            child: _options.isEmpty
-                ? Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Center(
-                      child: Text(
-                        'No options available',
-                        style: GoogleFonts.poppins(
-                          fontSize: 13,
-                          color: AppColors.lightSubText,
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 400),
+            child: SizedBox(
+              width: double.maxFinite,
+              child: _options.isEmpty
+                  ? Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Center(
+                        child: Text(
+                          'No options available',
+                          style: GoogleFonts.poppins(
+                            fontSize: 13,
+                            color: AppColors.lightSubText,
+                          ),
                         ),
                       ),
+                    )
+                  : ListView(
+                      shrinkWrap: true,
+                      children: _options.map((opt) {
+                        return CheckboxListTile(
+                          value: temp.contains(opt),
+                          dense: true,
+                          activeColor: AppColors.navyMid,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          title: Text(opt,
+                              style: GoogleFonts.poppins(
+                                  fontSize: 13, color: AppColors.lightText)),
+                          onChanged: (checked) => setDialogState(() {
+                            if (checked == true) {
+                              temp.add(opt);
+                            } else {
+                              temp.remove(opt);
+                            }
+                          }),
+                        );
+                      }).toList(),
                     ),
-                  )
-                : ListView(
-                    shrinkWrap: true,
-                    children: _options.map((opt) {
-                      return CheckboxListTile(
-                        value: temp.contains(opt),
-                        dense: true,
-                        activeColor: AppColors.navyMid,
-                        controlAffinity: ListTileControlAffinity.leading,
-                        title: Text(opt,
-                            style: GoogleFonts.poppins(
-                                fontSize: 13, color: AppColors.lightText)),
-                        onChanged: (checked) => setDialogState(() {
-                          if (checked == true) {
-                            temp.add(opt);
-                          } else {
-                            temp.remove(opt);
-                          }
-                        }),
-                      );
-                    }).toList(),
-                  ),
+            ),
           ),
           actions: [
             TextButton(

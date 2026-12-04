@@ -307,8 +307,7 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
         elevation: 10,
         backgroundColor: Colors.white,
         child: Container(
-          width: 400,
-          constraints: const BoxConstraints(maxHeight: 500),
+          constraints: const BoxConstraints(maxWidth: 400, maxHeight: 500),
           padding: const EdgeInsets.all(AppSpacing.lg),
           child: Column(
             mainAxisSize: MainAxisSize.min,
