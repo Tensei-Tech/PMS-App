@@ -221,15 +221,37 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
         ),
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 760),
+            constraints: BoxConstraints(maxWidth: isWide ? 960 : 760),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _buildHeroHeaderBanner(isWide: isWide),
                 const SizedBox(height: 20),
-                _buildChangePasswordSection(auth),
-                const SizedBox(height: 18),
-                _buildSecurityOverviewSection(auth, stretch: false),
+                if (isWide)
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: _buildChangePasswordSection(auth),
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          flex: 2,
+                          child: _buildSecurityOverviewSection(
+                            auth,
+                            stretch: true,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else ...[
+                  _buildChangePasswordSection(auth),
+                  const SizedBox(height: 18),
+                  _buildSecurityOverviewSection(auth, stretch: false),
+                ],
               ],
             ),
           ),
@@ -669,7 +691,7 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
       ),
     );
 
-    return stretch ? Expanded(child: card) : card;
+    return card;
   }
 
   Widget _guidelineRow(String text) {
