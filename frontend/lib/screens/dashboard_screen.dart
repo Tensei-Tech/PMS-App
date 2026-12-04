@@ -2123,9 +2123,8 @@ class _HomeTab extends StatefulWidget {
 }
 
 class _HomeTabState extends State<_HomeTab> {
-  final FirestoreService _firestore = FirestoreService();
   List<ModuleRecord> _recentRecords = [];
-  StreamSubscription? _recentSub;
+  late final List<StreamSubscription> _caseChangeSubs;
   bool _isTileListView = false;
 
   /// Recent Cases shows this many cards; "Show more" adds [_recentStep].
@@ -2249,6 +2248,11 @@ class _HomeTabState extends State<_HomeTab> {
   @override
   void initState() {
     super.initState();
+    // A case was saved or deleted: load Recent Cases again
+    _caseChangeSubs = [
+      CaseService().onCaseUpdated.listen((_) => _loadRecentCases()),
+      CaseService().onCaseDeleted.listen((_) => _loadRecentCases()),
+    ];
     // DashboardScreen already refreshed stale caches for this user/station.
     _loadDashboardTools();
     _loadBackendCategories();
@@ -2398,7 +2402,8 @@ class _HomeTabState extends State<_HomeTab> {
     _clearSearchStateOnStationSwitch();
     _subscribedStationName = activeStation;
     _ensureFreshCaches(widget.auth);
-    _initRecentStream();
+    _recentRecords = [];
+    _loadRecentCases();
   }
 
   /// Resets dashboard search UI when the active station changes.
@@ -2590,34 +2595,28 @@ class _HomeTabState extends State<_HomeTab> {
     return results;
   }
 
-  void _initRecentStream() {
-    _recentSub?.cancel();
-    _recentSub = null;
-    final activeStation = widget.auth.stationName;
-    if (activeStation.isEmpty) {
-      if (mounted && _recentRecords.isNotEmpty) {
-        setState(() => _recentRecords = []);
-      }
+  Future<void> _loadRecentCases() async {
+    final station = widget.auth.stationName;
+    final records =
+        await CaseService().fetchRecentCases(station.isEmpty ? 'ALL' : station);
+    // Not loaded: keep what is shown. The officer may also have switched
+    // station while this was loading
+    if (!mounted || records == null || station != widget.auth.stationName) {
       return;
     }
-    if (mounted) setState(() => _recentRecords = []);
-
-    _recentSub =
-        _firestore.getRecentCasesStream(100, activeStation).listen((data) {
-      if (!mounted) return;
-      final mode = CaseVisibility.resolveFor(widget.auth);
-      final filtered = CaseVisibility.filterRecords(
-        data,
-        uid: widget.auth.uid,
-        mode: mode,
-      );
-      setState(() => _recentRecords = filtered.take(40).toList());
-    });
+    final visible = CaseVisibility.filterRecords(
+      records,
+      uid: widget.auth.uid,
+      mode: CaseVisibility.resolveFor(widget.auth),
+    );
+    setState(() => _recentRecords = visible.take(40).toList());
   }
 
   @override
   void dispose() {
-    _recentSub?.cancel();
+    for (final sub in _caseChangeSubs) {
+      sub.cancel();
+    }
     _carouselPage.dispose();
     _searchCtrl.dispose();
     _searchFocusNode.dispose();
@@ -2665,10 +2664,7 @@ class _HomeTabState extends State<_HomeTab> {
     final size = MediaQuery.of(context).size;
     final isWide = size.width >= Breakpoints.tablet;
 
-    final recentCases = _recentRecords
-        .where((r) => r.moduleKey != 'form_1_5')
-        .map(_mapRecordToCaseMap)
-        .toList();
+    final recentCases = _recentRecords.map(_mapRecordToCaseMap).toList();
     final shownCases = recentCases.take(_recentShown).toList();
     final width = MediaQuery.of(context).size.width;
     final caseGridCols = width > 1200 ? 3 : (width > 800 ? 2 : 1);

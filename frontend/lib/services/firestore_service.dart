@@ -54,12 +54,6 @@ class FirestoreService {
   }) =>
       _broadcastStream(const <ModuleRecord>[]);
 
-  Stream<List<ModuleRecord>> getRecentCasesStream(
-    int limit,
-    String stationId,
-  ) =>
-      _broadcastStream(const <ModuleRecord>[]);
-
   Stream<List<ModuleRecord>> getStationCasesStream(String stationId) =>
       _broadcastStream(const <ModuleRecord>[]);
 
