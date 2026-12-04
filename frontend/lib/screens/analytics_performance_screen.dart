@@ -47,7 +47,7 @@ class _AnalyticsPerformanceScreenState
       heroTitle: 'Crime Analytics & Performance',
       heroSubtitle: stationSubtitle,
       heroIcon: Icons.analytics_rounded,
-      maxWidth: 820,
+      maxWidth: 1120,
       appBarActions: [
         Padding(
           padding: const EdgeInsets.only(right: 12),
@@ -136,21 +136,42 @@ class _AnalyticsPerformanceScreenState
                 pending: pendingCases.length,
                 disposed: disposedCases.length,
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
               _buildEfficiencyCard(
                 total: totalCases,
                 disposed: disposedCases.length,
                 rateStr: disposalRate,
               ),
-              const SizedBox(height: 16),
-              _buildCategoryBreakdown(filteredRecords),
-              const SizedBox(height: 16),
-              _buildIoPerformanceSection(
-                context,
-                pendingCases: pendingCases,
-                isSenior: isSenior,
+              const SizedBox(height: 12),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final breakdown = _buildCategoryBreakdown(filteredRecords);
+                  final ioSection = _buildIoPerformanceSection(
+                    context,
+                    pendingCases: pendingCases,
+                    isSenior: isSenior,
+                  );
+                  if (constraints.maxWidth >= 780) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: breakdown),
+                        const SizedBox(width: 14),
+                        Expanded(child: ioSection),
+                      ],
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      breakdown,
+                      const SizedBox(height: 12),
+                      ioSection,
+                    ],
+                  );
+                },
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
             ],
           );
         },
@@ -246,58 +267,64 @@ class _AnalyticsPerformanceScreenState
     required String subtitle,
   }) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: const Color(0xFFE2E8F0)),
         boxShadow: [
           BoxShadow(
             color: AppColors.navyDark.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
         children: [
-          Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(icon, size: 19, color: color),
-              ),
-              const Spacer(),
-              Text(
-                value,
-                style: GoogleFonts.poppins(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800,
-                  color: color,
-                ),
-              ),
-            ],
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, size: 19, color: color),
           ),
-          const SizedBox(height: 10),
-          Text(
-            label,
-            style: GoogleFonts.poppins(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: AppColors.navyDark,
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.poppins(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.navyDark,
+                  ),
+                ),
+                Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.poppins(
+                    fontSize: 11,
+                    color: AppColors.lightSubText,
+                  ),
+                ),
+              ],
             ),
           ),
+          const SizedBox(width: 8),
           Text(
-            subtitle,
+            value,
             style: GoogleFonts.poppins(
-              fontSize: 11,
-              color: AppColors.lightSubText,
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+              color: color,
             ),
           ),
         ],
@@ -321,10 +348,10 @@ class _AnalyticsPerformanceScreenState
                 : AppColors.dangerRed;
 
     return Container(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color:
               hasData ? color.withValues(alpha: 0.35) : const Color(0xFFE2E8F0),
@@ -332,8 +359,8 @@ class _AnalyticsPerformanceScreenState
         boxShadow: [
           BoxShadow(
             color: AppColors.navyDark.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
@@ -350,7 +377,7 @@ class _AnalyticsPerformanceScreenState
                     Text(
                       'Disposal & Clearance Rate',
                       style: GoogleFonts.poppins(
-                        fontSize: 15,
+                        fontSize: 14.5,
                         fontWeight: FontWeight.w700,
                         color: AppColors.navyDark,
                       ),
@@ -358,7 +385,7 @@ class _AnalyticsPerformanceScreenState
                     Text(
                       '$disposed of $total cases resolved',
                       style: GoogleFonts.poppins(
-                        fontSize: 12,
+                        fontSize: 11.5,
                         color: AppColors.lightSubText,
                       ),
                     ),
@@ -368,8 +395,8 @@ class _AnalyticsPerformanceScreenState
               const SizedBox(width: 12),
               Container(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 5,
+                  horizontal: 10,
+                  vertical: 4,
                 ),
                 decoration: BoxDecoration(
                   color: color.withValues(alpha: 0.1),
@@ -378,7 +405,7 @@ class _AnalyticsPerformanceScreenState
                 child: Text(
                   '$rateStr%',
                   style: GoogleFonts.poppins(
-                    fontSize: 13.5,
+                    fontSize: 13,
                     fontWeight: FontWeight.w800,
                     color: color,
                   ),
@@ -386,12 +413,12 @@ class _AnalyticsPerformanceScreenState
               ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
           ClipRRect(
             borderRadius: BorderRadius.circular(6),
             child: LinearProgressIndicator(
               value: hasData ? disposed / total : 0.0,
-              minHeight: 10,
+              minHeight: 8,
               backgroundColor: const Color(0xFFF1F5F9),
               valueColor: AlwaysStoppedAnimation<Color>(color),
             ),
@@ -412,16 +439,16 @@ class _AnalyticsPerformanceScreenState
       ..sort((a, b) => b.value.compareTo(a.value));
 
     return Container(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: const Color(0xFFE2E8F0)),
         boxShadow: [
           BoxShadow(
             color: AppColors.navyDark.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
@@ -431,15 +458,15 @@ class _AnalyticsPerformanceScreenState
           Row(
             children: [
               Container(
-                width: 36,
-                height: 36,
+                width: 34,
+                height: 34,
                 decoration: BoxDecoration(
                   color: AppColors.navyMid.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(9),
                 ),
                 child: const Icon(
                   Icons.pie_chart_rounded,
-                  size: 19,
+                  size: 18,
                   color: AppColors.navyDark,
                 ),
               ),
@@ -448,7 +475,7 @@ class _AnalyticsPerformanceScreenState
                 child: Text(
                   'Crime Category Distribution',
                   style: GoogleFonts.poppins(
-                    fontSize: 15,
+                    fontSize: 14.5,
                     fontWeight: FontWeight.w700,
                     color: AppColors.navyDark,
                   ),
@@ -456,30 +483,32 @@ class _AnalyticsPerformanceScreenState
               ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
           if (sortedEntries.isEmpty)
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
+              padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 14),
               decoration: BoxDecoration(
                 color: const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: const Color(0xFFE2E8F0)),
               ),
-              child: Column(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Icon(
                     Icons.bar_chart_rounded,
-                    size: 28,
+                    size: 20,
                     color: AppColors.navyMid.withValues(alpha: 0.55),
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'No records found for the selected filter.',
-                    textAlign: TextAlign.center,
-                    style: GoogleFonts.poppins(
-                      fontSize: 12.5,
-                      color: AppColors.lightSubText,
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      'No records found for the selected filter.',
+                      style: GoogleFonts.poppins(
+                        fontSize: 12,
+                        color: AppColors.lightSubText,
+                      ),
                     ),
                   ),
                 ],
@@ -551,16 +580,16 @@ class _AnalyticsPerformanceScreenState
     }
 
     return Container(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: const Color(0xFFE2E8F0)),
         boxShadow: [
           BoxShadow(
             color: AppColors.navyDark.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
@@ -570,15 +599,15 @@ class _AnalyticsPerformanceScreenState
           Row(
             children: [
               Container(
-                width: 36,
-                height: 36,
+                width: 34,
+                height: 34,
                 decoration: BoxDecoration(
                   color: AppColors.navyMid.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(9),
                 ),
                 child: const Icon(
                   Icons.people_alt_rounded,
-                  size: 19,
+                  size: 18,
                   color: AppColors.navyDark,
                 ),
               ),
@@ -590,7 +619,7 @@ class _AnalyticsPerformanceScreenState
                     Text(
                       'Investigating Officer (IO) Pendency',
                       style: GoogleFonts.poppins(
-                        fontSize: 15,
+                        fontSize: 14.5,
                         fontWeight: FontWeight.w700,
                         color: AppColors.navyDark,
                       ),
@@ -607,30 +636,32 @@ class _AnalyticsPerformanceScreenState
               ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
           if (ioCases.isEmpty)
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
+              padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 14),
               decoration: BoxDecoration(
                 color: const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: const Color(0xFFE2E8F0)),
               ),
-              child: Column(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Icon(
                     Icons.task_alt_rounded,
-                    size: 28,
+                    size: 20,
                     color: AppColors.navyMid.withValues(alpha: 0.55),
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'No active pending cases.',
-                    textAlign: TextAlign.center,
-                    style: GoogleFonts.poppins(
-                      fontSize: 12.5,
-                      color: AppColors.lightSubText,
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      'No active pending cases.',
+                      style: GoogleFonts.poppins(
+                        fontSize: 12,
+                        color: AppColors.lightSubText,
+                      ),
                     ),
                   ),
                 ],
