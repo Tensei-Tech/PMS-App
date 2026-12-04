@@ -91,72 +91,166 @@ class _StateAdminHierarchyScreenState extends State<StateAdminHierarchyScreen>
 
   @override
   Widget build(BuildContext context) {
+    final isWide = MediaQuery.of(context).size.width >= 760;
+
     return Scaffold(
-      backgroundColor: const Color(0xFFF4F6F9),
+      backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
-        title: Text(
-          'State Admin Directory',
-          style: GoogleFonts.poppins(
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-            color: Colors.white,
-          ),
-        ),
-        backgroundColor: AppColors.navyDark,
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
-        toolbarHeight: 52,
         leading: IconButton(
           icon: const Icon(
             Icons.arrow_back_ios_new_rounded,
-            color: Colors.white,
-            size: 18,
+            color: AppColors.navyDark,
+            size: 19,
           ),
           onPressed: () => Navigator.pop(context),
         ),
-        actions: [
-          IconButton(
-            icon: const Icon(
-              Icons.refresh_rounded,
-              color: AppColors.goldLight,
-              size: 20,
-            ),
-            onPressed: _fetchHierarchyDirectory,
-            tooltip: 'Refresh Directory',
-          ),
-        ],
-        bottom: TabBar(
-          controller: _tabController,
-          indicatorColor: AppColors.goldPrimary,
-          indicatorWeight: 3,
-          labelColor: AppColors.goldLight,
-          unselectedLabelColor: Colors.white.withValues(alpha: 0.7),
-          labelStyle: GoogleFonts.poppins(
-            fontSize: 12.5,
+        titleSpacing: 0,
+        title: Text(
+          'State Admin Directory',
+          style: GoogleFonts.poppins(
+            fontSize: 17,
             fontWeight: FontWeight.w700,
+            color: AppColors.navyDark,
           ),
-          unselectedLabelStyle: GoogleFonts.poppins(
-            fontSize: 12.5,
-            fontWeight: FontWeight.w500,
-          ),
-          // Same order as the hierarchy: district, city, division, station.
-          tabs: const [
-            Tab(icon: Icon(Icons.map_rounded, size: 18), text: 'Districts'),
-            Tab(icon: Icon(Icons.apartment_rounded, size: 18), text: 'Cities'),
-            Tab(
-              icon: Icon(Icons.location_city_rounded, size: 18),
-              text: 'Divisions',
+        ),
+        actions: [
+          if (isWide) ...[
+            OutlinedButton.icon(
+              onPressed: _fetchHierarchyDirectory,
+              icon: const Icon(Icons.refresh_rounded,
+                  size: 15, color: AppColors.navyDark),
+              label: Text(
+                'Refresh',
+                style: GoogleFonts.poppins(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.navyDark,
+                ),
+              ),
+              style: OutlinedButton.styleFrom(
+                backgroundColor: Colors.white,
+                side: const BorderSide(color: Color(0xFFE2E8F0)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              ),
             ),
-            Tab(
-              icon: Icon(Icons.local_police_rounded, size: 18),
-              text: 'Stations',
+            const SizedBox(width: 16),
+          ] else ...[
+            IconButton(
+              icon: const Icon(
+                Icons.refresh_rounded,
+                color: AppColors.navyDark,
+                size: 20,
+              ),
+              onPressed: _fetchHierarchyDirectory,
+              tooltip: 'Refresh Directory',
             ),
+            const SizedBox(width: 4),
           ],
+        ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(54),
+          child: Container(
+            width: double.infinity,
+            padding: EdgeInsets.fromLTRB(
+              isWide ? 16 : 12,
+              4,
+              isWide ? 16 : 12,
+              10,
+            ),
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              border: Border(
+                bottom: BorderSide(color: Color(0xFFE2E8F0)),
+              ),
+            ),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1120),
+                child: Align(
+                  alignment: isWide ? Alignment.centerLeft : Alignment.center,
+                  child: AnimatedBuilder(
+                    animation: _tabController,
+                    builder: (context, _) {
+                      final idx = _tabController.index;
+                      final tabs = [
+                        _buildTabPill(
+                          icon: Icons.map_outlined,
+                          label: 'Districts',
+                          count: _districts.length,
+                          isSelected: idx == 0,
+                          showIcon: isWide,
+                          onTap: () => _tabController.animateTo(0),
+                        ),
+                        _buildTabPill(
+                          icon: Icons.apartment_rounded,
+                          label: 'Cities',
+                          count: _cities.length,
+                          isSelected: idx == 1,
+                          showIcon: isWide,
+                          onTap: () => _tabController.animateTo(1),
+                        ),
+                        _buildTabPill(
+                          icon: Icons.location_city_rounded,
+                          label: 'Divisions',
+                          count: _divisions.length,
+                          isSelected: idx == 2,
+                          showIcon: isWide,
+                          onTap: () => _tabController.animateTo(2),
+                        ),
+                        _buildTabPill(
+                          icon: Icons.local_police_outlined,
+                          label: 'Stations',
+                          count: _stations.length,
+                          isSelected: idx == 3,
+                          showIcon: isWide,
+                          onTap: () => _tabController.animateTo(3),
+                        ),
+                      ];
+
+                      return Container(
+                        width: isWide ? null : double.infinity,
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF1F5F9),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                        ),
+                        child: isWide
+                            ? Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  for (var i = 0; i < tabs.length; i++) ...[
+                                    if (i > 0) const SizedBox(width: 2),
+                                    tabs[i],
+                                  ],
+                                ],
+                              )
+                            : Row(
+                                children: [
+                                  for (var i = 0; i < tabs.length; i++) ...[
+                                    if (i > 0) const SizedBox(width: 2),
+                                    Expanded(child: tabs[i]),
+                                  ],
+                                ],
+                              ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       ),
       body: _isLoading
-          ? const Center(
-              child: CircularProgressIndicator(color: AppColors.navyDark),
-            )
+          ? _buildLoadingSkeleton()
           : _errorMessage != null
               ? _buildErrorView()
               : TabBarView(
@@ -168,6 +262,123 @@ class _StateAdminHierarchyScreenState extends State<StateAdminHierarchyScreen>
                     _buildStationsTab(),
                   ],
                 ),
+    );
+  }
+
+  Widget _buildTabPill({
+    required IconData icon,
+    required String label,
+    required int count,
+    required bool isSelected,
+    required bool showIcon,
+    required VoidCallback onTap,
+  }) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          padding: EdgeInsets.symmetric(
+            horizontal: showIcon ? 12 : 4,
+            vertical: 6,
+          ),
+          decoration: BoxDecoration(
+            color: isSelected ? AppColors.navyMid : Colors.transparent,
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (showIcon) ...[
+                    Icon(
+                      icon,
+                      size: 15,
+                      color:
+                          isSelected ? Colors.white : const Color(0xFF64748B),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  Text(
+                    '$label ($count)',
+                    maxLines: 1,
+                    style: GoogleFonts.poppins(
+                      fontSize: showIcon ? 12 : 11,
+                      fontWeight:
+                          isSelected ? FontWeight.w600 : FontWeight.w500,
+                      color:
+                          isSelected ? Colors.white : const Color(0xFF64748B),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLoadingSkeleton() {
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1120),
+        child: ListView.builder(
+          padding: const EdgeInsets.all(16),
+          itemCount: 6,
+          itemBuilder: (_, __) => Container(
+            height: 68,
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE2E8F0),
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Container(
+                        width: 180,
+                        height: 13,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE2E8F0),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Container(
+                        width: 110,
+                        height: 10,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF1F5F9),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -208,6 +419,123 @@ class _StateAdminHierarchyScreenState extends State<StateAdminHierarchyScreen>
     );
   }
 
+  Widget _buildHierarchyExpansionCard({
+    required IconData icon,
+    required Color iconColor,
+    required String title,
+    required String subtitle,
+    required int adminCount,
+    required String emptyMessage,
+    required List<Map<String, dynamic>> admins,
+    required String roleLabel,
+  }) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF0F172A).withValues(alpha: 0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          collapsedShape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          leading: Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: iconColor.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(11),
+            ),
+            child: Icon(icon, color: iconColor, size: 20),
+          ),
+          title: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.poppins(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.navyDark,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: adminCount > 0
+                      ? const Color(0xFFEEF2FF)
+                      : const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '$adminCount Admin${adminCount == 1 ? '' : 's'}',
+                  style: GoogleFonts.poppins(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: adminCount > 0
+                        ? AppColors.navyMid
+                        : const Color(0xFF64748B),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          subtitle: Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              subtitle,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.poppins(
+                fontSize: 12,
+                color: const Color(0xFF64748B),
+              ),
+            ),
+          ),
+          children: [
+            if (admins.isEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+                child: Text(
+                  emptyMessage,
+                  style: GoogleFonts.poppins(
+                    fontSize: 12,
+                    color: const Color(0xFF94A3B8),
+                  ),
+                ),
+              )
+            else
+              Column(
+                children: admins
+                    .map(
+                      (admin) => _buildAdminTile(admin, roleLabel: roleLabel),
+                    )
+                    .toList(),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   // ── 1. DIVISIONS TAB VIEW ──
   Widget _buildDivisionsTab() {
     if (_divisions.isEmpty) {
@@ -215,81 +543,37 @@ class _StateAdminHierarchyScreenState extends State<StateAdminHierarchyScreen>
           'No Division Admins yet. Create one from Admin Panel → Create Sub-Admin.');
     }
 
-    return ListView.builder(
-      padding: const EdgeInsets.all(12),
-      itemCount: _divisions.length,
-      itemBuilder: (context, index) {
-        final div = _divisions[index];
-        final name = div['name'] ?? 'Division';
-        // A division is a sub-division inside one district or city.
-        final district = (div['district'] ?? '').toString();
-        // A division is a group of police stations.
-        final stations = (div['stations'] as List?)?.cast<String>() ?? [];
-        final admins =
-            (div['admins'] as List?)?.cast<Map<String, dynamic>>() ?? [];
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1120),
+        child: ListView.builder(
+          padding: const EdgeInsets.all(16),
+          itemCount: _divisions.length,
+          itemBuilder: (context, index) {
+            final div = _divisions[index];
+            final name = div['name'] ?? 'Division';
+            final district = (div['district'] ?? '').toString();
+            final stations = (div['stations'] as List?)?.cast<String>() ?? [];
+            final admins =
+                (div['admins'] as List?)?.cast<Map<String, dynamic>>() ?? [];
 
-        return Card(
-          elevation: 1,
-          margin: const EdgeInsets.only(bottom: 8),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-            side: const BorderSide(color: Color(0xFFE2E8F0)),
-          ),
-          child: ExpansionTile(
-            leading: CircleAvatar(
-              radius: 16,
-              backgroundColor: Colors.amber.shade50,
-              child: Icon(
-                Icons.location_city_rounded,
-                color: Colors.amber.shade800,
-                size: 18,
-              ),
-            ),
-            title: Text(
-              name,
-              style: GoogleFonts.poppins(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: AppColors.navyDark,
-              ),
-            ),
-            subtitle: Text(
-              [
+            return _buildHierarchyExpansionCard(
+              icon: Icons.location_city_rounded,
+              iconColor: AppColors.navyMid,
+              title: name,
+              subtitle: [
                 if (district.isNotEmpty) district,
-                '${admins.length} Division Admin(s) assigned',
                 if (stations.isNotEmpty)
                   '${stations.length} station(s): ${stations.join(', ')}',
               ].join(' • '),
-              style: GoogleFonts.poppins(
-                fontSize: 11,
-                color: Colors.grey.shade600,
-              ),
-            ),
-            children: [
-              if (admins.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Text(
-                    'No Division Admin assigned to this Division.',
-                    style: GoogleFonts.poppins(
-                      fontSize: 11.5,
-                      color: Colors.grey.shade500,
-                    ),
-                  ),
-                )
-              else
-                Column(
-                  children: admins
-                      .map(
-                        (admin) =>
-                            _buildAdminTile(admin, roleLabel: 'Division Admin'),
-                      )
-                      .toList(),
-                ),
-            ],
-          ),
-        );
-      },
+              adminCount: admins.length,
+              emptyMessage: 'No Division Admin assigned to this Division.',
+              admins: admins,
+              roleLabel: 'Division Admin',
+            );
+          },
+        ),
+      ),
     );
   }
 
@@ -299,146 +583,75 @@ class _StateAdminHierarchyScreenState extends State<StateAdminHierarchyScreen>
       return _buildEmptyState('No Districts found in system.');
     }
 
-    return ListView.builder(
-      padding: const EdgeInsets.all(12),
-      itemCount: _districts.length,
-      itemBuilder: (context, index) {
-        final dist = _districts[index];
-        final name = dist['name'] ?? 'District';
-        final divName = dist['division_name'] ?? '';
-        final admins =
-            (dist['admins'] as List?)?.cast<Map<String, dynamic>>() ?? [];
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1120),
+        child: ListView.builder(
+          padding: const EdgeInsets.all(16),
+          itemCount: _districts.length,
+          itemBuilder: (context, index) {
+            final dist = _districts[index];
+            final name = dist['name'] ?? 'District';
+            final divName = dist['division_name'] ?? '';
+            final admins =
+                (dist['admins'] as List?)?.cast<Map<String, dynamic>>() ?? [];
 
-        return Card(
-          elevation: 1,
-          margin: const EdgeInsets.only(bottom: 8),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-            side: const BorderSide(color: Color(0xFFE2E8F0)),
-          ),
-          child: ExpansionTile(
-            leading: CircleAvatar(
-              radius: 16,
-              backgroundColor: Colors.blue.shade50,
-              child: Icon(
-                Icons.map_rounded,
-                color: Colors.blue.shade700,
-                size: 18,
-              ),
-            ),
-            title: Text(
-              name,
-              style: GoogleFonts.poppins(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: AppColors.navyDark,
-              ),
-            ),
-            subtitle: Text(
-              divName.isNotEmpty
-                  ? 'Division: $divName • ${admins.length} District Admin(s)'
-                  : '${admins.length} District Admin(s)',
-              style: GoogleFonts.poppins(
-                fontSize: 11,
-                color: Colors.grey.shade600,
-              ),
-            ),
-            children: [
-              if (admins.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Text(
-                    'No District Admin assigned to this District.',
-                    style: GoogleFonts.poppins(
-                      fontSize: 11.5,
-                      color: Colors.grey.shade500,
-                    ),
-                  ),
-                )
-              else
-                Column(
-                  children: admins
-                      .map(
-                        (admin) =>
-                            _buildAdminTile(admin, roleLabel: 'District Admin'),
-                      )
-                      .toList(),
-                ),
-            ],
-          ),
-        );
-      },
+            return _buildHierarchyExpansionCard(
+              icon: Icons.map_rounded,
+              iconColor: AppColors.navyMid,
+              title: name,
+              subtitle: divName.isNotEmpty
+                  ? 'Division: $divName'
+                  : 'District command jurisdiction',
+              adminCount: admins.length,
+              emptyMessage: 'No District Admin assigned to this District.',
+              admins: admins,
+              roleLabel: 'District Admin',
+            );
+          },
+        ),
+      ),
     );
   }
 
   // ── 3. CITIES TAB VIEW ──
-  // A city (police commissionerate) is listed once it has a City Admin; cities
-  // have no master list yet.
   Widget _buildCitiesTab() {
     if (_cities.isEmpty) {
       return _buildEmptyState(
           'No City Admins yet. Create one from Admin Panel → Create Sub-Admin.');
     }
 
-    return ListView.builder(
-      padding: const EdgeInsets.all(12),
-      itemCount: _cities.length,
-      itemBuilder: (context, index) {
-        final city = _cities[index];
-        final name = city['name'] ?? 'City';
-        final admins =
-            (city['admins'] as List?)?.cast<Map<String, dynamic>>() ?? [];
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1120),
+        child: ListView.builder(
+          padding: const EdgeInsets.all(16),
+          itemCount: _cities.length,
+          itemBuilder: (context, index) {
+            final city = _cities[index];
+            final name = city['name'] ?? 'City';
+            final admins =
+                (city['admins'] as List?)?.cast<Map<String, dynamic>>() ?? [];
 
-        return Card(
-          elevation: 1,
-          margin: const EdgeInsets.only(bottom: 8),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-            side: const BorderSide(color: Color(0xFFE2E8F0)),
-          ),
-          child: ExpansionTile(
-            leading: CircleAvatar(
-              radius: 16,
-              backgroundColor: Colors.teal.shade50,
-              child: Icon(
-                Icons.apartment_rounded,
-                color: Colors.teal.shade700,
-                size: 18,
-              ),
-            ),
-            title: Text(
-              name,
-              style: GoogleFonts.poppins(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: AppColors.navyDark,
-              ),
-            ),
-            subtitle: Text(
-              '${admins.length} City Admin(s) assigned',
-              style: GoogleFonts.poppins(
-                fontSize: 11,
-                color: Colors.grey.shade600,
-              ),
-            ),
-            children: [
-              Column(
-                children: admins
-                    .map(
-                      (admin) =>
-                          _buildAdminTile(admin, roleLabel: 'City Admin'),
-                    )
-                    .toList(),
-              ),
-            ],
-          ),
-        );
-      },
+            return _buildHierarchyExpansionCard(
+              icon: Icons.apartment_rounded,
+              iconColor: const Color(0xFF0F766E),
+              title: name,
+              subtitle: '${admins.length} City Admin(s) assigned',
+              adminCount: admins.length,
+              emptyMessage: 'No City Admin assigned to this City.',
+              admins: admins,
+              roleLabel: 'City Admin',
+            );
+          },
+        ),
+      ),
     );
   }
 
   // ── 4. STATIONS TAB VIEW ──
   Widget _buildStationsTab() {
+    final isWide = MediaQuery.of(context).size.width >= 760;
     final filtered = _stations.where((st) {
       final name = (st['name'] ?? '').toString().toLowerCase();
       final dist = (st['district'] ?? '').toString().toLowerCase();
@@ -446,142 +659,248 @@ class _StateAdminHierarchyScreenState extends State<StateAdminHierarchyScreen>
       return name.contains(query) || dist.contains(query);
     }).toList();
 
-    return Column(
-      children: [
-        // Station Search Bar
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-          child: TextField(
-            controller: _searchController,
-            onChanged: (val) {
-              setState(() {
-                _stationSearchQuery = val;
-              });
-            },
-            style: GoogleFonts.poppins(
-              fontSize: 12.5,
-              color: AppColors.navyDark,
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1120),
+        child: Column(
+          children: [
+            // Unified Station Search Bar
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+              child: Container(
+                height: 42,
+                padding: const EdgeInsets.only(left: 12, right: 8),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: _stationSearchQuery.isNotEmpty
+                        ? AppColors.navyMid
+                        : const Color(0xFFE2E8F0),
+                    width: _stationSearchQuery.isNotEmpty ? 1.5 : 1,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFF0F172A).withValues(alpha: 0.04),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.search_rounded,
+                      size: 18,
+                      color: _stationSearchQuery.isNotEmpty
+                          ? AppColors.navyMid
+                          : const Color(0xFF64748B),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: _searchController,
+                        textAlignVertical: TextAlignVertical.center,
+                        onChanged: (val) =>
+                            setState(() => _stationSearchQuery = val),
+                        style: GoogleFonts.poppins(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.navyDark,
+                        ),
+                        decoration: InputDecoration(
+                          hintText: 'Search police stations or districts...',
+                          hintStyle: GoogleFonts.poppins(
+                            fontSize: 13,
+                            color: const Color(0xFF94A3B8),
+                          ),
+                          filled: false,
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          disabledBorder: InputBorder.none,
+                          isDense: true,
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
+                    ),
+                    if (_stationSearchQuery.isNotEmpty)
+                      Material(
+                        color: const Color(0xFFF1F5F9),
+                        borderRadius: BorderRadius.circular(8),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () {
+                            _searchController.clear();
+                            setState(() => _stationSearchQuery = '');
+                          },
+                          child: const SizedBox(
+                            width: 28,
+                            height: 28,
+                            child: Icon(
+                              Icons.close_rounded,
+                              size: 16,
+                              color: Color(0xFF64748B),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ),
-            decoration: InputDecoration(
-              hintText: 'Search police stations or districts...',
-              hintStyle: GoogleFonts.poppins(
-                fontSize: 12,
-                color: Colors.grey.shade500,
-              ),
-              prefixIcon: const Icon(
-                Icons.search_rounded,
-                size: 18,
-                color: AppColors.navyDark,
-              ),
-              suffixIcon: _stationSearchQuery.isNotEmpty
-                  ? IconButton(
-                      icon: const Icon(Icons.clear_rounded, size: 16),
-                      onPressed: () {
-                        _searchController.clear();
-                        setState(() {
-                          _stationSearchQuery = '';
-                        });
-                      },
+            Expanded(
+              child: filtered.isEmpty
+                  ? _buildEmptyState(
+                      _stationSearchQuery.isEmpty
+                          ? 'No Police Stations found.'
+                          : 'No stations match "$_stationSearchQuery".',
                     )
-                  : null,
-              contentPadding: const EdgeInsets.symmetric(
-                vertical: 8,
-                horizontal: 12,
-              ),
-              filled: true,
-              fillColor: Colors.white,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-              ),
+                  : isWide
+                      ? GridView.builder(
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                          gridDelegate:
+                              const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 2,
+                            mainAxisExtent: 86,
+                            mainAxisSpacing: 10,
+                            crossAxisSpacing: 12,
+                          ),
+                          itemCount: filtered.length,
+                          itemBuilder: (context, index) =>
+                              _buildStationCard(filtered[index]),
+                        )
+                      : ListView.builder(
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                          itemCount: filtered.length,
+                          itemBuilder: (context, index) => Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: _buildStationCard(filtered[index]),
+                          ),
+                        ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStationCard(Map<String, dynamic> st) {
+    final name = (st['name'] ?? 'Police Station').toString();
+    final dist = (st['district'] ?? '').toString();
+    final head = st['head'] as Map<String, dynamic>?;
+    final isAssigned = head != null;
+    final statusColor =
+        isAssigned ? const Color(0xFF15803D) : const Color(0xFF475569);
+    final statusBg =
+        isAssigned ? const Color(0xFFECFDF5) : const Color(0xFFF1F5F9);
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF0F172A).withValues(alpha: 0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: head == null ? null : () => _showOfficer(head),
+          hoverColor: head == null ? null : const Color(0xFFF8FAFC),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0F766E).withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: const Icon(
+                    Icons.local_police_rounded,
+                    color: Color(0xFF0F766E),
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.poppins(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.navyDark,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        [
+                          if (dist.isNotEmpty) dist,
+                          if (head != null)
+                            '${head['name']} (${head['designation']})',
+                        ].join(' • '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.poppins(
+                          fontSize: 11.5,
+                          color: const Color(0xFF64748B),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: statusBg,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: statusColor,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        isAssigned ? 'Assigned' : 'Unassigned',
+                        style: GoogleFonts.poppins(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: statusColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
         ),
-        Expanded(
-          child: filtered.isEmpty
-              ? _buildEmptyState(
-                  _stationSearchQuery.isEmpty
-                      ? 'No Police Stations found.'
-                      : 'No stations match "$_stationSearchQuery".',
-                )
-              : ListView.builder(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 4,
-                  ),
-                  itemCount: filtered.length,
-                  itemBuilder: (context, index) {
-                    final st = filtered[index];
-                    final name = st['name'] ?? 'Police Station';
-                    final dist = st['district'] ?? '';
-                    final head = st['head'] as Map<String, dynamic>?;
-
-                    return Card(
-                      elevation: 1,
-                      margin: const EdgeInsets.only(bottom: 8),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        side: const BorderSide(color: Color(0xFFE2E8F0)),
-                      ),
-                      child: ListTile(
-                        onTap: head == null ? null : () => _showOfficer(head),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 4,
-                        ),
-                        leading: CircleAvatar(
-                          radius: 16,
-                          backgroundColor: Colors.teal.shade50,
-                          child: Icon(
-                            Icons.local_police_rounded,
-                            color: Colors.teal.shade700,
-                            size: 18,
-                          ),
-                        ),
-                        title: Text(
-                          name,
-                          style: GoogleFonts.poppins(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.navyDark,
-                          ),
-                        ),
-                        subtitle: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (dist.isNotEmpty)
-                              Text(
-                                'District: $dist',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 10.5,
-                                  color: Colors.grey.shade600,
-                                ),
-                              ),
-                            const SizedBox(height: 2),
-                            Text(
-                              head != null
-                                  ? 'Head: ${head['name']} (${head['designation']})'
-                                  : 'Head: Unassigned',
-                              style: GoogleFonts.poppins(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: head != null
-                                    ? AppColors.navyDark
-                                    : Colors.orange.shade800,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                ),
-        ),
-      ],
+      ),
     );
   }
 
@@ -635,21 +954,21 @@ class _StateAdminHierarchyScreenState extends State<StateAdminHierarchyScreen>
             ),
           ),
           trailing: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
             decoration: BoxDecoration(
               color: status == 'active'
-                  ? Colors.green.shade50
-                  : Colors.orange.shade50,
-              borderRadius: BorderRadius.circular(6),
+                  ? const Color(0xFFECFDF5)
+                  : const Color(0xFFF1F5F9),
+              borderRadius: BorderRadius.circular(999),
             ),
             child: Text(
               status.toUpperCase(),
               style: GoogleFonts.poppins(
-                fontSize: 9.5,
-                fontWeight: FontWeight.w700,
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
                 color: status == 'active'
-                    ? Colors.green.shade800
-                    : Colors.orange.shade800,
+                    ? const Color(0xFF15803D)
+                    : const Color(0xFF475569),
               ),
             ),
           ),

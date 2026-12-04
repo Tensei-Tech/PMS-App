@@ -385,13 +385,14 @@ class _BellIconWidgetState extends State<BellIconWidget>
                   width: 38,
                   height: 38,
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF4F6FB),
-                    borderRadius: BorderRadius.circular(AppRadius.md),
+                    color: Colors.white,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: AppColors.lightBorder),
                   ),
                   child: const Icon(
                     Icons.notifications_rounded,
                     color: AppColors.navyDark,
-                    size: 20,
+                    size: 19,
                   ),
                 ),
 

@@ -84,6 +84,7 @@ class HistorySheeterListSerializer(serializers.ModelSerializer):
             'closure_date',
             'closure_date_display',
             'created_at',
+            'created_by',
         ]
 
     def get_opening_date_display(self, obj):

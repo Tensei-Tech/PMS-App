@@ -77,7 +77,6 @@ import '../widgets/pending_time_wise_card.dart';
 import '../utils/app_constants.dart';
 import '../utils/case_visibility_ui.dart';
 import '../utils/common_form_module.dart';
-import '../utils/pdf_helper.dart';
 import '../utils/police_hierarchy_helper.dart';
 import '../utils/state_branding_helper.dart';
 import '../utils/state_language_helper.dart';
@@ -1721,6 +1720,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
+      constraints: const BoxConstraints(maxWidth: 560),
       builder: (_) => _StationSwitcherSheet(
         firestore: firestore,
         auth: auth,
@@ -2128,6 +2128,10 @@ class _HomeTabState extends State<_HomeTab> {
   StreamSubscription? _recentSub;
   bool _isTileListView = false;
 
+  /// Recent Cases shows this many cards; "Show more" adds [_recentStep].
+  static const int _recentStep = 4;
+  int _recentShown = _recentStep;
+
   Map<String, dynamic> _mapRecordToCaseMap(ModuleRecord r) {
     Color iconColor;
     IconData icon;
@@ -2248,6 +2252,7 @@ class _HomeTabState extends State<_HomeTab> {
     // DashboardScreen already refreshed stale caches for this user/station.
     _loadDashboardTools();
     _loadBackendCategories();
+    unawaited(CategoryNavigationHelper.warmUp());
     // MPDA detention end reminders of this station (bell badge + list)
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -2607,7 +2612,7 @@ class _HomeTabState extends State<_HomeTab> {
         uid: widget.auth.uid,
         mode: mode,
       );
-      setState(() => _recentRecords = filtered.take(10).toList());
+      setState(() => _recentRecords = filtered.take(40).toList());
     });
   }
 
@@ -2665,7 +2670,7 @@ class _HomeTabState extends State<_HomeTab> {
         .where((r) => r.moduleKey != 'form_1_5')
         .map(_mapRecordToCaseMap)
         .toList();
-    final top3Cases = recentCases.take(3).toList();
+    final shownCases = recentCases.take(_recentShown).toList();
     final width = MediaQuery.of(context).size.width;
     final caseGridCols = width > 1200 ? 3 : (width > 800 ? 2 : 1);
     final searchResults = _hasActiveSearch
@@ -2718,12 +2723,12 @@ class _HomeTabState extends State<_HomeTab> {
                 children: [
                   _sectionHeader('Recent Cases', 'Latest record'),
                   const SizedBox(height: AppSpacing.md),
-                  if (top3Cases.isEmpty) _buildNoRecentCases(),
+                  if (shownCases.isEmpty) _buildNoRecentCases(),
                 ],
               ),
             ),
           ),
-          if (top3Cases.isNotEmpty) ...[
+          if (shownCases.isNotEmpty) ...[
             SliverPadding(
               padding: EdgeInsets.symmetric(
                 horizontal: isWide ? AppSpacing.xl : AppSpacing.lg,
@@ -2731,51 +2736,28 @@ class _HomeTabState extends State<_HomeTab> {
               sliver: SliverGrid(
                 gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: caseGridCols,
-                  mainAxisExtent: 128,
+                  mainAxisExtent: 84,
                   mainAxisSpacing: 10,
                   crossAxisSpacing: 16,
                 ),
                 delegate: SliverChildBuilderDelegate(
-                  (context, i) => _caseCard(top3Cases[i]),
-                  childCount: top3Cases.length,
+                  (context, i) => _caseCard(shownCases[i]),
+                  childCount: shownCases.length,
                 ),
               ),
             ),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.only(top: 16, bottom: 24),
-                child: Center(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _showTop10CasesModal(
-                      context,
-                      recentCases.take(10).toList(),
-                    ),
-                    icon: const Icon(
-                      Icons.arrow_forward_rounded,
-                      size: 18,
-                      color: AppColors.navyDark,
-                    ),
-                    label: Text(
-                      'See More',
-                      style: GoogleFonts.poppins(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.navyDark,
-                      ),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 28, vertical: 10),
-                      side: const BorderSide(
-                          color: AppColors.navyDark, width: 1.5),
-                      shape: const StadiumBorder(),
-                      backgroundColor: Colors.white,
-                      elevation: 1,
+            if (recentCases.length > _recentStep)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 16, bottom: 24),
+                  child: Center(
+                    child: _recentToggleButton(
+                      showLess: _recentShown >= recentCases.length,
+                      total: recentCases.length,
                     ),
                   ),
                 ),
               ),
-            ),
           ],
         ],
       ],
@@ -2789,7 +2771,6 @@ class _HomeTabState extends State<_HomeTab> {
       decoration: BoxDecoration(
         color: const Color(0xFFF1F5F9),
         borderRadius: BorderRadius.circular(10),
-        border: isWide ? null : Border.all(color: const Color(0xFFE2E8F0)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -2798,6 +2779,7 @@ class _HomeTabState extends State<_HomeTab> {
             icon: Icons.grid_view_rounded,
             label: 'Grid',
             isSelected: !_isTileListView,
+            showLabel: isWide,
             onTap: () => setState(() => _isTileListView = false),
           ),
           const SizedBox(width: 2),
@@ -2805,24 +2787,12 @@ class _HomeTabState extends State<_HomeTab> {
             icon: Icons.view_list_rounded,
             label: 'List',
             isSelected: _isTileListView,
+            showLabel: isWide,
             onTap: () => setState(() => _isTileListView = true),
           ),
         ],
       ),
     );
-
-    if (!isWide) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildSearchBar(),
-          if (showToggle) ...[
-            const SizedBox(height: 10),
-            Align(alignment: Alignment.centerRight, child: toggle),
-          ],
-        ],
-      );
-    }
 
     return _buildSearchBar(trailing: showToggle ? toggle : null);
   }
@@ -4100,37 +4070,45 @@ class _HomeTabState extends State<_HomeTab> {
     required IconData icon,
     required String label,
     required bool isSelected,
+    bool showLabel = true,
     required VoidCallback onTap,
   }) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 140),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-          decoration: BoxDecoration(
-            color: isSelected ? AppColors.navyMid : Colors.transparent,
-            borderRadius: BorderRadius.circular(7),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                icon,
-                size: 15,
-                color: isSelected ? Colors.white : AppColors.lightSubText,
-              ),
-              const SizedBox(width: 5),
-              Text(
-                label,
-                style: GoogleFonts.poppins(
-                  fontSize: 11.5,
-                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+    return Tooltip(
+      message: label,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 140),
+            padding: EdgeInsets.symmetric(
+                horizontal: showLabel ? 10 : 7, vertical: 5),
+            decoration: BoxDecoration(
+              color: isSelected ? AppColors.navyMid : Colors.transparent,
+              borderRadius: BorderRadius.circular(7),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  icon,
+                  size: 15,
                   color: isSelected ? Colors.white : AppColors.lightSubText,
                 ),
-              ),
-            ],
+                if (showLabel) ...[
+                  const SizedBox(width: 5),
+                  Text(
+                    label,
+                    style: GoogleFonts.poppins(
+                      fontSize: 11.5,
+                      fontWeight:
+                          isSelected ? FontWeight.w600 : FontWeight.w500,
+                      color: isSelected ? Colors.white : AppColors.lightSubText,
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
         ),
       ),
@@ -4212,10 +4190,13 @@ class _HomeTabState extends State<_HomeTab> {
   /// the database cannot change or break where a tile goes. "Forms" is the
   /// one tile built into the app.
   void _openClassificationItem(BuildContext context, Classification item) {
+    if (CategoryNavigationHelper.isNavigationLocked) return;
     final label = item.name.replaceAll('\n', ' ');
     final station = widget.auth.stationName;
-    void open(Widget page) =>
-        Navigator.push(context, AppTheme.fadeSlideRoute(page: page));
+    void open(Widget page) {
+      CategoryNavigationHelper.markNavigated();
+      Navigator.push(context, AppTheme.fadeSlideRoute(page: page));
+    }
 
     if (item.name == 'Forms') {
       open(const ModuleHubScreen(
@@ -4390,148 +4371,123 @@ class _HomeTabState extends State<_HomeTab> {
     );
   }
 
+  /// One recent case: type, case number, station and date, status. A strip
+  /// on the left in the status colour; tap opens the case.
   Widget _caseCard(Map<String, dynamic> c) {
-    final iconColor = Color(c['iconColor'] as int);
     final record = c['record'] as ModuleRecord?;
-    final rawStatus = c['status'] as String? ?? '';
-    final badgeLabel = _statusBadgeLabel(rawStatus);
+    final badgeLabel = _statusBadgeLabel(c['status'] as String? ?? '');
     final badgeColor = _statusBadgeColor(badgeLabel);
     final moduleLabel = record != null
         ? _moduleDisplayLabel(record)
         : (c['type'] as String? ?? '');
+    final caseNo = (c['id'] as String? ?? '').trim();
+    final station = record?.stationName.trim() ?? '';
+    final subtitle = [
+      if (station.isNotEmpty) station,
+      if ((c['date'] as String? ?? '').isNotEmpty) c['date'] as String,
+    ].join(' · ');
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(color: AppColors.lightBorder.withValues(alpha: 0.9)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
+    return Material(
+      color: Colors.white,
+      child: InkWell(
+        onTap: record == null
+            ? null
+            : () => Navigator.push(
+                  context,
+                  AppTheme.fadeSlideRoute(
+                      page: CaseDetailScreen(
+                          caseData: record, showFloatingActions: false)),
+                ),
+        child: Container(
+          decoration: BoxDecoration(
+            border: Border(
+              left: BorderSide(color: badgeColor, width: 4),
+              top: const BorderSide(color: AppColors.lightBorder),
+              right: const BorderSide(color: AppColors.lightBorder),
+              bottom: const BorderSide(color: AppColors.lightBorder),
+            ),
           ),
-        ],
-      ),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(AppRadius.lg),
-          border: Border(
-            left: BorderSide(color: badgeColor, width: 4),
-          ),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-              AppSpacing.md, AppSpacing.md, AppSpacing.sm, AppSpacing.md),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           child: Row(
             children: [
               Expanded(
-                child: GestureDetector(
-                  onTap: () {
-                    if (record != null) {
-                      Navigator.push(
-                        context,
-                        AppTheme.fadeSlideRoute(
-                            page: CaseDetailScreen(
-                                caseData: record, showFloatingActions: false)),
-                      );
-                    }
-                  },
-                  behavior: HitTestBehavior.opaque,
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 46,
-                        height: 46,
-                        decoration: BoxDecoration(
-                          color: iconColor.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(AppRadius.md),
-                          border: Border.all(
-                              color: iconColor.withValues(alpha: 0.2)),
-                        ),
-                        child: Icon(c['icon'] as IconData,
-                            color: iconColor, size: 22),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (moduleLabel.isNotEmpty)
-                              Container(
-                                margin: const EdgeInsets.only(bottom: 4),
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color:
-                                      AppColors.navyMid.withValues(alpha: 0.08),
-                                  borderRadius:
-                                      BorderRadius.circular(AppRadius.sm),
-                                ),
-                                child: Text(
-                                  moduleLabel.toUpperCase(),
-                                  style: GoogleFonts.poppins(
-                                    fontSize: 9,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: 0.6,
-                                    color: AppColors.navyMid,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            Text(c['title'] as String,
-                                style: GoogleFonts.poppins(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.navyDark),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis),
-                            const SizedBox(height: 3),
-                            Text('${c['id']} • ${c['date']}',
-                                style: GoogleFonts.poppins(
-                                    fontSize: 11,
-                                    color: AppColors.lightSubText)),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: badgeColor.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(AppRadius.sm),
-                          border: Border.all(
-                              color: badgeColor.withValues(alpha: 0.35)),
-                        ),
-                        child: Text(
-                          badgeLabel,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (moduleLabel.isNotEmpty)
+                      Text(moduleLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.poppins(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            color: badgeColor,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                              fontSize: 11, color: AppColors.navyAccent)),
+                    Text(
+                        caseNo.isNotEmpty
+                            ? caseNo
+                            : (c['title'] as String? ?? ''),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.poppins(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.navyDark)),
+                    if (subtitle.isNotEmpty)
+                      Text(subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.poppins(
+                              fontSize: 12, color: AppColors.lightSubText)),
+                  ],
                 ),
               ),
-              if (record != null)
-                IconButton(
-                  tooltip: 'Download PDF',
-                  padding: EdgeInsets.zero,
-                  constraints:
-                      const BoxConstraints(minWidth: 40, minHeight: 40),
-                  icon: const Icon(Icons.picture_as_pdf_outlined,
-                      color: AppColors.dangerRed, size: 22),
-                  onPressed: () => PdfHelper.generateCasePdf(record),
+              const SizedBox(width: 8),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: badgeColor),
                 ),
+                child: Text(badgeLabel,
+                    style: GoogleFonts.poppins(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: badgeColor)),
+              ),
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  /// "Show more" adds the next [_recentStep] cases in place; once all are
+  /// shown it turns into "Show less", back to [_recentStep].
+  Widget _recentToggleButton({required bool showLess, required int total}) {
+    return OutlinedButton.icon(
+      onPressed: () => setState(() => _recentShown = showLess
+          ? _recentStep
+          : (_recentShown + _recentStep).clamp(_recentStep, total)),
+      icon: Icon(
+        showLess
+            ? Icons.keyboard_arrow_up_rounded
+            : Icons.keyboard_arrow_down_rounded,
+        size: 18,
+        color: AppColors.navyDark,
+      ),
+      label: Text(
+        showLess ? 'Show less' : 'Show more',
+        style: GoogleFonts.poppins(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: AppColors.navyDark,
+        ),
+      ),
+      style: OutlinedButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 10),
+        side: const BorderSide(color: AppColors.navyDark, width: 1.5),
+        shape: const StadiumBorder(),
+        backgroundColor: Colors.white,
       ),
     );
   }
@@ -4552,63 +4508,6 @@ class _HomeTabState extends State<_HomeTab> {
               style: GoogleFonts.poppins(
                   fontSize: 14, color: AppColors.lightSubText)),
         ],
-      ),
-    );
-  }
-
-  void _showTop10CasesModal(
-      BuildContext context, List<Map<String, dynamic>> top10) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (_) => Container(
-        height: MediaQuery.of(context).size.height * 0.75,
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
-        ),
-        child: Column(
-          children: [
-            const SizedBox(height: 12),
-            Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.grey.withValues(alpha: 0.3),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(24),
-              child: Row(
-                children: [
-                  const Icon(Icons.history_rounded,
-                      color: AppColors.goldPrimary),
-                  const SizedBox(width: 12),
-                  Text('Top 10 Recent Cases',
-                      style: GoogleFonts.poppins(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.navyDark)),
-                ],
-              ),
-            ),
-            const Divider(height: 1),
-            Expanded(
-              child: ListView.builder(
-                padding: const EdgeInsets.all(16),
-                itemCount: top10.length,
-                itemBuilder: (context, i) {
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: _caseCard(top10[i]),
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -5846,6 +5745,7 @@ class _StationSwitcherSheetState extends State<_StationSwitcherSheet> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
+      constraints: const BoxConstraints(maxWidth: 560),
       builder: (_) => _AddLocationSheet(isCpLevel: isCp),
     );
 
@@ -5873,27 +5773,31 @@ class _StationSwitcherSheetState extends State<_StationSwitcherSheet> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           Container(
             width: 40,
             height: 4,
             decoration: BoxDecoration(
-              color: Colors.grey.shade300,
+              color: const Color(0xFFE2E8F0),
               borderRadius: BorderRadius.circular(2),
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 10),
+            padding: const EdgeInsets.fromLTRB(20, 16, 12, 12),
             child: Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.all(8),
+                  width: 40,
+                  height: 40,
                   decoration: BoxDecoration(
-                    color: AppColors.navyMid.withValues(alpha: 0.12),
-                    shape: BoxShape.circle,
+                    color: AppColors.navyMid.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Icon(Icons.swap_horiz_rounded,
-                      color: AppColors.navyMid, size: 20),
+                  child: const Icon(
+                    Icons.swap_horiz_rounded,
+                    color: AppColors.navyMid,
+                    size: 20,
+                  ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -5901,9 +5805,9 @@ class _StationSwitcherSheetState extends State<_StationSwitcherSheet> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Switch Policestation',
+                        'Switch Police Station',
                         style: GoogleFonts.poppins(
-                          fontSize: 17,
+                          fontSize: 16.5,
                           fontWeight: FontWeight.w700,
                           color: AppColors.navyDark,
                         ),
@@ -5911,11 +5815,20 @@ class _StationSwitcherSheetState extends State<_StationSwitcherSheet> {
                       Text(
                         'Select a station to view its data',
                         style: GoogleFonts.poppins(
-                          fontSize: 11,
+                          fontSize: 12,
                           color: AppColors.lightSubText,
                         ),
                       ),
                     ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Close',
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(
+                    Icons.close_rounded,
+                    color: AppColors.lightSubText,
+                    size: 20,
                   ),
                 ),
               ],
@@ -5925,26 +5838,41 @@ class _StationSwitcherSheetState extends State<_StationSwitcherSheet> {
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: TextField(
               onChanged: _onSearch,
-              style: GoogleFonts.poppins(fontSize: 14),
+              style: GoogleFonts.poppins(
+                fontSize: 13.5,
+                color: AppColors.navyDark,
+              ),
               decoration: InputDecoration(
                 hintText: 'Search zone or station...',
                 hintStyle: GoogleFonts.poppins(
-                    fontSize: 13, color: AppColors.lightSubText),
-                prefixIcon: const Icon(Icons.search_rounded,
-                    size: 20, color: AppColors.navyMid),
+                  fontSize: 13,
+                  color: AppColors.lightSubText,
+                ),
+                prefixIcon: const Icon(
+                  Icons.search_rounded,
+                  size: 20,
+                  color: AppColors.navyMid,
+                ),
                 filled: true,
-                fillColor: const Color(0xFFF4F6FB),
+                fillColor: const Color(0xFFF8FAFC),
                 contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(AppRadius.md),
-                  borderSide: BorderSide.none,
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(
+                    color: AppColors.navyMid,
+                    width: 1.5,
+                  ),
                 ),
               ),
             ),
           ),
-          const SizedBox(height: 8),
-          const Divider(height: 1),
+          const SizedBox(height: 12),
+          const Divider(height: 1, color: Color(0xFFE2E8F0)),
           if (_loading)
             const Padding(
               padding: EdgeInsets.all(40),
@@ -5952,42 +5880,36 @@ class _StationSwitcherSheetState extends State<_StationSwitcherSheet> {
             )
           else if (!_hasVisibleEntries)
             Padding(
-              padding: const EdgeInsets.all(40),
+              padding: const EdgeInsets.all(32),
               child: Column(
                 children: [
-                  const Icon(Icons.location_off_rounded,
-                      size: 40, color: AppColors.lightSubText),
-                  const SizedBox(height: 8),
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: AppColors.navyMid.withValues(alpha: 0.08),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.location_off_rounded,
+                      size: 24,
+                      color: AppColors.navyMid,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
                   Text(
                     _search.trim().isNotEmpty
                         ? 'No zones or stations match "${_search.trim()}"'
                         : 'No stations found',
+                    textAlign: TextAlign.center,
                     style: GoogleFonts.poppins(
-                        fontSize: 13, color: AppColors.lightSubText),
+                      fontSize: 13,
+                      color: AppColors.lightSubText,
+                    ),
                   ),
                   if (canAdd) ...[
                     const SizedBox(height: 16),
-                    Material(
-                      color: Colors.transparent,
-                      child: ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(
-                          Icons.add_location_alt_rounded,
-                          size: 20,
-                          color: AppColors.goldPrimary,
-                        ),
-                        title: Text(
-                          'Add Location',
-                          style: GoogleFonts.poppins(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.goldPrimary,
-                          ),
-                        ),
-                        onTap: _onAddLocation,
-                      ),
-                    ),
+                    _buildAddLocationButton(),
                   ],
                 ],
               ),
@@ -5996,20 +5918,28 @@ class _StationSwitcherSheetState extends State<_StationSwitcherSheet> {
             Flexible(
               child: ListView(
                 shrinkWrap: true,
-                padding: const EdgeInsets.symmetric(vertical: 4),
+                padding: const EdgeInsets.fromLTRB(0, 8, 0, 12),
                 children: [
                   for (var zi = 0; zi < _visibleZones.length; zi++) ...[
                     if (zi > 0)
-                      const Divider(height: 1, indent: 20, endIndent: 20),
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 6),
+                        child: Divider(
+                          height: 1,
+                          indent: 20,
+                          endIndent: 20,
+                          color: Color(0xFFE2E8F0),
+                        ),
+                      ),
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 6),
                       child: Text(
-                        _visibleZones[zi].zoneName,
+                        _visibleZones[zi].zoneName.toUpperCase(),
                         style: GoogleFonts.poppins(
-                          fontSize: 12,
+                          fontSize: 11,
                           fontWeight: FontWeight.w700,
-                          color: AppColors.navyDark,
-                          letterSpacing: 0.2,
+                          color: AppColors.lightSubText,
+                          letterSpacing: 0.6,
                         ),
                       ),
                     ),
@@ -6021,31 +5951,38 @@ class _StationSwitcherSheetState extends State<_StationSwitcherSheet> {
                       ),
                   ],
                   if (canAdd)
-                    Material(
-                      color: Colors.transparent,
-                      child: ListTile(
-                        dense: true,
-                        leading: const Icon(
-                          Icons.add_location_alt_rounded,
-                          size: 20,
-                          color: AppColors.goldPrimary,
-                        ),
-                        title: Text(
-                          'Add Location',
-                          style: GoogleFonts.poppins(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.goldPrimary,
-                          ),
-                        ),
-                        onTap: _onAddLocation,
-                      ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+                      child: _buildAddLocationButton(),
                     ),
                 ],
               ),
             ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 8),
         ],
+      ),
+    );
+  }
+
+  Widget _buildAddLocationButton() {
+    return OutlinedButton.icon(
+      onPressed: _onAddLocation,
+      style: OutlinedButton.styleFrom(
+        foregroundColor: AppColors.navyMid,
+        minimumSize: const Size(double.infinity, 44),
+        side: const BorderSide(color: Color(0xFFE2E8F0)),
+        backgroundColor: const Color(0xFFF8FAFC),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+      ),
+      icon: const Icon(Icons.add_location_alt_rounded, size: 18),
+      label: Text(
+        'Add Location',
+        style: GoogleFonts.poppins(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
   }
@@ -6060,63 +5997,79 @@ class _StationSwitcherSheetState extends State<_StationSwitcherSheet> {
     final isAddedLocation =
         widget.auth.additionalStations.contains(station) && !isHome;
 
-    return Material(
-      color: Colors.transparent,
-      child: ListTile(
-        dense: true,
-        selected: isActive,
-        selectedTileColor: AppColors.navyMid.withValues(alpha: 0.08),
-        leading: Icon(
-          isActive
-              ? Icons.radio_button_checked_rounded
-              : Icons.radio_button_off_rounded,
-          size: 20,
-          color: isActive ? AppColors.navyMid : AppColors.lightSubText,
-        ),
-        title: Text(
-          station,
-          style: GoogleFonts.poppins(
-            fontSize: 13,
-            fontWeight: isActive ? FontWeight.w600 : FontWeight.w500,
-            color: isActive ? AppColors.navyDark : AppColors.lightText,
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
+      child: Material(
+        color:
+            isActive ? AppColors.navyMid.withValues(alpha: 0.06) : Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () {
+            widget.auth.switchStation(station);
+            Navigator.pop(context);
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: isActive
+                    ? AppColors.navyMid.withValues(alpha: 0.35)
+                    : const Color(0xFFE2E8F0),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  isActive
+                      ? Icons.radio_button_checked_rounded
+                      : Icons.radio_button_off_rounded,
+                  size: 20,
+                  color: isActive ? AppColors.navyMid : AppColors.lightSubText,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    station,
+                    style: GoogleFonts.poppins(
+                      fontSize: 13.5,
+                      fontWeight: isActive ? FontWeight.w600 : FontWeight.w500,
+                      color:
+                          isActive ? AppColors.navyDark : AppColors.lightText,
+                    ),
+                  ),
+                ),
+                if (isHome)
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: AppColors.navyMid.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      'Home',
+                      style: GoogleFonts.poppins(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.navyMid,
+                      ),
+                    ),
+                  ),
+                if (isAddedLocation)
+                  IconButton(
+                    tooltip: 'Remove location',
+                    visualDensity: VisualDensity.compact,
+                    iconSize: 18,
+                    icon: const Icon(Icons.delete_outline_rounded),
+                    color: AppColors.dangerRed,
+                    onPressed: () => _confirmDeleteLocation(station),
+                  ),
+              ],
+            ),
           ),
         ),
-        trailing: (isHome || isAddedLocation)
-            ? Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (isHome)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: AppColors.goldPrimary.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(AppRadius.sm),
-                      ),
-                      child: Text(
-                        'Home',
-                        style: GoogleFonts.poppins(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.goldPrimary,
-                        ),
-                      ),
-                    ),
-                  if (isAddedLocation)
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      iconSize: 18,
-                      icon: const Icon(Icons.delete_outline_rounded),
-                      color: Colors.red,
-                      onPressed: () => _confirmDeleteLocation(station),
-                    ),
-                ],
-              )
-            : null,
-        onTap: () {
-          widget.auth.switchStation(station);
-          Navigator.pop(context);
-        },
       ),
     );
   }

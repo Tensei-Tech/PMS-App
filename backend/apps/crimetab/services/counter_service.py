@@ -79,7 +79,27 @@ def get_descendant_category_ids(category_id: int, index: Optional[CategoryIndex]
     return list(all_category_ids)
 
 
-def get_group_counters(group_id: int, station_name: Optional[str] = None) -> Dict[str, int]:
+_ANY = object()
+
+
+def _narrow(queryset, station_name=None, stations=_ANY):
+    """Limit counted cases to the stations the caller may see (``stations``:
+    None for every station, a list otherwise; leave out to skip), then to
+    the ?station_name= asked for: a station, a district or 'ALL'."""
+    if stations is not _ANY and stations is not None:
+        if not stations:
+            return queryset.none()
+        q = Q()
+        for name in stations:
+            q |= Q(station_name__iexact=name)
+        queryset = queryset.filter(q)
+    if station_name:
+        from apps.crimetab.case_access import filter_by_station_param
+        queryset = filter_by_station_param(queryset, station_name)
+    return queryset
+
+
+def get_group_counters(group_id: int, station_name: Optional[str] = None, stations=_ANY) -> Dict[str, int]:
     """
     Calculates live Total/Pending/Disposal counters for a Group (e.g. '1 to 5' or 'Part 6'),
     including all nested sub-tabs and their twin categories.
@@ -102,8 +122,7 @@ def get_group_counters(group_id: int, station_name: Optional[str] = None) -> Dic
         queryset = CaseRecord.objects.filter(
             category_links__category_id__in=list(all_cat_ids)
         )
-        if station_name:
-            queryset = queryset.filter(station_name=station_name)
+        queryset = _narrow(queryset, station_name, stations)
 
         if connection.vendor == 'postgresql':
             concat_args = [
@@ -145,7 +164,7 @@ def get_group_counters(group_id: int, station_name: Optional[str] = None) -> Dic
 
 
 def get_category_counters(category_id: int, station_name: Optional[str] = None,
-                          index: Optional[CategoryIndex] = None) -> Dict[str, int]:
+                          index: Optional[CategoryIndex] = None, stations=_ANY) -> Dict[str, int]:
     """
     Calculates live Total/Pending/Disposal counters for a specific Sub-tab / Category (e.g. 'Theft', 'Accident'),
     rolling up cases from all its twin categories and nested child sub-tabs.
@@ -169,8 +188,7 @@ def get_category_counters(category_id: int, station_name: Optional[str] = None,
             queryset = CaseRecord.objects.filter(
                 category_links__category_id__in=descendant_ids
             )
-        if station_name:
-            queryset = queryset.filter(station_name=station_name)
+        queryset = _narrow(queryset, station_name, stations)
 
         if connection.vendor == 'postgresql':
             concat_args = [

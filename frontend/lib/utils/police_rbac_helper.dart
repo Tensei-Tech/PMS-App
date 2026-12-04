@@ -101,47 +101,33 @@ class PoliceRbacHelper {
         tier == PoliceRoleTier.superAdmin;
   }
 
-  /// 🛡️ CORE RULE: Whether [auth] officer is allowed to EDIT [record].
-  ///
-  /// Rule 1: SuperAdmin / Admin can edit anything.
-  /// Rule 2: Station In-charge (Sr. PI) can edit ANY case in their station.
-  /// Rule 3: Regular officers can ONLY edit their own created / assigned cases.
-  static bool canEditRecord(ModuleRecord record, AuthProvider auth) {
-    if (auth.isAdmin) return true;
+  /// CORE RULE, for every role (officer up to admin): a case can be edited
+  /// or deleted only by the officer who created it. Everyone else who can
+  /// see the case gets it read-only, with no Edit or Delete button.
+  static bool canEditRecord(ModuleRecord record, AuthProvider auth) =>
+      isCreatedBy(record.createdBy, auth);
 
-    final tier = getTier(auth);
+  /// Same rule as [canEditRecord]: only the creator deletes a case.
+  static bool canDeleteRecord(ModuleRecord record, AuthProvider auth) =>
+      isCreatedBy(record.createdBy, auth);
 
-    // Station In-charge has full edit authority in their station
-    if (tier == PoliceRoleTier.stationIncharge) {
-      return true;
-    }
+  /// Whether [createdBy] (a case's `created_by`: the creator's uid, or their
+  /// name on older records) is the signed-in officer. For screens that hold
+  /// a case as a map instead of a [ModuleRecord].
+  static bool isCreatedBy(String? createdBy, AuthProvider auth) =>
+      isCreator(createdBy, uid: auth.uid, name: auth.displayName);
 
-    final userUid = auth.uid.trim();
-    final userName = auth.displayName.trim().toLowerCase();
-
-    // Check if current user is the creator (by UID or Name)
-    if (userUid.isNotEmpty && record.createdBy.trim() == userUid) {
-      return true;
-    }
-    if (userName.isNotEmpty &&
-        record.createdBy.trim().toLowerCase() == userName) {
-      return true;
-    }
-
-    // Check if current user is the assigned IO (by UID or Name)
-    final assignedUid = record.assignedOfficerUid?.trim() ?? '';
-    if (userUid.isNotEmpty &&
-        assignedUid.isNotEmpty &&
-        assignedUid == userUid) {
-      return true;
-    }
-    if (userName.isNotEmpty &&
-        record.assignedOfficer.trim().toLowerCase() == userName) {
-      return true;
-    }
-
-    // Otherwise, read-only
-    return false;
+  /// The rule behind [isCreatedBy]: [createdBy] matches the officer's [uid],
+  /// or their [name] (older records). Nobody owns a record with no creator,
+  /// and the 'Officer' placeholder shown before a name loads matches nothing.
+  static bool isCreator(String? createdBy,
+      {required String uid, String name = ''}) {
+    final creator = (createdBy ?? '').trim();
+    if (creator.isEmpty) return false;
+    final id = uid.trim();
+    if (id.isNotEmpty && creator == id) return true;
+    final n = name.trim().toLowerCase();
+    return n.isNotEmpty && n != 'officer' && creator.toLowerCase() == n;
   }
 
   /// 🔔 Whether [auth] officer has authority to send reminders/directives to IOs.

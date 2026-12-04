@@ -208,6 +208,20 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
     'PSI',
   ];
 
+  /// A City Admin account itself is held by a CP, Jt.CP or Addl. CP only.
+  static const _cityAdminDesignations = ['CP', 'Jt.CP', 'Addl. CP'];
+
+  /// A Division Admin account itself is held by a DCP, an ACP or an SDPO only.
+  static const _divisionAdminDesignations = ['DCP', 'ACP', 'SDPO'];
+
+  /// A Station Head is a PI, an API or a PSI only (on both the city and the
+  /// district lists, so the same for every caller).
+  static const _stationHeadDesignations = ['PI', 'API', 'PSI'];
+
+  /// A District Admin account itself is held by an SP or an Addl. SP only,
+  /// offered as one option.
+  static const _districtAdminDesignations = ['SP/Addl. SP'];
+
   /// The station of a new station head: picked from the DB list, or typed
   /// when the district or city has no stations in the DB yet.
   String _stationFor() =>
@@ -231,11 +245,28 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
 
   List<String> _getDesignationOptionsForRole(String? role) {
     final auth = context.read<AuthProvider>();
-    if (role == 'City Admin' || _isCityCaller(auth)) {
+    // A Division Admin is a DCP or ACP (under a city) or an SDPO (under a
+    // district): a city or district admin sees only their own ones.
+    if (role == 'Division Admin') {
+      if (_isCityCaller(auth)) {
+        return _divisionAdminDesignations
+            .where(_cityDesignations.contains)
+            .toList();
+      }
+      if (auth.roleId.toLowerCase() == 'district_admin') {
+        return _divisionAdminDesignations
+            .where(_districtDesignations.contains)
+            .toList();
+      }
+      return _divisionAdminDesignations;
+    }
+    if (role == 'Station Head') return _stationHeadDesignations;
+    if (role == 'City Admin') return _cityAdminDesignations;
+    if (_isCityCaller(auth)) {
       return _cityDesignations;
     }
-    if (role == 'District Admin' ||
-        auth.roleId.toLowerCase() == 'district_admin') {
+    if (role == 'District Admin') return _districtAdminDesignations;
+    if (auth.roleId.toLowerCase() == 'district_admin') {
       return _districtDesignations;
     }
     // A division admin sits under a city or a district: either list.
@@ -364,6 +395,104 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
         ..clear()
         ..addAll(result));
     }
+  }
+
+  /// A dropdown-style field that opens a list with a search box: for the
+  /// long district and police station lists.
+  Widget _buildSearchablePicker({
+    required String title,
+    required List<String> items,
+    required String? value,
+    required IconData icon,
+    required ValueChanged<String> onChanged,
+  }) {
+    final shown = _getValidValue(items, value);
+    return InkWell(
+      onTap: () async {
+        final picked = await _openSearchPicker(title, items, shown);
+        if (picked != null && mounted) onChanged(picked);
+      },
+      borderRadius: BorderRadius.circular(8),
+      child: InputDecorator(
+        decoration: _buildInputDecoration(
+          prefixIcon: icon,
+          suffixIcon: const Icon(Icons.arrow_drop_down_rounded),
+        ),
+        child: Text(
+          shown ?? 'Select',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: GoogleFonts.poppins(
+            fontSize: 12.5,
+            color: shown == null ? Colors.grey.shade500 : AppColors.navyDark,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<String?> _openSearchPicker(
+      String title, List<String> items, String? current) {
+    String query = '';
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) {
+          final q = query.trim().toLowerCase();
+          final shown =
+              items.where((it) => it.toLowerCase().contains(q)).toList();
+          return AlertDialog(
+            title: Text(title,
+                style: GoogleFonts.poppins(
+                    fontSize: 14, fontWeight: FontWeight.w700)),
+            content: SizedBox(
+              width: 420,
+              height: 420,
+              child: Column(
+                children: [
+                  TextField(
+                    autofocus: true,
+                    onChanged: (v) => setLocal(() => query = v),
+                    style: GoogleFonts.poppins(fontSize: 12.5),
+                    decoration: _buildInputDecoration(
+                        hintText: 'Search', prefixIcon: Icons.search_rounded),
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: shown.isEmpty
+                        ? Center(
+                            child: Text('No match',
+                                style: GoogleFonts.poppins(
+                                    fontSize: 12.5,
+                                    color: Colors.grey.shade500)))
+                        : ListView(
+                            children: shown
+                                .map((it) => ListTile(
+                                      dense: true,
+                                      title: Text(it,
+                                          style: GoogleFonts.poppins(
+                                              fontSize: 12.5)),
+                                      trailing: it == current
+                                          ? const Icon(Icons.check_rounded,
+                                              color: AppColors.navyDark)
+                                          : null,
+                                      onTap: () => Navigator.pop(ctx, it),
+                                    ))
+                                .toList(),
+                          ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Cancel')),
+            ],
+          );
+        },
+      ),
+    );
   }
 
   Future<void> _submitOnboarding() async {
@@ -674,29 +803,19 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
                                             color: AppColors.navyDark))),
                               )
                             else
-                              DropdownButtonFormField<String>(
-                                initialValue: _getValidValue(
-                                    _dbDistricts, _selectedDistrict),
-                                isExpanded: true,
-                                items: _dbDistricts
-                                    .map((d) => DropdownMenuItem(
-                                        value: d,
-                                        child: Text(d,
-                                            style: GoogleFonts.poppins(
-                                                fontSize: 12.5))))
-                                    .toList(),
+                              _buildSearchablePicker(
+                                title: 'Select district',
+                                items: _dbDistricts,
+                                value: _selectedDistrict,
+                                icon: Icons.location_city_outlined,
                                 onChanged: (val) {
-                                  if (val != null) {
-                                    setState(() {
-                                      _selectedDistrict = val;
-                                      // Stations belong to one district.
-                                      _divisionStations.clear();
-                                    });
-                                    _fetchStations(val);
-                                  }
+                                  setState(() {
+                                    _selectedDistrict = val;
+                                    // Stations belong to one district.
+                                    _divisionStations.clear();
+                                  });
+                                  _fetchStations(val);
                                 },
-                                decoration: _buildInputDecoration(
-                                    prefixIcon: Icons.location_city_outlined),
                               ),
                             const SizedBox(height: 10),
 
@@ -740,21 +859,13 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
                               ),
                             ] else if (_selectedRole == 'Station Head') ...[
                               _buildInputLabel('Assigned Police Station (DB)'),
-                              DropdownButtonFormField<String>(
-                                initialValue: _getValidValue(
-                                    _dbStations, _selectedStation),
-                                isExpanded: true,
-                                items: _dbStations
-                                    .map((stn) => DropdownMenuItem(
-                                        value: stn,
-                                        child: Text(stn,
-                                            style: GoogleFonts.poppins(
-                                                fontSize: 12.5))))
-                                    .toList(),
+                              _buildSearchablePicker(
+                                title: 'Select police station',
+                                items: _dbStations,
+                                value: _selectedStation,
+                                icon: Icons.local_police_outlined,
                                 onChanged: (val) =>
                                     setState(() => _selectedStation = val),
-                                decoration: _buildInputDecoration(
-                                    prefixIcon: Icons.local_police_outlined),
                               ),
                             ] else ...[
                               _buildInputLabel('Jurisdiction Scope'),
