@@ -239,10 +239,7 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
                         const SizedBox(width: 16),
                         Expanded(
                           flex: 2,
-                          child: _buildSecurityOverviewSection(
-                            auth,
-                            stretch: true,
-                          ),
+                          child: _buildSecurityOverviewSection(auth),
                         ),
                       ],
                     ),
@@ -250,7 +247,7 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
                 else ...[
                   _buildChangePasswordSection(auth),
                   const SizedBox(height: 18),
-                  _buildSecurityOverviewSection(auth, stretch: false),
+                  _buildSecurityOverviewSection(auth),
                 ],
               ],
             ),
@@ -494,8 +491,7 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
     );
   }
 
-  Widget _buildSecurityOverviewSection(AuthProvider auth,
-      {required bool stretch}) {
+  Widget _buildSecurityOverviewSection(AuthProvider auth) {
     final officerName =
         auth.fullName.isNotEmpty ? auth.fullName : 'Logged-in Officer';
     final roleLine = [
@@ -658,35 +654,6 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
           _guidelineRow('Avoid reusing previous passwords'),
           const SizedBox(height: 6),
           _guidelineRow('Keep station credentials confidential'),
-          if (stretch) const Spacer(),
-          const SizedBox(height: 14),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Row(
-              children: [
-                const SizedBox(
-                  width: 36,
-                  child: Center(
-                    child: Icon(
-                      Icons.shield_outlined,
-                      color: AppColors.navyMid,
-                      size: 18,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Text(
-                    'Credentials are protected with standard encryption.',
-                    style: GoogleFonts.poppins(
-                      fontSize: 11.5,
-                      color: const Color(0xFF475569),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
         ],
       ),
     );
