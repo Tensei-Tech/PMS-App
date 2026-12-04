@@ -335,6 +335,7 @@ class Migration0037ScratchDatabaseTest(TestCase):
         role as suspected_accused, and not create or change an accused.
         """
         case = CaseRecord.objects.create(
+            created_by='test-district-officer',
             id='test-case-suspect-arrest-1',
             module_key='crime',
             title='Test Suspect Arrest Role Preservation',
@@ -381,6 +382,7 @@ class Migration0037ScratchDatabaseTest(TestCase):
 
         # 3. Test typing the exact suspected accused name (name matching resolution)
         case_2 = CaseRecord.objects.create(
+            created_by='test-district-officer',
             id='test-case-suspect-arrest-2',
             module_key='crime',
             title='Test Suspect Arrest Typed Name',

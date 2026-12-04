@@ -12,7 +12,9 @@ from apps.cases.serializers import CaseRecordSerializer, CreateCaseSerializer, C
 from apps.core.permissions import check_dynamic_permission, HasPermission
 from apps.repositories import CaseRepository
 from apps.core.tenancy import TenantContext, get_active_tenant_schema
-from apps.crimetab.case_access import allowed_stations as hierarchy_stations, scope_by_station
+from apps.crimetab.case_access import (
+    allowed_stations as hierarchy_stations, can_delete_case, can_edit_case, scope_by_station,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -155,6 +157,14 @@ class CaseRecordViewSet(viewsets.ModelViewSet):
         except Exception as e:
             logger.debug(f"Failed to auto-link case category: {e}")
 
+    @staticmethod
+    def _sync_properties(instance):
+        try:
+            from apps.muddemal.services.auto_fetch_service import sync_single_case_properties
+            sync_single_case_properties(instance)
+        except Exception:
+            pass
+
     def perform_create(self, serializer):
         target_schema = self._get_target_schema(self.request)
         with TenantContext(target_schema):
@@ -198,6 +208,7 @@ class CaseRecordViewSet(viewsets.ModelViewSet):
                 extra_fields=extra_fields
             )
             self._link_case_category(instance)
+            self._sync_properties(instance)
             upstash_cache.delete_pattern("pms:cache:*:cases:*")
 
     def update(self, request, *args, **kwargs):
@@ -221,20 +232,22 @@ class CaseRecordViewSet(viewsets.ModelViewSet):
             user = self.request.user
             instance = self.get_object()
 
-            # Enforce case edit scope using Repository logic
-            if not user or not getattr(user, 'is_authenticated', False) or not self.case_repo.can_officer_edit_case(user, instance):
-                raise exceptions.PermissionDenied("You do not have permission to edit this case record.")
+            # Only the officer who created a case edits it, whatever their role.
+            if not user or not getattr(user, 'is_authenticated', False) or not can_edit_case(user, instance):
+                raise exceptions.PermissionDenied("You can edit only the cases you created.")
 
             instance = serializer.save()
             self._link_case_category(instance)
+            self._sync_properties(instance)
             upstash_cache.delete_pattern("pms:cache:*:cases:*")
 
     def perform_destroy(self, instance):
         target_schema = self._get_target_schema(self.request)
         with TenantContext(target_schema):
             user = self.request.user
-            if not check_dynamic_permission(user, 'case:delete'):
-                raise exceptions.PermissionDenied("Only Top Leadership and Master Admins can delete case records.")
+            # Only the officer who created a case deletes it, whatever their role.
+            if not can_delete_case(user, instance):
+                raise exceptions.PermissionDenied("You can delete only the cases you created.")
             self.case_repo.delete(instance)
             upstash_cache.delete_pattern("pms:cache:*:cases:*")
 
@@ -349,21 +362,6 @@ class CaseRecordViewSet(viewsets.ModelViewSet):
         """Action proxy for GET /api/cases/counts/"""
         return CaseCountsView.as_view()(request._request)
 
-    def perform_create(self, serializer):
-        instance = serializer.save()
-        try:
-            from apps.muddemal.services.auto_fetch_service import sync_single_case_properties
-            sync_single_case_properties(instance)
-        except Exception:
-            pass
-
-    def perform_update(self, serializer):
-        instance = serializer.save()
-        try:
-            from apps.muddemal.services.auto_fetch_service import sync_single_case_properties
-            sync_single_case_properties(instance)
-        except Exception:
-            pass
 
 
 # ------------------------------------------------------------------------------

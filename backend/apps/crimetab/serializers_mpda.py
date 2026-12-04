@@ -104,6 +104,7 @@ class MpdaProposalListSerializer(serializers.ModelSerializer):
             'jail_name',
             'detention_order_revoked',
             'created_at',
+            'created_by',
         ]
 
     def to_representation(self, instance):

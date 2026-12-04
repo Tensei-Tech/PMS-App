@@ -47,9 +47,15 @@ Map<String, dynamic> _config({String pending = 'TEST Pending'}) => {
       'pending_definition': 'TEST pending means incomplete preventive',
     };
 
+/// Signed in as the officer who created the record: only the creator gets Edit
+class _CreatorAuth extends AuthProvider {
+  @override
+  String get uid => 'TEST-UID';
+}
+
 Widget _app(Widget home) => MultiProvider(
       providers: [
-        ChangeNotifierProvider(create: (_) => AuthProvider()),
+        ChangeNotifierProvider<AuthProvider>(create: (_) => _CreatorAuth()),
         ChangeNotifierProvider(create: (_) => FormIVProvider()),
       ],
       child: MaterialApp(home: home),
@@ -88,6 +94,7 @@ void main() {
           'results': [
             {
               'id': 1,
+              'created_by': 'TEST-UID',
               'nc_no': 'TEST-NC-1',
               'registered_date': '01/10/2026',
               'complainants': ['TEST Complainant'],
