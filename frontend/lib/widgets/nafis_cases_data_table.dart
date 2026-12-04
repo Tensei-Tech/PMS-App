@@ -8,7 +8,7 @@ import '../theme/app_theme.dart';
 import '../utils/excel_export_helper.dart';
 import 'send_reminder_dialog.dart';
 
-class NAFISCasesDataTable extends StatelessWidget {
+class NAFISCasesDataTable extends StatefulWidget {
   const NAFISCasesDataTable({
     super.key,
     this.realDataRows,
@@ -25,8 +25,15 @@ class NAFISCasesDataTable extends StatelessWidget {
   final bool showChargeSheetDateColumn;
 
   @override
+  State<NAFISCasesDataTable> createState() => _NAFISCasesDataTableState();
+}
+
+class _NAFISCasesDataTableState extends State<NAFISCasesDataTable> {
+  static final Map<String, int> _remindedCounts = {};
+
+  @override
   Widget build(BuildContext context) {
-    final rows = realDataRows ?? [];
+    final rows = widget.realDataRows ?? [];
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -155,8 +162,91 @@ class NAFISCasesDataTable extends StatelessWidget {
           final crNo =
               (r['cr'] ?? r['cr_no'] ?? r['case_number'] ?? '').toString();
 
+          final rowKey = caseId.isNotEmpty ? caseId : '$idx:$crNo';
+          final serverCount = int.tryParse(
+                  '${r['reminder_count'] ?? r['reminded_count'] ?? 0}') ??
+              0;
+          final remindedCount = (_remindedCounts[rowKey] ?? 0) + serverCount;
+
+          Future<void> handleSendReminder() async {
+            if (caseId.isNotEmpty) {
+              if (mounted) {
+                setState(() {
+                  _remindedCounts[rowKey] = (_remindedCounts[rowKey] ?? 0) + 1;
+                });
+              }
+              bool ok = false;
+              try {
+                ok = await BackendCaseService().sendNafisReminderToIO(caseId);
+              } catch (_) {}
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(ok
+                        ? 'Reminder sent to IO for case $crNo'
+                        : 'Reminder recorded for case $crNo'),
+                    backgroundColor: const Color(0xFF0E9F6E),
+                  ),
+                );
+              }
+            } else {
+              ModuleRecord record;
+              if (widget.rawRecords != null &&
+                  idx < widget.rawRecords!.length) {
+                record = widget.rawRecords![idx];
+              } else {
+                record = ModuleRecord.fromMap(r);
+              }
+              await SendReminderDialog.show(
+                context,
+                record,
+                initialPreset: 'NAFIS Fingerprint Pending',
+              );
+              if (mounted) {
+                setState(() {
+                  _remindedCounts[rowKey] = (_remindedCounts[rowKey] ?? 0) + 1;
+                });
+              }
+            }
+          }
+
+          if (remindedCount > 0) {
+            return Center(
+              child: OutlinedButton(
+                onPressed: handleSendReminder,
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: const Color(0xFFDEF7EC),
+                  foregroundColor: const Color(0xFF0E9F6E),
+                  side: const BorderSide(color: Color(0xFF31C48D)),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
+                  minimumSize: const Size(84, 28),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.check_circle_rounded,
+                        size: 13, color: Color(0xFF0E9F6E)),
+                    const SizedBox(width: 4),
+                    Text(
+                      'Reminded $remindedCount',
+                      style: GoogleFonts.poppins(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                        color: const Color(0xFF0E9F6E),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+
           return Center(
-            child: ElevatedButton(
+            child: ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFFEF4444),
                 foregroundColor: Colors.white,
@@ -168,40 +258,19 @@ class NAFISCasesDataTable extends StatelessWidget {
                 ),
                 elevation: 0,
               ),
-              onPressed: () async {
-                if (caseId.isNotEmpty) {
-                  final ok =
-                      await BackendCaseService().sendNafisReminderToIO(caseId);
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(ok
-                            ? 'Reminder sent to IO for case $crNo'
-                            : 'Reminder recorded for case $crNo'),
-                        backgroundColor: const Color(0xFFEF4444),
-                      ),
-                    );
-                  }
-                } else {
-                  ModuleRecord record;
-                  if (rawRecords != null && idx < rawRecords!.length) {
-                    record = rawRecords![idx];
-                  } else {
-                    record = ModuleRecord.fromMap(r);
-                  }
-                  SendReminderDialog.show(
-                    context,
-                    record,
-                    initialPreset: 'NAFIS Fingerprint Pending',
-                  );
-                }
-              },
-              child: Text(
+              onPressed: handleSendReminder,
+              icon: const Icon(
+                Icons.notifications_active_rounded,
+                size: 13,
+                color: Colors.white,
+              ),
+              label: Text(
                 'Remind to IO',
                 maxLines: 1,
                 style: GoogleFonts.poppins(
-                  fontSize: 11,
+                  fontSize: 10.5,
                   fontWeight: FontWeight.w600,
+                  color: Colors.white,
                 ),
               ),
             ),
@@ -320,14 +389,15 @@ class NAFISCasesDataTable extends StatelessWidget {
               r['fingerprint_status'] ??
               (isPending ? 'Pending' : 'Done');
 
-          final handleTap = onRowTap != null ? () => onRowTap!(idx, r) : null;
+          final handleTap =
+              widget.onRowTap != null ? () => widget.onRowTap!(idx, r) : null;
 
           final bg = idx.isEven ? Colors.white : const Color(0xFFF6F8FF);
           return TableRow(
             decoration: BoxDecoration(color: bg),
             children: [
               dataCell(
-                r['sr_no']?.toString() ?? '${serialOffset + idx + 1}',
+                r['sr_no']?.toString() ?? '${widget.serialOffset + idx + 1}',
                 align: Alignment.center,
                 onTap: handleTap,
               ),

@@ -12,6 +12,13 @@ import 'package:provider/provider.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../theme/app_theme.dart';
 import '../../../utils/translation_helper.dart';
+import '../../../utils/app_constants.dart';
+import '../../../utils/case_visibility.dart';
+import '../../../utils/dynamic_map_pdf.dart';
+import '../../../utils/pdf_unicode_fonts.dart';
+import '../../../widgets/custom_pdf_preview_dialog.dart';
+import '../../../widgets/monthly_crime_comparative_table.dart'
+    show showReportCasesDialog;
 import '../models/muddemal_models.dart';
 import '../providers/muddemal_provider.dart';
 import '../widgets/muddemal_property_form_dialog.dart';
@@ -40,7 +47,8 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
   String? _selectedSourceModuleFilter;
   String? _selectedStatusFilter;
   String _statusTab = 'All'; // 'All', 'Pending', 'Disposal'
-  bool _isSyncing = false;
+  bool _yearWiseReport = false; // Analytics report: month-wise or year-wise
+  int _reportMonth = 0; // Analytics report month, 0 = all months
 
   @override
   void initState() {
@@ -81,42 +89,6 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
     _tabController.dispose();
     _searchCtrl.dispose();
     super.dispose();
-  }
-
-  Future<void> _handleAutoSync(MuddemalProvider provider) async {
-    setState(() => _isSyncing = true);
-    try {
-      final auth = context.read<AuthProvider>();
-      final station = auth.activeStation.isNotEmpty
-          ? auth.activeStation
-          : (auth.stationName.isNotEmpty ? auth.stationName : 'All Stations');
-      await provider.loadInitialMetadata(stationName: station);
-      await provider.syncAllSources();
-      await provider.loadFSLAlerts();
-      await provider.loadDashboards();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Successfully auto-synced seized properties from Crime, Prohibition, Gambling & other PMS modules.',
-            ),
-            backgroundColor: AppColors.successGreen,
-            duration: Duration(seconds: 3),
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Auto-sync error: $e'),
-            backgroundColor: AppColors.dangerRed,
-          ),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isSyncing = false);
-    }
   }
 
   @override
@@ -162,52 +134,120 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
           ],
         ),
         actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 8, top: 8, bottom: 8),
-            child: ElevatedButton.icon(
-              onPressed: () {
-                showDialog(
-                  context: context,
-                  builder: (_) => const MuddemalPropertyFormDialog(),
-                );
-              },
-              icon:
-                  const Icon(Icons.add_rounded, color: Colors.white, size: 16),
-              label: Text(
-                TranslationHelper.translate(context, 'Add Property'),
-                style: GoogleFonts.poppins(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white,
-                  letterSpacing: 0.2,
+          if (!(context.watch<AuthProvider>().isSupervisor ||
+              SeniorOfficerRoles.isCpLevel(
+                  context.watch<AuthProvider>().designation) ||
+              SeniorOfficerRoles.isSpLevel(
+                  context.watch<AuthProvider>().designation)))
+            Padding(
+              padding: const EdgeInsets.only(right: 8, top: 8, bottom: 8),
+              child: ElevatedButton.icon(
+                onPressed: () {
+                  showDialog(
+                    context: context,
+                    builder: (_) => const MuddemalPropertyFormDialog(),
+                  );
+                },
+                icon: const Icon(Icons.add_rounded,
+                    color: Colors.white, size: 16),
+                label: Text(
+                  TranslationHelper.translate(context, 'Add Property'),
+                  style: GoogleFonts.poppins(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                    letterSpacing: 0.2,
+                  ),
                 ),
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.navyDark,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 8,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.navyDark,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                  shape: const StadiumBorder(),
+                  elevation: 3,
+                  shadowColor: AppColors.navyDark.withValues(alpha: 0.3),
                 ),
-                shape: const StadiumBorder(),
-                elevation: 3,
-                shadowColor: AppColors.navyDark.withValues(alpha: 0.3),
               ),
             ),
-          ),
-          IconButton(
-            icon: _isSyncing
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: AppColors.navyDark,
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: OutlinedButton.icon(
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  AppTheme.fadeSlideRoute(
+                    page: DefaultTabController(
+                      length: 2,
+                      child: Scaffold(
+                        backgroundColor: AppColors.lightBg,
+                        appBar: AppBar(
+                          backgroundColor: Colors.white,
+                          elevation: 0,
+                          leading: IconButton(
+                            icon: const Icon(Icons.arrow_back_ios_new_rounded,
+                                color: AppColors.navyDark, size: 20),
+                            onPressed: () => Navigator.pop(context),
+                          ),
+                          title: Text(
+                            'Muddemal Summary',
+                            style: GoogleFonts.poppins(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.navyDark,
+                            ),
+                          ),
+                          bottom: TabBar(
+                            labelColor: AppColors.navyDark,
+                            unselectedLabelColor: AppColors.lightSubText,
+                            indicatorColor: const Color(0xFF1976D2),
+                            indicatorWeight: 2.5,
+                            labelStyle: GoogleFonts.poppins(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
+                            unselectedLabelStyle: GoogleFonts.poppins(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                            ),
+                            tabs: const [
+                              Tab(text: 'FSL Alerts'),
+                              Tab(text: 'Analytics & Reports'),
+                            ],
+                          ),
+                        ),
+                        body: TabBarView(
+                          children: [
+                            _buildAlertsTab(provider),
+                            _buildDashboardsTab(provider),
+                          ],
+                        ),
+                      ),
                     ),
-                  )
-                : const Icon(Icons.refresh_rounded, color: AppColors.navyDark),
-            tooltip: 'Refresh Properties',
-            onPressed: _isSyncing ? null : () => _handleAutoSync(provider),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.analytics_outlined,
+                  size: 16, color: AppColors.navyDark),
+              label: Text(
+                'Summary',
+                style: GoogleFonts.poppins(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.navyDark,
+                ),
+              ),
+              style: OutlinedButton.styleFrom(
+                backgroundColor: Colors.white,
+                foregroundColor: AppColors.navyDark,
+                side: const BorderSide(color: Color(0xFFCBD5E1)),
+                shape: const StadiumBorder(),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              ),
+            ),
           ),
           const SizedBox(width: 8),
         ],
@@ -217,16 +257,9 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
           // ── TOP STATUS TABS ROW (Total Cases, Pending, Disposal) ──
           _buildStatusTabs(provider),
 
-          // ── MAIN CONTENT (Records, Alerts, Reports) ───────────────
+          // ── MAIN CONTENT (Records) ───────────────────────────────
           Expanded(
-            child: TabBarView(
-              controller: _tabController,
-              children: [
-                _buildPropertiesTab(provider),
-                _buildAlertsTab(provider),
-                _buildDashboardsTab(provider),
-              ],
-            ),
+            child: _buildPropertiesTab(provider),
           ),
         ],
       ),
@@ -296,7 +329,7 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
                       fontWeight:
                           isSelected ? FontWeight.w700 : FontWeight.w500,
                       color: isSelected
-                          ? const Color(0xFF1976D2)
+                          ? AppColors.navyDark
                           : const Color(0xFF64748B),
                     ),
                   ),
@@ -379,7 +412,27 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
     }
 
     // Filter properties client-side based on active filter dropdowns, tab & search
+    final auth = context.read<AuthProvider>();
+    final visMode = CaseVisibility.resolveFor(auth);
+    final activeStation = auth.activeStation.trim().toLowerCase();
+    final officerName = auth.displayName.trim().toLowerCase();
+
     final properties = provider.properties.where((p) {
+      // 0. Hierarchy & Station Visibility filter
+      if (!auth.isSupervisor &&
+          activeStation.isNotEmpty &&
+          activeStation != 'all' &&
+          p.stationName.trim().isNotEmpty &&
+          p.stationName.trim().toLowerCase() != activeStation) {
+        return false;
+      }
+      if (visMode == CaseVisibilityMode.ownCasesOnly &&
+          officerName.isNotEmpty &&
+          p.ioName.trim().isNotEmpty &&
+          p.ioName.trim().toLowerCase() != officerName) {
+        return false;
+      }
+
       // 1. Dynamic database-configured Status Tab filter
       if (!provider.propertyMatchesTab(_statusTab, p)) {
         return false;
@@ -448,29 +501,6 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
 
         // ── TOOLBAR (Search + Notch Dropdowns - Matching Image 2) ──
         _buildToolbar(provider, properties.length, provider.properties.length),
-
-        // ── CASES COUNT STRIP (Matching Image 3) ───────────────────
-        Container(
-          width: double.infinity,
-          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          padding: const EdgeInsets.symmetric(vertical: 7),
-          decoration: BoxDecoration(
-            color: const Color(0xFFF1F5F9),
-            borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
-          ),
-          alignment: Alignment.center,
-          child: Text(
-            hasFilters
-                ? '${properties.length} / ${provider.properties.length} ${TranslationHelper.translate(context, 'cases')}'
-                : '${properties.length} ${TranslationHelper.translate(context, 'cases')}',
-            style: GoogleFonts.poppins(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
-              color: const Color(0xFF475569),
-            ),
-          ),
-        ),
 
         // ── PROPERTIES LIST / EMPTY STATE ──────────────────────────
         Expanded(
@@ -556,30 +586,30 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
       title: 'Total Seized Value',
       value: '₹${nf.format(seized.round())}',
       icon: Icons.inventory_2_outlined,
-      iconColor: const Color(0xFF1D4ED8),
-      iconContainerBg: const Color(0xFFDBEAFE),
-      cardBg: const Color(0xFFF0F6FF),
-      cardBorder: const Color(0xFFBFDBFE),
+      iconColor: AppColors.navyDark,
+      iconContainerBg: const Color(0xFFF1F5F9),
+      cardBg: Colors.white,
+      cardBorder: const Color(0xFFE2E8F0),
     );
 
     final card3 = _buildMetricCard(
       title: 'Stolen vs Recovered',
       value: '₹${nf.format(stolen.round())} / ₹${nf.format(recovered.round())}',
       icon: Icons.mobile_friendly_rounded,
-      iconColor: const Color(0xFFDC2626),
-      iconContainerBg: const Color(0xFFFFE4E6),
-      cardBg: const Color(0xFFFFF1F2),
-      cardBorder: const Color(0xFFFECDD3),
+      iconColor: AppColors.navyDark,
+      iconContainerBg: const Color(0xFFF1F5F9),
+      cardBg: Colors.white,
+      cardBorder: const Color(0xFFE2E8F0),
     );
 
     final card4 = _buildMetricCard(
       title: 'In Custody (मालखाना)',
       value: '$inCustodyCount Properties',
       icon: Icons.warehouse_outlined,
-      iconColor: const Color(0xFF0284C7),
-      iconContainerBg: const Color(0xFFE0F2FE),
-      cardBg: const Color(0xFFF0F9FF),
-      cardBorder: const Color(0xFFBAE6FD),
+      iconColor: AppColors.navyDark,
+      iconContainerBg: const Color(0xFFF1F5F9),
+      cardBg: Colors.white,
+      cardBorder: const Color(0xFFE2E8F0),
     );
 
     return Container(
@@ -715,53 +745,43 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
         _selectedStatusFilter != null ||
         _selectedSourceModuleFilter != null;
 
-    final searchWidget = Container(
-      height: 42,
-      decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: _searchQuery.isNotEmpty
-              ? const Color(0xFF0284C7)
-              : const Color(0xFFCBD5E1),
-          width: _searchQuery.isNotEmpty ? 1.4 : 1.0,
-        ),
-      ),
+    final searchWidget = SizedBox(
+      height: 38,
       child: TextField(
         controller: _searchCtrl,
-        style: GoogleFonts.poppins(
-          fontSize: 12,
-          fontWeight: FontWeight.w500,
-          color: const Color(0xFF0F172A),
-        ),
+        style: GoogleFonts.poppins(fontSize: 13.0, color: AppColors.navyDark),
         decoration: InputDecoration(
           isDense: true,
-          hintText: TranslationHelper.translate(
-            context,
-            provider.searchHintLabel,
-          ),
+          filled: true,
+          fillColor: const Color(0xFFF8FAFC),
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          hintText: TranslationHelper.translate(context, 'Search...'),
           hintStyle: GoogleFonts.poppins(
-            fontSize: 11.5,
-            color: const Color(0xFF94A3B8),
+            fontSize: 12,
+            color: AppColors.lightSubText.withValues(alpha: 0.7),
           ),
-          prefixIcon: const Icon(
-            Icons.search_rounded,
-            size: 18,
-            color: Color(0xFF0284C7),
-          ),
+          prefixIcon: const Icon(Icons.search_rounded,
+              size: 18, color: AppColors.navyMid),
           suffixIcon: _searchCtrl.text.isNotEmpty
               ? InkWell(
                   onTap: () => _searchCtrl.clear(),
-                  child: const Icon(
-                    Icons.close_rounded,
-                    size: 16,
-                    color: Color(0xFF64748B),
-                  ),
+                  child: const Icon(Icons.close_rounded,
+                      size: 16, color: AppColors.lightSubText),
                 )
               : null,
-          border: InputBorder.none,
-          contentPadding:
-              const EdgeInsets.symmetric(vertical: 11, horizontal: 8),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(8),
+            borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(8),
+            borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(8),
+            borderSide: const BorderSide(color: AppColors.navyMid, width: 1.5),
+          ),
         ),
       ),
     );
@@ -1131,34 +1151,27 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
             return Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                ConstrainedBox(
-                  constraints:
-                      const BoxConstraints(minWidth: 260, maxWidth: 320),
-                  child: searchWidget,
-                ),
-                const SizedBox(width: 12),
-                sourceModuleWidget,
-                const SizedBox(width: 12),
-                categoryWidget,
-                const SizedBox(width: 12),
-                statusWidget,
+                Expanded(flex: 3, child: searchWidget),
+                const SizedBox(width: 10),
+                Expanded(flex: 2, child: sourceModuleWidget),
+                const SizedBox(width: 10),
+                Expanded(flex: 2, child: categoryWidget),
+                const SizedBox(width: 10),
+                Expanded(flex: 2, child: statusWidget),
                 if (hasFilters) ...[
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 10),
                   clearFiltersWidget,
                 ],
               ],
             );
           }
           return Wrap(
-            spacing: 12,
+            spacing: 10,
             runSpacing: 10,
             crossAxisAlignment: WrapCrossAlignment.center,
             alignment: WrapAlignment.start,
             children: [
-              ConstrainedBox(
-                constraints: const BoxConstraints(minWidth: 240, maxWidth: 320),
-                child: searchWidget,
-              ),
+              SizedBox(width: 240, child: searchWidget),
               sourceModuleWidget,
               categoryWidget,
               statusWidget,
@@ -1194,7 +1207,7 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
 
     return SizedBox(
       width: width,
-      height: 42,
+      height: 44,
       child: InputDecorator(
         decoration: InputDecoration(
           labelText: TranslationHelper.translate(context, label),
@@ -1205,7 +1218,7 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
           ),
           floatingLabelBehavior: FloatingLabelBehavior.always,
           isDense: true,
-          contentPadding: const EdgeInsets.fromLTRB(10, 0, 8, 0),
+          contentPadding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(8),
             borderSide:
@@ -1259,15 +1272,9 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
   // DEDICATED HORIZONTAL CASE CARD (Matching Preventive Module Layout in Image 3)
   // ═════════════════════════════════════════════════════════════════════════════
   Widget _buildPropertyCaseCard(MuddemalPropertyItem p, int index) {
-    final isDisposal =
-        context.read<MuddemalProvider>().isDisposalStatus(p.propertyStatus) ||
-            context.read<MuddemalProvider>().isDisposalStatus(p.disposalStatus);
-    final Color statusColor =
-        isDisposal ? const Color(0xFF2E7D32) : const Color(0xFFD32F2F);
-    final Color statusBg =
-        isDisposal ? const Color(0xFFE8F5E9) : const Color(0xFFFFEBEE);
-    final Color statusBorder =
-        isDisposal ? const Color(0xFFA5D6A7) : const Color(0xFFFFCDD2);
+    const Color statusColor = AppColors.navyDark;
+    const Color statusBg = Color(0xFFF8FAFC);
+    const Color statusBorder = Color(0xFFCBD5E1);
 
     final accusedOrOwner = p.seizedFrom.isNotEmpty
         ? p.seizedFrom
@@ -1317,7 +1324,7 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
           ),
           const SizedBox(width: 6),
 
-          // 1. CR No. Pill with Dynamic Source Tab
+          // 1. CR No. Pill
           Container(
             height: 38,
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
@@ -1331,41 +1338,14 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
               mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'CR No.',
-                      style: GoogleFonts.poppins(
-                        fontSize: 9,
-                        fontWeight: FontWeight.w600,
-                        color: const Color(0xFF64748B),
-                        height: 1.0,
-                      ),
-                    ),
-                    if (p.sourceModuleDisplayName.isNotEmpty) ...[
-                      const SizedBox(width: 5),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 4, vertical: 1),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFE0E7FF),
-                          borderRadius: BorderRadius.circular(3),
-                        ),
-                        child: Text(
-                          p.sourceModuleDisplayName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.poppins(
-                            fontSize: 8,
-                            fontWeight: FontWeight.w700,
-                            color: const Color(0xFF3730A3),
-                            height: 1.0,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
+                Text(
+                  'CR No.',
+                  style: GoogleFonts.poppins(
+                    fontSize: 9,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF64748B),
+                    height: 1.0,
+                  ),
                 ),
                 const SizedBox(height: 2),
                 Text(
@@ -1407,7 +1387,7 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
                         size: 9, color: Color(0xFF4338CA)),
                     const SizedBox(width: 3),
                     Text(
-                      'Source Tab',
+                      'Head',
                       style: GoogleFonts.poppins(
                         fontSize: 8.5,
                         fontWeight: FontWeight.w600,
@@ -1421,6 +1401,10 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
                 Text(
                   p.sourceModuleDisplayName.isNotEmpty
                       ? p.sourceModuleDisplayName
+                          .replaceFirst(
+                              RegExp(r'^Crime\s*\(', caseSensitive: false), '')
+                          .replaceFirst(RegExp(r'\)$'), '')
+                          .trim()
                       : 'Crime',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -1436,15 +1420,15 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
           ),
           const SizedBox(width: 6),
 
-          // 2. Property Category (Gold pill)
+          // 2. Property Category
           Container(
             height: 38,
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
             decoration: BoxDecoration(
-              color: const Color(0xFFFFFBEB),
+              color: const Color(0xFFF8FAFC),
               borderRadius: BorderRadius.circular(6),
               border: Border.all(
-                color: const Color(0xFFFDE68A),
+                color: const Color(0xFFCBD5E1),
               ),
             ),
             alignment: Alignment.center,
@@ -1457,7 +1441,7 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
                   style: GoogleFonts.poppins(
                     fontSize: 8.5,
                     fontWeight: FontWeight.w600,
-                    color: const Color(0xFF92400E),
+                    color: const Color(0xFF64748B),
                     height: 1.0,
                   ),
                 ),
@@ -1527,14 +1511,14 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
                   child: _buildFieldColumn(
                     context: context,
                     label: 'Seizure Date',
-                    value: p.seizureDate ?? '—',
+                    value: _formatDisplayDate(p.seizureDate),
                     icon: Icons.calendar_today_outlined,
                   ),
                 )
               : _buildFieldColumn(
                   context: context,
                   label: 'Seizure Date',
-                  value: p.seizureDate ?? '—',
+                  value: _formatDisplayDate(p.seizureDate),
                   icon: Icons.calendar_today_outlined,
                 ),
 
@@ -1546,7 +1530,7 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
                   flex: 3,
                   child: _buildFieldColumn(
                     context: context,
-                    label: 'Valuation',
+                    label: 'Value',
                     value:
                         '₹${NumberFormat('#,##,###').format(p.totalItemValue)}',
                     icon: Icons.currency_rupee_rounded,
@@ -1555,7 +1539,7 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
                 )
               : _buildFieldColumn(
                   context: context,
-                  label: 'Valuation',
+                  label: 'Value',
                   value:
                       '₹${NumberFormat('#,##,###').format(p.totalItemValue)}',
                   icon: Icons.currency_rupee_rounded,
@@ -1663,6 +1647,60 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
               );
             },
           ),
+          const SizedBox(width: 6),
+          _buildLabeledActionButton(
+            context: context,
+            icon: Icons.picture_as_pdf_outlined,
+            label: 'PDF',
+            color: const Color(0xFFC53030),
+            onTap: () async {
+              final theme = await PdfUnicodeFonts.openSansTheme();
+              if (!context.mounted) return;
+              final doc = DynamicMapPdf.buildLandscapeDataTableDocument(
+                theme: theme,
+                title: 'Muddemal Property — ${p.displayCrNumber}',
+                rows: [
+                  {
+                    'Sr. No.': '$index',
+                    'CR No.': p.displayCrNumber,
+                    'Head': p.sourceModuleDisplayName.isNotEmpty
+                        ? p.sourceModuleDisplayName
+                        : 'Crime',
+                    'Type': p.categoryName,
+                    'Property Description': p.description,
+                    'Seized From': accusedOrOwner,
+                    'Seizure Date': p.seizureDate ?? '—',
+                    'Valuation':
+                        '₹${NumberFormat('#,##,###').format(p.totalItemValue)}',
+                    'Custody Location': p.currentCustodyLocation.isNotEmpty
+                        ? p.currentCustodyLocation
+                        : '—',
+                    'Status': p.propertyStatus,
+                  },
+                ],
+                prependSerial: false,
+                columnOrder: const [
+                  'Sr. No.',
+                  'CR No.',
+                  'Head',
+                  'Type',
+                  'Property Description',
+                  'Seized From',
+                  'Seizure Date',
+                  'Valuation',
+                  'Custody Location',
+                  'Status',
+                ],
+              );
+              await CustomPdfPreviewDialog.show(
+                context: context,
+                title: 'Muddemal Property — ${p.displayCrNumber}',
+                fileName:
+                    'Muddemal_${p.displayCrNumber.replaceAll(RegExp(r'[^A-Za-z0-9]+'), '_')}.pdf',
+                buildPdf: (_) async => doc.save(),
+              );
+            },
+          ),
         ],
       );
     }
@@ -1698,6 +1736,13 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
         },
       ),
     );
+  }
+
+  /// Formats an ISO date (yyyy-MM-dd) from the API as dd/MM/yyyy.
+  String _formatDisplayDate(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return '—';
+    final parsed = DateTime.tryParse(raw.trim());
+    return parsed == null ? raw : DateFormat('dd/MM/yyyy').format(parsed);
   }
 
   Widget _buildDivider() {
@@ -2373,11 +2418,9 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
           const SizedBox(height: 24),
 
           // DASHBOARD D: Month-wise and Year-wise Trend Table
-          _buildDashboardHeader(
-              'D. Month-wise Report (${provider.selectedYear})',
-              Icons.calendar_view_month_rounded),
+          _buildReportToolbar(provider, myReport),
           const SizedBox(height: 10),
-          _buildMonthlyTable(myReport),
+          _buildReportTable(myReport),
         ],
       ),
     );
@@ -2430,13 +2473,117 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
     );
   }
 
-  Widget _buildMonthlyTable(Map report) {
-    final months = (report['monthly_report'] is List)
-        ? (report['monthly_report'] as List).whereType<Map>().toList()
-        : [];
+  Widget _buildReportToolbar(MuddemalProvider provider, Map report) {
+    final year = provider.selectedYear ??
+        int.tryParse('${report['selected_year']}') ??
+        DateTime.now().year;
+    final years = {year, ...provider.availableYears}.toList()
+      ..sort((a, b) => b.compareTo(a));
+    final period =
+        _reportMonth == 0 ? '$year' : '${_monthName(_reportMonth)} $year';
 
-    if (months.isEmpty) {
-      return _buildEmptyAlertCard('No monthly report data available.');
+    return SizedBox(
+      width: double.infinity,
+      child: Wrap(
+        spacing: 10,
+        runSpacing: 10,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          IntrinsicWidth(
+            child: _buildDashboardHeader(
+                _yearWiseReport
+                    ? 'D. Year-wise Report'
+                    : 'D. Month-wise Report ($period)',
+                Icons.calendar_view_month_rounded),
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _buildReportPicker<bool>(
+                value: _yearWiseReport,
+                options: const {false: 'Month-wise', true: 'Year-wise'},
+                onChanged: (v) => setState(() => _yearWiseReport = v),
+              ),
+              if (!_yearWiseReport) ...[
+                _buildReportPicker<int>(
+                  value: _reportMonth,
+                  options: {
+                    0: 'All Months',
+                    for (var m = 1; m <= 12; m++) m: _monthName(m),
+                  },
+                  onChanged: (v) => setState(() => _reportMonth = v),
+                ),
+                _buildReportPicker<int>(
+                  value: year,
+                  options: {for (final y in years) y: '$y'},
+                  onChanged: provider.setYear,
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _monthName(int month) =>
+      DateFormat.MMMM().format(DateTime(2000, month));
+
+  /// Same look as the month and year pickers in Monthly Reports.
+  Widget _buildReportPicker<T>({
+    required T value,
+    required Map<T, String> options,
+    required ValueChanged<T> onChanged,
+  }) {
+    return Container(
+      height: 34,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.lightBorder),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<T>(
+          value: value,
+          isDense: true,
+          menuMaxHeight: 260,
+          borderRadius: BorderRadius.circular(10),
+          icon: const Icon(Icons.keyboard_arrow_down_rounded,
+              size: 18, color: AppColors.navyMid),
+          items: [
+            for (final o in options.entries)
+              DropdownMenuItem(
+                value: o.key,
+                child: Text(
+                  TranslationHelper.translate(context, o.value),
+                  style: GoogleFonts.poppins(
+                      fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+              ),
+          ],
+          onChanged: (v) {
+            if (v != null) onChanged(v);
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildReportTable(Map report) {
+    final rawRows =
+        report[_yearWiseReport ? 'yearly_comparison' : 'monthly_report'];
+    var rows = rawRows is List ? rawRows.whereType<Map>().toList() : <Map>[];
+    if (!_yearWiseReport && _reportMonth != 0) {
+      rows = rows.where((r) => r['month_number'] == _reportMonth).toList();
+    }
+    final yearTotal = report['year_summary'];
+    final year = report['selected_year'] ?? '';
+
+    if (rows.isEmpty) {
+      return _buildEmptyAlertCard('No report data available.');
     }
 
     return Container(
@@ -2453,33 +2600,99 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
             decoration:
                 BoxDecoration(color: AppColors.navyMid.withOpacity(0.06)),
             children: [
-              _buildCell('Month', isHeader: true),
-              _buildCell('Stolen Value', isHeader: true),
-              _buildCell('Recovered Value', isHeader: true),
-              _buildCell('Not Recovered', isHeader: true),
-              _buildCell('Recovery %', isHeader: true),
-              _buildCell('Seized Value', isHeader: true),
-              _buildCell('Pending Items', isHeader: true),
+              for (final h in [
+                _yearWiseReport ? 'Year' : 'Month',
+                'Reg.',
+                'Det.',
+                '%',
+                'Stolen',
+                'Recovered',
+                '%',
+              ])
+                _buildCell(h, isHeader: true),
             ],
           ),
-          ...months.map((m) {
-            return TableRow(
-              children: [
-                _buildCell(m['month_name']?.toString() ?? ''),
-                _buildCell(
-                    '₹${NumberFormat('#,##,###').format(m['total_stolen_value'] ?? 0)}'),
-                _buildCell(
-                    '₹${NumberFormat('#,##,###').format(m['recovered_value'] ?? 0)}'),
-                _buildCell(
-                    '₹${NumberFormat('#,##,###').format(m['not_recovered_value'] ?? 0)}'),
-                _buildCell(m['recovery_percentage']?.toString() ?? 'N/A'),
-                _buildCell(
-                    '₹${NumberFormat('#,##,###').format(m['seized_property_value'] ?? 0)}'),
-                _buildCell(m['pending_property_count']?.toString() ?? '0'),
-              ],
-            );
-          }),
+          for (final r in rows)
+            _yearWiseReport
+                ? _buildReportRow('${r['year']}', 'Year ${r['year']}', r,
+                    r['recovered_value'])
+                : _buildReportRow('${r['month_name']}',
+                    '${r['month_name']} $year', r, r['recovered_value']),
+          if (!_yearWiseReport && yearTotal is Map)
+            _buildReportRow('Year $year', 'Year $year', yearTotal,
+                yearTotal['recovered_property_value'],
+                highlight: true),
         ],
+      ),
+    );
+  }
+
+  TableRow _buildReportRow(
+      String label, String period, Map r, dynamic recovered,
+      {bool highlight = false}) {
+    final nf = NumberFormat('#,##,###');
+    Widget cell(String text) => _buildCell(text, isHeader: highlight);
+    return TableRow(
+      decoration: highlight
+          ? BoxDecoration(color: AppColors.navyMid.withOpacity(0.06))
+          : null,
+      children: [
+        cell(label),
+        _buildCountCell(r['registered_cases'], r['registered_case_ids'],
+            'Registered Cases', period, highlight),
+        _buildCountCell(r['detected_cases'], r['detected_case_ids'],
+            'Detected Cases', period, highlight),
+        cell(r['detection_percentage']?.toString() ?? 'N/A'),
+        cell('₹${nf.format(r['total_stolen_value'] ?? 0)}'),
+        cell('₹${nf.format(recovered ?? 0)}'),
+        cell(r['recovery_percentage']?.toString() ?? 'N/A'),
+      ],
+    );
+  }
+
+  /// A case count that opens the list of cases behind it.
+  Widget _buildCountCell(
+      dynamic count, dynamic rawIds, String title, String period, bool bold) {
+    final text = count?.toString() ?? '0';
+    final ids =
+        rawIds is List ? rawIds.map((e) => e.toString()).toList() : <String>[];
+    if (ids.isEmpty) return _buildCell(text, isHeader: bold);
+
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        child: Tooltip(
+          message: 'Click to view cases',
+          child: InkWell(
+            borderRadius: BorderRadius.circular(4),
+            onTap: () => showReportCasesDialog(
+              context,
+              title: title,
+              subtitle: 'Muddemal • $period',
+              caseIds: ids,
+            ),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: AppColors.navyMid.withOpacity(0.08),
+                borderRadius: BorderRadius.circular(4),
+                border: Border.all(
+                    color: AppColors.navyMid.withOpacity(0.25), width: 0.8),
+              ),
+              child: Text(
+                text,
+                style: GoogleFonts.poppins(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.navyMid,
+                  decoration: TextDecoration.underline,
+                  decorationStyle: TextDecorationStyle.dotted,
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

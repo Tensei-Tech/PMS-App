@@ -9,7 +9,10 @@ from apps.muddemal.models import (
     MuddemalFSLRecord,
     MuddemalDisposal,
 )
-from apps.muddemal.services.valuation_service import calculate_property_set_valuations
+from apps.cases.comparative_service import is_case_detected
+from apps.cases.models import CaseRecord
+from apps.cases.utils import named_accused_case_ids
+from apps.muddemal.services.valuation_service import calculate_property_set_valuations, stolen_property_q
 from apps.muddemal.services.fsl_alert_service import get_fsl_alerts
 
 
@@ -266,6 +269,20 @@ def get_pending_muddemal_dashboard(
     }
 
 
+def _detection_summary(case_keys: set, detected_ids: set) -> Dict[str, Any]:
+    registered = len(case_keys)
+    detected_keys = case_keys & detected_ids
+    detected = len(detected_keys)
+    return {
+        'registered_cases': registered,
+        'detected_cases': detected,
+        'detection_percentage': f"{detected / registered * 100:.2f}%" if registered else 'N/A',
+        # Cases the app can open (registers without a linked CR have none)
+        'registered_case_ids': sorted(k for k in case_keys if not k.startswith('register:')),
+        'detected_case_ids': sorted(detected_keys),
+    }
+
+
 def get_month_year_reports(
     station_name: Optional[str] = None,
     police_station_id: Optional[str] = None,
@@ -274,6 +291,7 @@ def get_month_year_reports(
     """
     Computes Month-wise and Year-wise comparative trend reports:
     - Month
+    - Registered / Detected cases with stolen property, and Detection Percentage
     - Total Stolen Value
     - Recovered Value
     - Not Recovered Value
@@ -281,7 +299,7 @@ def get_month_year_reports(
     - Seized Property Value
     - Pending Property Counts
     """
-    target_year = year or datetime.now().year
+    target_year = int(year or datetime.now().year)
     month_names = [
         'January', 'February', 'March', 'April', 'May', 'June',
         'July', 'August', 'September', 'October', 'November', 'December'
@@ -295,6 +313,30 @@ def get_month_year_reports(
 
     year_props = base_props.filter(created_at__year=target_year)
 
+    current_yr = datetime.now().year
+    comparison_years = range(current_yr - 2, current_yr + 1)
+
+    # Cases with stolen property per month and year (one CR counts once, however many items it has)
+    cases_by_month = {m: set() for m in range(1, 13)}
+    cases_by_year = {y: set() for y in {target_year, *comparison_years}}
+    for yr, month, case_id, register_id in base_props.filter(
+        stolen_property_q(), created_at__year__in=list(cases_by_year)
+    ).values_list(
+        'created_at__year', 'created_at__month', 'muddemal_record__cr_case_id', 'muddemal_record_id'
+    ):
+        # A register not linked to a CR still counts as one case
+        case_key = case_id or f'register:{register_id}'
+        cases_by_year[yr].add(case_key)
+        if yr == target_year:
+            cases_by_month[month].add(case_key)
+    all_cases = set().union(*cases_by_year.values())
+
+    named_ids = {str(r['case_id']) for r in named_accused_case_ids().filter(case_id__in=all_cases)}
+    detected_ids = {
+        c.pk for c in CaseRecord.objects.filter(pk__in=all_cases).only('id', 'status', 'accused')
+        if is_case_detected(c, named_ids)
+    }
+
     monthly_data = []
     for m_idx in range(1, 13):
         m_props = year_props.filter(created_at__month=m_idx)
@@ -305,6 +347,7 @@ def get_month_year_reports(
         monthly_data.append({
             'month_number': m_idx,
             'month_name': month_names[m_idx - 1],
+            **_detection_summary(cases_by_month[m_idx], detected_ids),
             'total_stolen_value': val['total_stolen_value'],
             'recovered_value': val['recovered_property_value'],
             'not_recovered_value': val['not_recovered_property_value'],
@@ -315,17 +358,20 @@ def get_month_year_reports(
             'total_items_count': val['total_items_count'],
         })
 
-    year_valuation = calculate_property_set_valuations(year_props)
+    year_valuation = {
+        **calculate_property_set_valuations(year_props),
+        **_detection_summary(cases_by_year[target_year], detected_ids),
+    }
 
     # Past 3 years trend comparison
     yearly_data = []
-    current_yr = datetime.now().year
-    for yr in range(current_yr - 2, current_yr + 1):
+    for yr in comparison_years:
         y_props = base_props.filter(created_at__year=yr)
         y_val = calculate_property_set_valuations(y_props)
         y_pending = y_props.exclude(property_status__in=['Disposed', 'Destroyed', 'Returned to Owner']).count()
         yearly_data.append({
             'year': yr,
+            **_detection_summary(cases_by_year[yr], detected_ids),
             'total_stolen_value': y_val['total_stolen_value'],
             'recovered_value': y_val['recovered_property_value'],
             'not_recovered_value': y_val['not_recovered_property_value'],

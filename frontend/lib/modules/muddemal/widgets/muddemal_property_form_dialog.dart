@@ -40,6 +40,7 @@ class _MuddemalPropertyFormDialogState
   String? _selectedStatus;
   bool _fslRequired = false;
   final _remarksCtrl = TextEditingController();
+  final _otherPropertyTypeCtrl = TextEditingController();
 
   // Dynamic category-specific field values and controllers
   final Map<String, TextEditingController> _dynamicControllers = {};
@@ -254,98 +255,77 @@ class _MuddemalPropertyFormDialogState
     final statuses = provider.propertyStatuses;
     final currentFields = provider.currentCategoryFields;
 
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      backgroundColor: AppColors.lightSurface,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 850, maxHeight: 900),
-        child: Padding(
-          padding: const EdgeInsets.all(24.0),
+    final selectedReg =
+        provider.registers.where((r) => r.id == _selectedRegisterId).firstOrNull ??
+            provider.activeRegister;
+    final headerTitle = widget.existingProperty != null
+        ? 'Edit Muddemal Property (${() {
+            try {
+              final d = widget.existingProperty!.displayCrNumber;
+              if (d.isNotEmpty) return d;
+            } catch (_) {}
+            final u = widget.existingProperty!.propertyUid;
+            final match = RegExp(r'(CR-[0-9A-Za-z]+/\d{4})').firstMatch(u);
+            return match != null ? match.group(1)! : u;
+          }()})'
+        : 'Add Property to Muddemal Register';
+    final headerSubtitle = selectedReg != null
+        ? 'CR: ${selectedReg.crNumberSnapshot} | ${selectedReg.stationName}'
+        : provider.fillDynamicInfoLabel;
+
+    return Scaffold(
+      backgroundColor: AppColors.lightBg,
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        elevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_ios_new_rounded,
+              color: AppColors.navyDark, size: 20),
+          onPressed: () => Navigator.pop(context),
+        ),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              headerTitle,
+              style: GoogleFonts.poppins(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: AppColors.navyDark,
+              ),
+            ),
+            Text(
+              headerSubtitle,
+              style: GoogleFonts.poppins(
+                fontSize: 11,
+                color: AppColors.lightSubText,
+              ),
+            ),
+          ],
+        ),
+        bottom: const PreferredSize(
+          preferredSize: Size.fromHeight(1),
+          child: Divider(height: 1, color: AppColors.lightBorder),
+        ),
+      ),
+      body: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 960),
           child: Form(
             key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Header
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: AppColors.navyMid.withOpacity(0.08),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: const Icon(Icons.inventory_2_rounded,
-                              color: AppColors.navyMid, size: 26),
-                        ),
-                        const SizedBox(width: 14),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              widget.existingProperty != null
-                                  ? 'Edit Muddemal Property (${() {
-                                      try {
-                                        final d = widget
-                                            .existingProperty!.displayCrNumber;
-                                        if (d.isNotEmpty) return d;
-                                      } catch (_) {}
-                                      final u =
-                                          widget.existingProperty!.propertyUid;
-                                      final match =
-                                          RegExp(r'(CR-[0-9A-Za-z]+/\d{4})')
-                                              .firstMatch(u);
-                                      return match != null
-                                          ? match.group(1)!
-                                          : u;
-                                    }()})'
-                                  : 'Add Property to Muddemal Register',
-                              style: GoogleFonts.poppins(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.navyDark,
-                              ),
-                            ),
-                            Builder(
-                              builder: (_) {
-                                final selectedReg = provider.registers
-                                        .where(
-                                            (r) => r.id == _selectedRegisterId)
-                                        .firstOrNull ??
-                                    provider.activeRegister;
-                                return Text(
-                                  selectedReg != null
-                                      ? 'CR: ${selectedReg.crNumberSnapshot} | ${selectedReg.stationName}'
-                                      : provider.fillDynamicInfoLabel,
-                                  style: GoogleFonts.poppins(
-                                    fontSize: 12,
-                                    color: AppColors.lightSubText,
-                                  ),
-                                );
-                              },
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close_rounded),
-                      onPressed: () => Navigator.pop(context),
-                    ),
-                  ],
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.lightBorder),
                 ),
-                const Divider(height: 28),
-
-                // Scrollable Form Body
-                Expanded(
-                  child: SingleChildScrollView(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                         // SECTION 0: Linked Case / Register (Backend Database)
                         if (widget.existingProperty == null &&
                             provider.registers.isNotEmpty) ...[
@@ -409,6 +389,25 @@ class _MuddemalPropertyFormDialogState
                               if (val != null) _onCategoryChanged(val);
                             },
                           ),
+                        if (_selectedCategoryCode?.toUpperCase() == 'OTHER' ||
+                            categories.any((c) =>
+                                c.categoryCode == _selectedCategoryCode &&
+                                c.categoryName.trim().toLowerCase() ==
+                                    'other')) ...[
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _otherPropertyTypeCtrl,
+                            decoration: _inputDecoration(
+                              label: 'Specify Other Property Type *',
+                              icon: Icons.edit_note_rounded,
+                            ),
+                            onChanged: (val) =>
+                                _dynamicValues['other_property_type'] = val,
+                            validator: (v) => (v == null || v.trim().isEmpty)
+                                ? 'Please specify the property type'
+                                : null,
+                          ),
+                        ],
                         const SizedBox(height: 20),
 
                         // SECTION 2: General & Valuation Info
@@ -642,27 +641,47 @@ class _MuddemalPropertyFormDialogState
                     ),
                   ),
                 ),
-
-                const Divider(height: 24),
-                // Footer Buttons
-                Row(
+              ),
+            ),
+          ),
+        bottomNavigationBar: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            border: Border(top: BorderSide(color: AppColors.lightBorder)),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Center(
+              heightFactor: 1,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 960),
+                child: Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    TextButton(
+                    OutlinedButton(
                       onPressed: () => Navigator.pop(context),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.navyDark,
+                        side: const BorderSide(color: AppColors.lightBorder),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 20, vertical: 12),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10)),
+                      ),
                       child: Text(
                         'Cancel',
-                        style:
-                            GoogleFonts.poppins(color: AppColors.lightSubText),
+                        style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
                       ),
                     ),
-                    const SizedBox(width: 14),
+                    const SizedBox(width: 12),
                     ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.navyMid,
                         foregroundColor: Colors.white,
+                        elevation: 0,
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 24, vertical: 14),
+                            horizontal: 24, vertical: 12),
                         shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(10)),
                       ),
@@ -673,7 +692,7 @@ class _MuddemalPropertyFormDialogState
                               child: CircularProgressIndicator(
                                   strokeWidth: 2, color: Colors.white),
                             )
-                          : const Icon(Icons.check_circle_rounded),
+                          : const Icon(Icons.check_circle_rounded, size: 18),
                       label: Text(
                         widget.existingProperty != null
                             ? 'Save Changes'
@@ -685,11 +704,10 @@ class _MuddemalPropertyFormDialogState
                     ),
                   ],
                 ),
-              ],
+              ),
             ),
           ),
         ),
-      ),
     );
   }
 
@@ -698,22 +716,29 @@ class _MuddemalPropertyFormDialogState
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: AppColors.navyMid.withOpacity(0.07),
-        borderRadius: BorderRadius.circular(6),
-        border: Border(left: BorderSide(color: AppColors.navyMid, width: 4)),
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
       ),
       child: Text(
         title,
         style: GoogleFonts.poppins(
           fontSize: 13,
           fontWeight: FontWeight.w700,
-          color: AppColors.navyMid,
+          color: AppColors.navyDark,
         ),
       ),
     );
   }
 
   Widget _buildDynamicField(DynamicFieldDef fieldDef) {
+    final displayLabel = fieldDef.fieldLabel.trim().isNotEmpty
+        ? fieldDef.fieldLabel.trim()
+        : fieldDef.fieldKey
+            .split('_')
+            .where((w) => w.isNotEmpty)
+            .map((w) => '${w[0].toUpperCase()}${w.substring(1)}')
+            .join(' ');
     final ctrl = _dynamicControllers[fieldDef.fieldKey] ??
         TextEditingController(
             text: _dynamicValues[fieldDef.fieldKey]?.toString() ?? '');
@@ -731,7 +756,7 @@ class _MuddemalPropertyFormDialogState
         child: DropdownButtonFormField<String>(
           value: currentVal,
           decoration: _inputDecoration(
-            label: '${fieldDef.fieldLabel}${fieldDef.isRequired ? ' *' : ''}',
+            label: '$displayLabel${fieldDef.isRequired ? ' *' : ''}',
             icon: Icons.list_alt_rounded,
           ),
           items: fieldDef.options
@@ -818,7 +843,7 @@ class _MuddemalPropertyFormDialogState
                 ? TextInputType.number
                 : TextInputType.text,
         decoration: _inputDecoration(
-          label: '${fieldDef.fieldLabel}${fieldDef.isRequired ? ' *' : ''}',
+          label: '$displayLabel${fieldDef.isRequired ? ' *' : ''}',
           icon: (fieldDef.fieldType == 'number' ||
                   fieldDef.fieldType == 'decimal')
               ? Icons.numbers_rounded

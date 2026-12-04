@@ -772,6 +772,10 @@ class CaseManagementAPITests(TestCase):
         self.assertEqual(g1['pending'], 2)
         self.assertEqual(g1['disposal'], 1)
 
+        # ?ids= returns only the named cases (report tables open their cases with it)
+        ids_resp = self.client.get('/api/cases/?ids=test-c-1,test-c-3')
+        self.assertEqual({r['id'] for r in ids_resp.data['results']}, {'test-c-1', 'test-c-3'})
+
         # 2. Test Pagination and Lightweight Serializer on List. GET /api/cases/ is
         # answered by crimetab's case view (registered first, list with extra_fields),
         # so call the cases viewset's list directly.
