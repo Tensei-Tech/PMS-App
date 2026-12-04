@@ -81,22 +81,23 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
           ),
         ],
       ),
-      padding: const EdgeInsets.all(AppSpacing.md),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
       child: Row(
         children: [
           Container(
-            padding: const EdgeInsets.all(10),
+            width: 36,
+            height: 36,
             decoration: BoxDecoration(
               color: AppColors.navyMid.withValues(alpha: 0.08),
-              shape: BoxShape.circle,
+              borderRadius: BorderRadius.circular(10),
             ),
             child: const Icon(
               Icons.info_outline_rounded,
               color: AppColors.navyMid,
-              size: 20,
+              size: 19,
             ),
           ),
-          const SizedBox(width: AppSpacing.md),
+          const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
