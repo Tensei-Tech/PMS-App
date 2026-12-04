@@ -1,5 +1,8 @@
 // lib/utils/category_navigation_helper.dart
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 import '../screens/ad/ad_hub_screen.dart';
 import '../screens/form_i_v_selection_screen.dart';
@@ -38,6 +41,39 @@ import 'common_form_module.dart';
 /// 5. If legitimate case tab -> navigate to [ModuleHubScreen]
 class CategoryNavigationHelper {
   static final Map<String, List<Map<String, dynamic>>> _childrenCache = {};
+  static DateTime? _lastNavAt;
+  static String? _lastNavKey;
+  static Future<void>? _warmUpFuture;
+
+  /// True for a brief window after a route push to prevent duplicate-tap stacks.
+  static bool get isNavigationLocked {
+    final last = _lastNavAt;
+    if (last == null) return false;
+    return DateTime.now().difference(last).inMilliseconds < 400;
+  }
+
+  static bool _isLockedFor(String key) {
+    if (_lastNavKey != key) return false;
+    return isNavigationLocked;
+  }
+
+  /// Marks the start of a route push so rapid repeated taps are ignored.
+  static void markNavigated([String? key]) {
+    _lastNavAt = DateTime.now();
+    _lastNavKey = key;
+  }
+
+  /// Pre-warms category and hub config caches in parallel so taps open fast.
+  static Future<void> warmUp() {
+    return _warmUpFuture ??= Future.wait<dynamic>([
+      CaseService().fetchAllCategories(),
+      RtiService().fetchConfig(),
+      HistorySheeterService().fetchConfig(),
+      MpdaService().fetchConfig(),
+      NcService().fetchConfig(),
+      AdService().fetchConfig(),
+    ]).catchError((_) => <dynamic>[]).whenComplete(() => _warmUpFuture = null);
+  }
 
   /// Fetch and cache child categories for a category name or ID.
   static Future<List<Map<String, dynamic>>> getChildren(
@@ -129,66 +165,95 @@ class CategoryNavigationHelper {
     bool readOnly = false,
   }) async {
     final cleanName = categoryName.replaceAll('\n', ' ').trim();
+    final navKey = '$cleanName|${moduleKey.trim()}|$categoryId|$categoryCode';
+    if (_isLockedFor(navKey)) return;
+    markNavigated(navKey);
+    final keyLower = moduleKey.toLowerCase();
+    final nameLower = cleanName.toLowerCase();
+    final nameUpper = cleanName.toUpperCase();
 
-    if (cleanName.toLowerCase().contains('passport') ||
-        moduleKey.toLowerCase() == 'passport') {
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: const PassportHubScreen(stationName: ''),
-        ),
+    Widget? syncPage;
+    if (nameLower.contains('passport') || keyLower == 'passport') {
+      syncPage = const PassportHubScreen(stationName: '');
+    } else if (nameLower == 'licence' ||
+        nameLower == 'license' ||
+        keyLower == 'licence') {
+      syncPage = const LicenceHubScreen(stationName: '');
+    } else if (nameLower == 'sam/warrant' ||
+        nameLower == 'sam warrant' ||
+        nameLower == 'summons/warrant' ||
+        nameLower == 'summons & warrant' ||
+        keyLower == 'sam_warrant' ||
+        keyLower == 'samwarrant') {
+      syncPage = ModuleHubScreen(
+        moduleLabel: cleanName,
+        moduleKey: 'sam_warrant',
+        readOnly: readOnly,
       );
+    } else if (nameLower == 'victim' || keyLower == 'victim') {
+      syncPage = const VictimHubScreen(stationName: 'Current Station');
+    } else if (nameUpper == 'ITSSO' || keyLower == 'itsso') {
+      syncPage = const ItssoHubScreen(stationName: 'All Stations');
+    } else if (nameUpper == 'DAR' || keyLower == 'dar') {
+      syncPage = const DarHubScreen(stationName: 'All Stations');
+    } else if (nameUpper == 'IRAD' ||
+        nameUpper == 'IRDA' ||
+        keyLower == 'irad' ||
+        keyLower == 'irda') {
+      syncPage = const IradHubScreen(stationName: 'All Stations');
+    } else if (nameLower == 'muddemal' || keyLower == 'muddemal') {
+      syncPage = const MuddemalMainScreen();
+    } else if (keyLower == 'juvenile') {
+      syncPage = const JuvenileHubScreen(stationName: 'Current Station');
+    }
+
+    if (syncPage != null) {
+      Navigator.push(context, AppTheme.fadeSlideRoute(page: syncPage));
       return;
     }
 
-    if (cleanName.toLowerCase() == 'licence' ||
-        cleanName.toLowerCase() == 'license' ||
-        moduleKey.toLowerCase() == 'licence') {
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: const LicenceHubScreen(stationName: ''),
+    // Push immediately with a skeleton loader so the tap feels instant (0ms)
+    // and cannot queue duplicate screens while configs/children resolve.
+    Navigator.push(
+      context,
+      AppTheme.fadeSlideRoute(
+        page: _CategoryRouteResolverScreen(
+          cleanName: cleanName,
+          moduleKey: moduleKey,
+          categoryId: categoryId,
+          categoryCode: categoryCode,
+          readOnly: readOnly,
         ),
-      );
-      return;
-    }
+      ),
+    );
+  }
 
-    if (cleanName.toLowerCase() == 'sam/warrant' ||
-        cleanName.toLowerCase() == 'sam warrant' ||
-        cleanName.toLowerCase() == 'summons/warrant' ||
-        cleanName.toLowerCase() == 'summons & warrant' ||
-        moduleKey.toLowerCase() == 'sam_warrant' ||
-        moduleKey.toLowerCase() == 'samwarrant') {
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: ModuleHubScreen(
-            moduleLabel: cleanName,
-            moduleKey: 'sam_warrant',
-            readOnly: readOnly,
-          ),
-        ),
-      );
-      return;
-    }
+  static Future<Widget> _resolveDestinationPage({
+    required String cleanName,
+    required String moduleKey,
+    dynamic categoryId,
+    String? categoryCode,
+    bool readOnly = false,
+  }) async {
+    // 1. Fetch categories and hub configs in parallel instead of sequentially.
+    final results = await Future.wait<dynamic>([
+      CaseService().fetchAllCategories(),
+      RtiService().fetchConfig(),
+      HistorySheeterService().fetchConfig(),
+      MpdaService().fetchConfig(),
+      NcService().fetchConfig(),
+      AdService().fetchConfig(),
+    ]);
 
-    if (cleanName.toLowerCase() == 'victim' ||
-        moduleKey.toLowerCase() == 'victim') {
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: const VictimHubScreen(
-            stationName: 'Current Station',
-          ),
-        ),
-      );
-      return;
-    }
+    final allCats = results[0] as List<Map<String, dynamic>>;
+    final rtiConfig = results[1] as Map<String, dynamic>;
+    final hsConfig = results[2] as Map<String, dynamic>;
+    final mpdaConfig = results[3] as Map<String, dynamic>;
+    final ncConfig = results[4] as Map<String, dynamic>;
+    final adConfig = results[5] as Map<String, dynamic>;
 
-    // 1. Resolve categoryCode dynamically from database categories
     String? resolvedCode = categoryCode;
     Map<String, dynamic>? matchedDbCategory;
-    final allCats = await CaseService().fetchAllCategories();
     if (allCats.isNotEmpty) {
       final cleanKey = moduleKey.trim().toLowerCase().replaceAll('-', '_');
 
@@ -198,23 +263,19 @@ class CategoryNavigationHelper {
           final cCode = c['category_code']?.toString().trim();
           final cName = c['category_name']?.toString().trim();
 
-          // 1a. Primary: Match by categoryId if provided
           if (categoryId != null &&
               cId != null &&
               cId == categoryId.toString()) {
             return true;
           }
-          // 1b. Secondary: Match by categoryCode if provided
           if (categoryCode != null &&
               cCode != null &&
               cCode.toUpperCase() == categoryCode.toUpperCase()) {
             return true;
           }
-          // 1c. Match by moduleKey if moduleKey matches categoryCode
           if (cCode != null && cCode.toLowerCase() == cleanKey) {
             return true;
           }
-          // 1d. Legacy fallback for other existing tabs (Requirement 4)
           if (cName != null &&
               cleanName.isNotEmpty &&
               cName.toLowerCase() == cleanName.toLowerCase()) {
@@ -231,26 +292,13 @@ class CategoryNavigationHelper {
       }
     }
 
-    // 2. Fetch target_category_codes dynamically from config endpoints
-    final rtiConfig = await RtiService().fetchConfig();
     final targetRtiCode = rtiConfig['target_category_code']?.toString().trim();
-
-    final hsConfig = await HistorySheeterService().fetchConfig();
     final targetHsCode = hsConfig['target_category_code']?.toString().trim();
-
-    final mpdaConfig = await MpdaService().fetchConfig();
     final targetMpdaCode =
         mpdaConfig['target_category_code']?.toString().trim();
-
-    final ncConfig = await NcService().fetchConfig();
     final targetNcCode = ncConfig['target_category_code']?.toString().trim();
-
-    final adConfig = await AdService().fetchConfig();
     final targetAdCode = adConfig['target_category_code']?.toString().trim();
 
-    // A tile label may be written differently from its DB row ("A.D" vs
-    // "A.D.", "N.C" vs "N.C."). If nothing matched exactly, accept a name
-    // match that ignores case, spaces and punctuation.
     if ((matchedDbCategory == null || matchedDbCategory.isEmpty) &&
         resolvedCode == null &&
         allCats.isNotEmpty) {
@@ -270,240 +318,274 @@ class CategoryNavigationHelper {
       }
     }
 
-    // 3. Dynamic hub routing strictly by matching database category_code to backend target_category_code
+    // 2. Dynamic hub routing by matching database category_code to target_category_code
     if (resolvedCode != null && resolvedCode.trim().isNotEmpty) {
       final codeUpper = resolvedCode.trim().toUpperCase();
 
-      // 3a. RTI Hub
       if (targetRtiCode != null &&
           targetRtiCode.isNotEmpty &&
           codeUpper == targetRtiCode.toUpperCase()) {
-        if (!context.mounted) return;
-        Navigator.push(
-          context,
-          AppTheme.fadeSlideRoute(
-            page: RTIHubScreen(
-              categoryName: cleanName,
-              categoryCode: resolvedCode,
-              moduleKey: moduleKey,
-            ),
-          ),
+        return RTIHubScreen(
+          categoryName: cleanName,
+          categoryCode: resolvedCode,
+          moduleKey: moduleKey,
         );
-        return;
       }
 
-      // 3b. History Sheeter Hub
       if (targetHsCode != null &&
           targetHsCode.isNotEmpty &&
           codeUpper == targetHsCode.toUpperCase()) {
-        if (!context.mounted) return;
-        Navigator.push(
-          context,
-          AppTheme.fadeSlideRoute(
-            page: HistorySheeterHubScreen(
-              categoryName: cleanName,
-              categoryCode: resolvedCode,
-              moduleKey: moduleKey,
-            ),
-          ),
+        return HistorySheeterHubScreen(
+          categoryName: cleanName,
+          categoryCode: resolvedCode,
+          moduleKey: moduleKey,
         );
-        return;
       }
 
-      // 3d. N.C. Hub (independent module)
       if (targetNcCode != null &&
           targetNcCode.isNotEmpty &&
           codeUpper == targetNcCode.toUpperCase()) {
-        if (!context.mounted) return;
-        Navigator.push(
-          context,
-          AppTheme.fadeSlideRoute(
-            page: NcHubScreen(
-              categoryName: cleanName,
-              categoryCode: resolvedCode,
-              moduleKey: moduleKey,
-            ),
-          ),
+        return NcHubScreen(
+          categoryName: cleanName,
+          categoryCode: resolvedCode,
+          moduleKey: moduleKey,
         );
-        return;
       }
 
-      // 3e. A.D. Hub (Suicide / Other sub-tabs, each with its own list)
       if (targetAdCode != null &&
           targetAdCode.isNotEmpty &&
           codeUpper == targetAdCode.toUpperCase()) {
-        if (!context.mounted) return;
-        Navigator.push(
-          context,
-          AppTheme.fadeSlideRoute(
-            page: AdHubScreen(
-              categoryName: cleanName,
-              moduleKey: moduleKey,
-            ),
-          ),
+        return AdHubScreen(
+          categoryName: cleanName,
+          moduleKey: moduleKey,
         );
-        return;
       }
 
-      // 3c. MPDA Hub
       if (targetMpdaCode != null &&
           targetMpdaCode.isNotEmpty &&
           codeUpper == targetMpdaCode.toUpperCase()) {
-        if (!context.mounted) return;
-        Navigator.push(
-          context,
-          AppTheme.fadeSlideRoute(
-            page: MpdaHubScreen(
-              categoryName: cleanName,
-              categoryCode: resolvedCode,
-              moduleKey: moduleKey,
-            ),
-          ),
+        return MpdaHubScreen(
+          categoryName: cleanName,
+          categoryCode: resolvedCode,
+          moduleKey: moduleKey,
         );
-        return;
       }
     }
 
-    // 4. Check if tab is unlinked with no DB category row, no form bundle, and no dedicated screen
+    // 3. Check children & form linkage
     final isLinkedToBaseline = isTabLinkedToCommonFormBaseline(
       moduleKey: moduleKey,
       categoryName: cleanName,
     );
     final isDedicated =
         isDedicatedFormTab(moduleKey) || isDedicatedFormTab(cleanName);
-    // Ask by the matched row's id: a tile label like "A.D" does not match the
-    // DB name "A.D." on the server, so its sub-tabs would not be found.
     final childrenOf = categoryId ??
         matchedDbCategory?['category_id'] ??
         matchedDbCategory?['id'];
     final children = await getChildren(cleanName, categoryId: childrenOf);
-    if (!context.mounted) return;
 
-    if (cleanName.toUpperCase() == 'ITSSO' ||
-        moduleKey.toLowerCase() == 'itsso') {
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: const ItssoHubScreen(stationName: 'All Stations'),
-        ),
-      );
-      return;
-    }
-    if (cleanName.toUpperCase() == 'DAR' || moduleKey.toLowerCase() == 'dar') {
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: const DarHubScreen(stationName: 'All Stations'),
-        ),
-      );
-      return;
-    }
-    if (cleanName.toUpperCase() == 'IRAD' ||
-        cleanName.toUpperCase() == 'IRDA' ||
-        moduleKey.toLowerCase() == 'irad' ||
-        moduleKey.toLowerCase() == 'irda') {
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: const IradHubScreen(stationName: 'All Stations'),
-        ),
-      );
-      return;
-    }
-    if (cleanName.toLowerCase() == 'muddemal' ||
-        moduleKey.toLowerCase() == 'muddemal') {
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: const MuddemalMainScreen(),
-        ),
-      );
-      return;
-    }
     if (children.isNotEmpty) {
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: FormIVSelectionScreen(
-            initialCategory: cleanName,
-            customTitle: cleanName,
-            moduleKey: moduleKey,
-            categoryId: childrenOf,
-            mode: readOnly
-                ? FormIVSelectionMode.readOnly
-                : FormIVSelectionMode.browse,
-          ),
-        ),
+      return FormIVSelectionScreen(
+        initialCategory: cleanName,
+        customTitle: cleanName,
+        moduleKey: moduleKey,
+        categoryId: childrenOf,
+        mode: readOnly
+            ? FormIVSelectionMode.readOnly
+            : FormIVSelectionMode.browse,
       );
-      return;
     }
 
-    // Juvenile has its own hub
-    if (moduleKey == 'juvenile') {
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: const JuvenileHubScreen(
-            stationName: 'Current Station',
-          ),
-        ),
-      );
-      return;
-    }
-
-    // 5. Same category also exists in "1 to 5" / "Part 6": open that group's
-    //    sub-tab so the dashboard tile and the group tab share one case list
-    //    and one save path (cases added here appear under the group tab).
     final twin = findGroupTwin(allCats, cleanName);
     if (twin != null) {
       final groupId = _groupIdOf(twin);
       final twinName = twin['category_name'].toString().trim();
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: groupId == 2
-              ? FormVISelectionScreen(
-                  openCategory: twinName,
-                  mode: readOnly
-                      ? FormVISelectionMode.readOnly
-                      : FormVISelectionMode.browse,
-                )
-              : FormIVSelectionScreen(
-                  openCategory: twinName,
-                  customTitle: twinName,
-                  mode: readOnly
-                      ? FormIVSelectionMode.readOnly
-                      : FormIVSelectionMode.browse,
-                ),
-        ),
-      );
-      return;
+      return groupId == 2
+          ? FormVISelectionScreen(
+              openCategory: twinName,
+              mode: readOnly
+                  ? FormVISelectionMode.readOnly
+                  : FormVISelectionMode.browse,
+            )
+          : FormIVSelectionScreen(
+              openCategory: twinName,
+              customTitle: twinName,
+              mode: readOnly
+                  ? FormIVSelectionMode.readOnly
+                  : FormIVSelectionMode.browse,
+            );
     }
 
-    // If tab has no DB row OR is unlinked with no form bundle and no dedicated screen -> NoFormConfiguredScreen
     final hasNoDbRow = matchedDbCategory == null || matchedDbCategory.isEmpty;
     if ((hasNoDbRow && resolvedCode == null) ||
         (!isLinkedToBaseline && !isDedicated)) {
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: NoFormConfiguredScreen(
-            moduleLabel: cleanName,
-          ),
-        ),
-      );
-      return;
+      return NoFormConfiguredScreen(moduleLabel: cleanName);
     }
 
-    // Legitimate case tab -> ModuleHubScreen
-    Navigator.push(
+    return ModuleHubScreen(
+      moduleLabel: cleanName,
+      moduleKey: moduleKey,
+      readOnly: readOnly,
+    );
+  }
+}
+
+class _CategoryRouteResolverScreen extends StatefulWidget {
+  final String cleanName;
+  final String moduleKey;
+  final dynamic categoryId;
+  final String? categoryCode;
+  final bool readOnly;
+
+  const _CategoryRouteResolverScreen({
+    required this.cleanName,
+    required this.moduleKey,
+    this.categoryId,
+    this.categoryCode,
+    this.readOnly = false,
+  });
+
+  @override
+  State<_CategoryRouteResolverScreen> createState() =>
+      _CategoryRouteResolverScreenState();
+}
+
+class _CategoryRouteResolverScreenState
+    extends State<_CategoryRouteResolverScreen>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulseCtrl;
+  late final Animation<double> _pulseAnim;
+
+  @override
+  void initState() {
+    super.initState();
+    _pulseCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 850),
+    )..repeat(reverse: true);
+    _pulseAnim = Tween<double>(begin: 0.45, end: 0.95).animate(
+      CurvedAnimation(parent: _pulseCtrl, curve: Curves.easeInOut),
+    );
+    _resolveAndReplace();
+  }
+
+  @override
+  void dispose() {
+    _pulseCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _resolveAndReplace() async {
+    final page = await CategoryNavigationHelper._resolveDestinationPage(
+      cleanName: widget.cleanName,
+      moduleKey: widget.moduleKey,
+      categoryId: widget.categoryId,
+      categoryCode: widget.categoryCode,
+      readOnly: widget.readOnly,
+    );
+    if (!mounted) return;
+    Navigator.pushReplacement(
       context,
-      AppTheme.fadeSlideRoute(
-        page: ModuleHubScreen(
-          moduleLabel: cleanName,
-          moduleKey: moduleKey,
-          readOnly: readOnly,
+      AppTheme.fadeSlideRoute(page: page),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF8FAFC),
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_ios_new_rounded,
+              color: AppColors.navyDark, size: 19),
+          onPressed: () => Navigator.of(context).pop(),
         ),
+        title: Text(
+          widget.cleanName,
+          style: GoogleFonts.poppins(
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+            color: AppColors.navyDark,
+          ),
+        ),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(height: 1, color: const Color(0xFFE2E8F0)),
+        ),
+      ),
+      body: FadeTransition(
+        opacity: _pulseAnim,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            const Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _SkeletonBox(width: 92, height: 34, radius: 10),
+                _SkeletonBox(width: 112, height: 34, radius: 10),
+                _SkeletonBox(width: 84, height: 34, radius: 10),
+              ],
+            ),
+            const SizedBox(height: 16),
+            for (var i = 0; i < 5; i++) ...[
+              Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: const Row(
+                  children: [
+                    _SkeletonBox(width: 40, height: 40, radius: 10),
+                    SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _SkeletonBox(width: 180, height: 14, radius: 6),
+                          SizedBox(height: 8),
+                          _SkeletonBox(width: 120, height: 11, radius: 6),
+                        ],
+                      ),
+                    ),
+                    SizedBox(width: 12),
+                    _SkeletonBox(width: 64, height: 24, radius: 12),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SkeletonBox extends StatelessWidget {
+  final double width;
+  final double height;
+  final double radius;
+
+  const _SkeletonBox({
+    required this.width,
+    required this.height,
+    required this.radius,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        color: const Color(0xFFE2E8F0),
+        borderRadius: BorderRadius.circular(radius),
       ),
     );
   }

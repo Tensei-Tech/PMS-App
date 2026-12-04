@@ -11,6 +11,7 @@ import '../providers/auth_provider.dart';
 import '../services/firestore_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/app_constants.dart';
+import '../widgets/modern_page_shell.dart';
 import '../widgets/searchable_picker_field.dart';
 
 /// Unified assign-officer screen (drawer: "Assign Officer" / legacy Add Members route).
@@ -136,6 +137,7 @@ class _AssignOfficerScreenState extends State<AssignOfficerScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.white,
+      constraints: const BoxConstraints(maxWidth: 560),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -348,212 +350,478 @@ class _AssignOfficerScreenState extends State<AssignOfficerScreen> {
       return true;
     }).toList();
 
-    return Scaffold(
-      backgroundColor: AppColors.lightBg,
-      appBar: AppBar(
-        elevation: 0,
-        backgroundColor: Colors.white,
-        title: Text(
-          'Assign Officer',
-          style: GoogleFonts.poppins(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: AppColors.navyDark,
-          ),
-        ),
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.navyDark),
-          onPressed: () => Navigator.pop(context),
-        ),
-      ),
-      body: !canAssign
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpacing.lg),
-                child: Text(
-                  'Only PI/API or senior officers (SP/CP) can assign unassigned officers.',
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.poppins(color: AppColors.lightText),
+    return ModernPageShell(
+      title: 'Assign Officer',
+      heroTitle: 'Officer Posting & Station Assignment',
+      heroSubtitle:
+          'Search unassigned officers by mobile or email and assign them to a station',
+      heroIcon: Icons.person_add_alt_1_rounded,
+      heroTrailing: canAssign
+          ? Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.28),
+                ),
+              ),
+              child: Text(
+                '${filteredList.length} Available',
+                style: GoogleFonts.poppins(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
                 ),
               ),
             )
-          : SingleChildScrollView(
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'Search for an unassigned officer by exact mobile number or email.',
-                    style: GoogleFonts.poppins(
-                      fontSize: 13,
-                      color: AppColors.lightSubText,
-                      height: 1.4,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  TextField(
-                    controller: _searchCtrl,
-                    keyboardType: TextInputType.emailAddress,
-                    decoration: InputDecoration(
-                      hintText: 'Mobile (10 digits) or email',
-                      prefixIcon: const Icon(Icons.search_rounded),
-                      filled: true,
-                      fillColor: Colors.white,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(AppRadius.md),
+          : null,
+      child: !canAssign
+          ? _buildCardShell(
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
+                child: Column(
+                  children: [
+                    Container(
+                      width: 52,
+                      height: 52,
+                      decoration: BoxDecoration(
+                        color: AppColors.navyMid.withValues(alpha: 0.08),
+                        shape: BoxShape.circle,
                       ),
-                      suffixIcon: _searching
-                          ? const Padding(
-                              padding: EdgeInsets.all(12),
-                              child: SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              ),
-                            )
-                          : IconButton(
-                              icon: const Icon(Icons.arrow_forward_rounded),
-                              onPressed: _searching ? null : _search,
-                            ),
-                    ),
-                    onSubmitted: (_) => _search(),
-                  ),
-                  if (_searchError != null) ...[
-                    const SizedBox(height: AppSpacing.md),
-                    Text(
-                      _searchError!,
-                      style: GoogleFonts.poppins(
-                        fontSize: 13,
-                        color: AppColors.warningOrange,
+                      child: const Icon(
+                        Icons.lock_outline_rounded,
+                        color: AppColors.navyMid,
+                        size: 26,
                       ),
-                    ),
-                  ],
-                  if (_result != null) ...[
-                    const SizedBox(height: AppSpacing.lg),
-                    _UserResultCard(
-                      user: _result!,
-                      assigning: _assigning,
-                      onAssign: () => _onAssign(_result!, auth),
-                    ),
-                  ] else ...[
-                    const SizedBox(height: 24),
-                    // ── Header for Unassigned Roster ───────────────────────
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.badge_rounded,
-                          size: 20,
-                          color: AppColors.navyDark,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Available Officers for Posting',
-                          style: GoogleFonts.poppins(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.navyDark,
-                          ),
-                        ),
-                        const Spacer(),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.successGreen.withValues(
-                              alpha: 0.12,
-                            ),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Text(
-                            '${filteredList.length} Available',
-                            style: GoogleFonts.poppins(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.successGreen,
-                            ),
-                          ),
-                        ),
-                      ],
                     ),
                     const SizedBox(height: 12),
-
-                    // ── Rank Filter Chips ──────────────────────────────────
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: ['All', 'Officers (API/PSI)', 'Constabulary']
-                            .map((filter) {
-                          final isSelected = _selectedRankFilter == filter;
-                          return Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: ChoiceChip(
-                              label: Text(
-                                filter,
-                                style: GoogleFonts.poppins(
-                                  fontSize: 12,
-                                  fontWeight: isSelected
-                                      ? FontWeight.w600
-                                      : FontWeight.w500,
-                                  color: isSelected
-                                      ? Colors.white
-                                      : AppColors.navyDark,
-                                ),
-                              ),
-                              selected: isSelected,
-                              selectedColor: AppColors.navyMid,
-                              backgroundColor: Colors.white,
-                              side: BorderSide(
-                                color: isSelected
-                                    ? AppColors.navyMid
-                                    : AppColors.lightBorder,
-                              ),
-                              onSelected: (_) {
-                                setState(
-                                  () => _selectedRankFilter = filter,
-                                );
-                              },
-                            ),
-                          );
-                        }).toList(),
+                    Text(
+                      'Only PI/API or senior officers (SP/CP) can assign unassigned officers.',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.poppins(
+                        color: AppColors.lightText,
+                        fontSize: 13.5,
+                        height: 1.45,
                       ),
                     ),
-                    const SizedBox(height: 14),
-
-                    // ── Available Officers List ────────────────────────────
-                    if (filteredList.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 24),
-                        child: Center(
-                          child: Text(
-                            'No unassigned officers currently awaiting posting.\nUse the search above to find by mobile or email.',
-                            textAlign: TextAlign.center,
-                            style: GoogleFonts.poppins(
-                              color: AppColors.lightSubText,
-                              fontSize: 13,
-                              height: 1.4,
-                            ),
-                          ),
-                        ),
-                      )
-                    else
-                      ...filteredList.map((officer) {
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: _UserResultCard(
-                            user: officer,
-                            assigning: _assigning,
-                            onAssign: () => _onAssign(officer, auth),
-                          ),
-                        );
-                      }),
                   ],
+                ),
+              ),
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildSearchCard(),
+                const SizedBox(height: 16),
+                _result != null
+                    ? _buildResultPanel(auth)
+                    : _buildRosterCard(filteredList, auth),
+              ],
+            ),
+    );
+  }
+
+  Widget _buildCardShell({required Widget child}) {
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.navyDark.withValues(alpha: 0.04),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: child,
+    );
+  }
+
+  Widget _buildSearchCard() {
+    return _buildCardShell(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: AppColors.navyMid.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.person_search_rounded,
+                  color: AppColors.navyMid,
+                  size: 19,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Find Unassigned Officer',
+                      style: GoogleFonts.poppins(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.navyDark,
+                      ),
+                    ),
+                    Text(
+                      'Search by exact 10-digit mobile or email.',
+                      style: GoogleFonts.poppins(
+                        fontSize: 12,
+                        color: AppColors.lightSubText,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          const Divider(height: 1, color: Color(0xFFE2E8F0)),
+          const SizedBox(height: 14),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final isWide = constraints.maxWidth >= 560;
+              final field = TextField(
+                controller: _searchCtrl,
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.search,
+                style: GoogleFonts.poppins(
+                  fontSize: 13.5,
+                  color: AppColors.navyDark,
+                ),
+                decoration: InputDecoration(
+                  hintText: 'Mobile (10 digits) or email',
+                  hintStyle: GoogleFonts.poppins(
+                    fontSize: 13,
+                    color: AppColors.lightSubText,
+                  ),
+                  prefixIcon: const Icon(
+                    Icons.search_rounded,
+                    color: AppColors.navyMid,
+                  ),
+                  filled: true,
+                  fillColor: const Color(0xFFF8FAFC),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 14,
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(
+                      color: AppColors.navyMid,
+                      width: 1.5,
+                    ),
+                  ),
+                  suffixIcon: _searching
+                      ? const Padding(
+                          padding: EdgeInsets.all(12),
+                          child: SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        )
+                      : null,
+                ),
+                onSubmitted: (_) => _search(),
+              );
+
+              final searchButton = SizedBox(
+                height: 48,
+                child: FilledButton.icon(
+                  onPressed: _searching ? null : _search,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.navyMid,
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: const Icon(Icons.search_rounded, size: 18),
+                  label: Text(
+                    _searching ? 'Searching...' : 'Search Officer',
+                    style: GoogleFonts.poppins(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              );
+
+              if (isWide) {
+                return Row(
+                  children: [
+                    Expanded(child: field),
+                    const SizedBox(width: 12),
+                    searchButton,
+                  ],
+                );
+              }
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  field,
+                  const SizedBox(height: 10),
+                  searchButton,
+                ],
+              );
+            },
+          ),
+          if (_searchError != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: AppColors.warningOrange.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: AppColors.warningOrange.withValues(alpha: 0.3),
+                ),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.info_outline_rounded,
+                    size: 18,
+                    color: AppColors.warningOrange,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _searchError!,
+                      style: GoogleFonts.poppins(
+                        fontSize: 12.5,
+                        color: AppColors.navyDark,
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildResultPanel(AuthProvider auth) {
+    return _buildCardShell(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: AppColors.successGreen.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.how_to_reg_rounded,
+                  size: 19,
+                  color: AppColors.successGreen,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Matched Officer',
+                  style: GoogleFonts.poppins(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.navyDark,
+                  ),
+                ),
+              ),
+              TextButton.icon(
+                onPressed: () => setState(() {
+                  _result = null;
+                  _searchError = null;
+                }),
+                icon: const Icon(Icons.close_rounded, size: 16),
+                label: Text(
+                  'Clear',
+                  style: GoogleFonts.poppins(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _UserResultCard(
+            user: _result!,
+            assigning: _assigning,
+            onAssign: () => _onAssign(_result!, auth),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRosterCard(List<UserModel> filteredList, AuthProvider auth) {
+    return _buildCardShell(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: AppColors.navyMid.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.badge_rounded,
+                  size: 19,
+                  color: AppColors.navyDark,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Available Officers for Posting',
+                  style: GoogleFonts.poppins(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.navyDark,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.successGreen.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  '${filteredList.length} Available',
+                  style: GoogleFonts.poppins(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.successGreen,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children:
+                ['All', 'Officers (API/PSI)', 'Constabulary'].map((filter) {
+              final isSelected = _selectedRankFilter == filter;
+              return ChoiceChip(
+                label: Text(
+                  filter,
+                  style: GoogleFonts.poppins(
+                    fontSize: 12,
+                    fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                    color: isSelected ? Colors.white : AppColors.navyDark,
+                  ),
+                ),
+                selected: isSelected,
+                selectedColor: AppColors.navyMid,
+                backgroundColor: const Color(0xFFF8FAFC),
+                checkmarkColor: Colors.white,
+                side: BorderSide(
+                  color:
+                      isSelected ? AppColors.navyMid : const Color(0xFFE2E8F0),
+                ),
+                onSelected: (_) {
+                  setState(() => _selectedRankFilter = filter);
+                },
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 16),
+          if (filteredList.isEmpty)
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: Column(
+                children: [
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: AppColors.navyMid.withValues(alpha: 0.08),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.people_outline_rounded,
+                      size: 24,
+                      color: AppColors.navyMid,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'No Unassigned Officers',
+                    style: GoogleFonts.poppins(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.navyDark,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'No unassigned officers currently awaiting posting.\nUse the search panel to find by mobile or email.',
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.poppins(
+                      color: AppColors.lightSubText,
+                      fontSize: 12.5,
+                      height: 1.45,
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            ...filteredList.map((officer) {
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: _UserResultCard(
+                  user: officer,
+                  assigning: _assigning,
+                  onAssign: () => _onAssign(officer, auth),
+                ),
+              );
+            }),
+        ],
+      ),
     );
   }
 }
@@ -573,17 +841,80 @@ class _UserResultCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final photo = user.photoUrl.trim();
 
+    final infoColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          user.name,
+          style: GoogleFonts.poppins(
+            fontWeight: FontWeight.w600,
+            fontSize: 15,
+            color: AppColors.navyDark,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          user.designation,
+          style: GoogleFonts.poppins(
+            fontSize: 12,
+            color: AppColors.navyMid,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          'Station: Unassigned',
+          style: GoogleFonts.poppins(
+            fontSize: 11.5,
+            color: AppColors.lightSubText,
+          ),
+        ),
+        Text(
+          user.phone.isNotEmpty ? user.phone : user.email,
+          style: GoogleFonts.poppins(
+            fontSize: 11.5,
+            color: AppColors.lightSubText,
+          ),
+        ),
+      ],
+    );
+
+    final actionWidget = assigning
+        ? const SizedBox(
+            width: 24,
+            height: 24,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          )
+        : FilledButton(
+            onPressed: onAssign,
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.navyMid,
+              minimumSize: const Size(0, 44),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            child: Text(
+              'Assign Station',
+              style: GoogleFonts.poppins(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          );
+
     return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(color: AppColors.lightBorder),
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
       ),
-      child: Row(
-        children: [
-          CircleAvatar(
-            radius: 28,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isCompact = constraints.maxWidth < 400;
+          final avatar = CircleAvatar(
+            radius: 26,
             backgroundColor: AppColors.navyMid.withValues(alpha: 0.12),
             backgroundImage: photo.isNotEmpty ? NetworkImage(photo) : null,
             child: photo.isEmpty
@@ -595,64 +926,35 @@ class _UserResultCard extends StatelessWidget {
                     ),
                   )
                 : null,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          );
+
+          if (isCompact) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  user.name,
-                  style: GoogleFonts.poppins(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 15,
-                    color: AppColors.navyDark,
-                  ),
+                Row(
+                  children: [
+                    avatar,
+                    const SizedBox(width: 12),
+                    Expanded(child: infoColumn),
+                  ],
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  user.designation,
-                  style: GoogleFonts.poppins(
-                    fontSize: 12,
-                    color: AppColors.navyMid,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'Station: Unassigned',
-                  style: GoogleFonts.poppins(
-                    fontSize: 11,
-                    color: AppColors.lightSubText,
-                  ),
-                ),
-                Text(
-                  user.phone.isNotEmpty ? user.phone : user.email,
-                  style: GoogleFonts.poppins(
-                    fontSize: 11,
-                    color: AppColors.lightSubText,
-                  ),
-                ),
+                const SizedBox(height: 12),
+                actionWidget,
               ],
-            ),
-          ),
-          assigning
-              ? const SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : FilledButton(
-                  onPressed: onAssign,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.navyMid,
-                  ),
-                  child: Text(
-                    'Assign Station',
-                    style: GoogleFonts.poppins(fontSize: 12),
-                  ),
-                ),
-        ],
+            );
+          }
+
+          return Row(
+            children: [
+              avatar,
+              const SizedBox(width: 12),
+              Expanded(child: infoColumn),
+              const SizedBox(width: 12),
+              actionWidget,
+            ],
+          );
+        },
       ),
     );
   }
