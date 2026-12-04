@@ -4093,10 +4093,17 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             fieldMaxLengths: widget.fieldMaxLengths,
             allFormFields: fields,
             // Post-Mortem & FSL: two tick boxes (with their dates) per line;
-            // Vehicle Theft: three fields per line (nine in three rows)
+            // Vehicle Theft: three fields per line (nine in three rows);
+            // CAW Victims: five (Name, Age, Gender, Religion, Caste)
             columns: lower.contains('post-mortem')
                 ? 2
-                : (lower == 'vehicle theft' ? 3 : 4),
+                : switch (lower) {
+                    'vehicle theft' => 3,
+                    'caw - victims' => 5,
+                    _ => 4,
+                  },
+            dense: lower == 'caw - victims' ||
+                lower == 'caw - medical & statements',
           ),
         ));
       }

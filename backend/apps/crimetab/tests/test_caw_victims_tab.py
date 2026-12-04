@@ -103,3 +103,41 @@ class CawNoRelationTests(TestCase):
         NO_RELATION.backwards(django_apps, None)
         self.assertIn('caw_relation_to_accused', self._keys())
         self.assertIn('caw_relation_other', self._keys())
+
+
+LAYOUT = importlib.import_module('apps.crimetab.migrations.0261_caw_victim_card_layout')
+
+
+class CawVictimCardLayoutTests(TestCase):
+    """0261: card order, Major / Minor age, Religion choices, Mobile Number tick."""
+
+    def setUp(self):
+        LAYOUT.backwards(django_apps, None)
+        CawNoRelationTests.setUp(self)
+        NO_RELATION.forwards(django_apps, None)   # 0260 first, as on the database
+
+    _keys = CawNoAgeProofTests._keys
+    _fields = CawVictimsTabTests._fields
+
+    def test_layout_and_back(self):
+        before = self._keys()
+        LAYOUT.forwards(django_apps, None)
+        LAYOUT.forwards(django_apps, None)   # idempotent
+        self.assertEqual(self._keys(), [
+            'caw_victim_name', 'caw_victim_age', 'caw_victim_gender',
+            'caw_victim_religion', 'caw_victim_caste', 'caw_victim_occupation',
+            'caw_victim_mobile', 'caw_victim_address'])
+        f = self._fields()
+        self.assertEqual(f['caw_victim_age'].field_type, 'number')
+        self.assertEqual(f['caw_victim_age'].field_config,
+                         {'adult_from': 18, 'minor_form': 'POCSO'})
+        self.assertEqual(f['caw_victim_religion'].field_config['choices'], LAYOUT.RELIGIONS)
+        self.assertEqual((f['caw_victim_mobile'].field_label, f['caw_victim_mobile'].field_type),
+                         ('Mobile Number', 'checkbox'))
+
+        LAYOUT.backwards(django_apps, None)
+        self.assertEqual(self._keys(), before)
+        f = self._fields()
+        self.assertEqual((f['caw_victim_mobile'].field_label, f['caw_victim_mobile'].field_type),
+                         ('Mobile', 'mobile'))
+        self.assertIsNone(f['caw_victim_age'].field_config)

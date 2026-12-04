@@ -2,6 +2,8 @@
 // lib/widgets/dynamic_form/dynamic_control_factory.dart
 // Factory widget producing standard, pixel-perfect police inputs based on DynamicFieldDef.
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -12,6 +14,7 @@ import '../../theme/app_theme.dart';
 import '../person_select_or_custom_field.dart';
 import 'dynamic_dependent_dropdown.dart';
 import 'dynamic_field_model.dart';
+import 'dynamic_person_fields.dart';
 import 'dynamic_repeater_value.dart';
 import 'dynamic_repeating_group_widget.dart';
 import '../repeating_cascading_charges_selector.dart';
@@ -61,6 +64,12 @@ class DynamicControlFactory extends StatelessWidget {
   /// still grows up to three lines as the user types.
   final bool oneLineTextArea;
 
+  /// A step (field_config 'step') that is greyed out for now
+  final bool stepLocked;
+
+  /// A step followed by another one on its line
+  final bool stepLine;
+
   /// Tighter field: a box about 38 px high and a small gap under its label
   /// (compact person cards)
   final bool dense;
@@ -80,6 +89,8 @@ class DynamicControlFactory extends StatelessWidget {
     this.onMultiFieldChanged,
     this.compact = false,
     this.oneLineTextArea = false,
+    this.stepLocked = false,
+    this.stepLine = false,
     this.dense = false,
     this.formValues,
     this.maxLength,
@@ -193,6 +204,8 @@ class DynamicControlFactory extends StatelessWidget {
                 fieldDef.section?.toLowerCase().contains('officer') == true))) {
       return _buildDesignationDropdownField(context);
     }
+
+    if (fieldDef.fieldConfig?['step'] != null) return _buildStep(context);
 
     switch (fieldDef.fieldType) {
       case 'textarea':
@@ -427,6 +440,22 @@ class DynamicControlFactory extends StatelessWidget {
   }
 
   Widget _buildTextField(BuildContext context) {
+    // field_config 'choices': a dropdown that can also be typed in (Religion)
+    final choices = fieldDef.fieldConfig?['choices'];
+    if (choices is List && choices.isNotEmpty && controller != null) {
+      return _buildFieldLayout(
+        context,
+        PickOrTypeField(
+          controller: controller!,
+          label: _displayLabel,
+          choices: [for (final c in choices) c.toString()],
+          isRequired: fieldDef.isRequired,
+          readOnly: effectiveReadOnly,
+          decoration: _inputDecoration(),
+          onChanged: onChanged,
+        ),
+      );
+    }
     return _buildFieldLayout(
       context,
       TextFormField(
@@ -611,6 +640,27 @@ class DynamicControlFactory extends StatelessWidget {
   }
 
   Widget _buildNumberField(BuildContext context) {
+    // field_config 'adult_from': Major / Minor and the age in one box; Minor
+    // opens the form named by 'minor_form' (POCSO)
+    final adultFrom =
+        int.tryParse(fieldDef.fieldConfig?['adult_from']?.toString() ?? '');
+    if (adultFrom != null && controller != null) {
+      return _buildFieldLayout(
+        context,
+        MajorMinorAgeField(
+          controller: controller!,
+          label: _displayLabel,
+          adultFrom: adultFrom,
+          maxDigits: fieldDef.maxDigits ?? 3,
+          isRequired: fieldDef.isRequired,
+          readOnly: effectiveReadOnly,
+          decoration: _inputDecoration(),
+          onChanged: onChanged,
+          onMinor: () => openCategoryForm(context,
+              fieldDef.fieldConfig?['minor_form']?.toString() ?? 'POCSO'),
+        ),
+      );
+    }
     // A `sum:` total is calculated from other fields, never typed in
     final isTotal = fieldDef.sumOf.isNotEmpty;
     // A digit limit from the field definition (options source `digits:<n>`,
@@ -1005,9 +1055,230 @@ class DynamicControlFactory extends StatelessWidget {
       (o) => o.trim().toLowerCase() == want.toLowerCase(),
       orElse: () => want);
 
+  /// field_config 'with_date': a Yes / No tick with its date
+  /// (`<field key>_date`) in the same box; until it is ticked, "Click to add
+  /// date" is there instead and ticks it
+  Widget _buildTickWithDate(BuildContext context) {
+    final ticked =
+        (value?.toString() ?? controller?.text ?? '').trim().toLowerCase() ==
+            'yes';
+    void toggle() {
+      final v = _yesNoOption(ticked ? 'No' : 'Yes');
+      controller?.text = v;
+      onChanged?.call(v);
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color:
+            ticked ? AppColors.navyMid.withValues(alpha: 0.05) : Colors.white,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(
+            color: ticked ? AppColors.navyMid : AppColors.lightBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            onTap: effectiveReadOnly ? null : toggle,
+            child: SizedBox(
+              height: 24,
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: Checkbox(
+                      value: ticked,
+                      activeColor: AppColors.navyMid,
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      onChanged: effectiveReadOnly ? null : (_) => toggle(),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  // A long name shrinks a little instead of leaving the box
+                  Expanded(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        fieldDef.isRequired
+                            ? '$_displayLabel *'
+                            : _displayLabel,
+                        style: GoogleFonts.poppins(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.navyDark,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          _buildTickDate(context, ticked, toggle),
+        ],
+      ),
+    );
+  }
+
+  /// The date of a tick, or "Click to add date" (which ticks it)
+  Widget _buildTickDate(
+      BuildContext context, bool ticked, VoidCallback toggle) {
+    if (!ticked && !effectiveReadOnly) {
+      return InkWell(
+        onTap: toggle,
+        child: InputDecorator(
+          // As high as the date box that takes its place
+          decoration: _inputDecoration(hint: '').copyWith(
+            fillColor: AppColors.navyMid.withValues(alpha: 0.06),
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          ),
+          child: SizedBox(
+            height: 20,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                'Click to add date',
+                style: GoogleFonts.poppins(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.navyMid,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    return DynamicControlFactory(
+      fieldDef: fieldDef.copyWith(
+        fieldKey: '${fieldDef.fieldKey}_date',
+        fieldType: 'date',
+        isRequired: false,
+        fieldConfig: const {},
+      ),
+      controller: dateController,
+      onChanged: (v) => onDateChanged?.call(v?.toString() ?? ''),
+      readOnly: effectiveReadOnly,
+      dense: true,
+      hideLabel: true,
+    );
+  }
+
+  /// field_config 'step': one step of a line of steps (DNA sample taken, Sent
+  /// to FSL, Report received). Step 1 is a dropdown, the others a date;
+  /// clicking the number of a dated step ticks or unticks it. [stepLocked]
+  /// greys it out until step 1 is Yes.
+  Widget _buildStep(BuildContext context) {
+    final config = fieldDef.fieldConfig!;
+    final done =
+        (value?.toString() ?? controller?.text ?? '').trim().toLowerCase() ==
+            'yes';
+    final dated = config['with_date'] == true;
+    void toggle() {
+      final v = _yesNoOption(done ? 'No' : 'Yes');
+      controller?.text = v;
+      onChanged?.call(v);
+    }
+
+    final header = LayoutBuilder(
+        builder: (context, box) => Row(
+              children: [
+                Container(
+                  width: 22,
+                  height: 22,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: done ? AppColors.navyMid : Colors.white,
+                    border: Border.all(
+                        color:
+                            done ? AppColors.navyMid : const Color(0xFF90A4AE),
+                        width: 1.5),
+                  ),
+                  child: done
+                      ? const Icon(Icons.check, size: 14, color: Colors.white)
+                      : Text('${config['step']}',
+                          style: GoogleFonts.poppins(
+                              fontSize: 11, color: AppColors.lightSubText)),
+                ),
+                const SizedBox(width: 8),
+                ConstrainedBox(
+                  constraints:
+                      BoxConstraints(maxWidth: math.max(0, box.maxWidth - 30)),
+                  child: Text(
+                    config['step_label']?.toString() ?? _displayLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.poppins(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.navyDark),
+                  ),
+                ),
+                // Connects this step to the next one
+                if (stepLine)
+                  Expanded(
+                    child: Container(
+                      height: 2,
+                      margin: const EdgeInsets.only(left: 8),
+                      color: done ? AppColors.navyMid : AppColors.lightBorder,
+                    ),
+                  ),
+              ],
+            ));
+    final step = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        dated && !effectiveReadOnly
+            ? InkWell(onTap: toggle, child: header)
+            : header,
+        const SizedBox(height: 8),
+        if (dated)
+          _buildTickDate(context, done, toggle)
+        else
+          _DynamicDropdownWidget(
+            fieldDef: fieldDef,
+            controller: controller,
+            value: value,
+            onChanged: onChanged,
+            readOnly: effectiveReadOnly,
+            stationId: stationId,
+            decoration: _inputDecoration(hint: 'Select'),
+            labelWidget: const SizedBox.shrink(),
+            dense: true,
+          ),
+      ],
+    );
+    return stepLocked
+        ? IgnorePointer(
+            child: ExcludeFocus(child: Opacity(opacity: 0.45, child: step)))
+        : step;
+  }
+
   Widget _buildRadioGroup(BuildContext context) {
     // Yes / No: one checkbox tile with the question beside the box
     if (_isYesNo) {
+      if (fieldDef.fieldConfig?['with_date'] == true) {
+        return _buildTickWithDate(context);
+      }
+      if (_checkText.isNotEmpty) {
+        final ticked = (value?.toString() ?? controller?.text ?? '')
+                .trim()
+                .toLowerCase() ==
+            'yes';
+        return _buildLabelledTick(context, ticked, () {
+          final v = _yesNoOption(ticked ? 'No' : 'Yes');
+          controller?.text = v;
+          onChanged?.call(v);
+        });
+      }
       return _YesNoCheckTile(
         key: ValueKey('yes_no_${fieldDef.fieldKey}'),
         label: _displayLabel.replaceFirst(RegExp(r'^\s*\d+\.\s*'), ''),
@@ -1424,12 +1695,66 @@ class DynamicControlFactory extends StatelessWidget {
         l.contains('panchanama');
   }
 
+  /// field_config 'check_text': the label above, like the fields beside it,
+  /// and this text ("Taken") next to the tick
+  String get _checkText =>
+      fieldDef.fieldConfig?['check_text']?.toString() ?? '';
+
+  Widget _buildLabelledTick(
+      BuildContext context, bool isChecked, VoidCallback onToggle) {
+    return _buildFieldLayout(
+      context,
+      InkWell(
+        onTap: effectiveReadOnly ? null : onToggle,
+        child: InputDecorator(
+          decoration: _inputDecoration(hint: ''),
+          // As high as a line of text in the boxes beside it
+          child: SizedBox(
+            height: 20,
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: Checkbox(
+                    value: isChecked,
+                    activeColor: AppColors.navyMid,
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    onChanged: effectiveReadOnly ? null : (_) => onToggle(),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    _checkText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.poppins(
+                        fontSize: 13, color: AppColors.lightText),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildCheckbox(BuildContext context) {
     final isChecked = (value is bool)
         ? value as bool
         : (controller?.text.toLowerCase() == 'true' ||
             controller?.text.toLowerCase() == 'yes');
     final isPanch = _isPanchanamaField;
+
+    if (_checkText.isNotEmpty) {
+      return _buildLabelledTick(context, isChecked, () {
+        controller?.text = (!isChecked).toString();
+        onChanged?.call(!isChecked);
+      });
+    }
 
     if (compact) {
       return InkWell(
