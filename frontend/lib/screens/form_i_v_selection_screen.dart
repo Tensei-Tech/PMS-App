@@ -154,7 +154,8 @@ class _FormIVSelectionScreenState extends State<FormIVSelectionScreen> {
   FormIVDateSortOrder _dateSortOrder = FormIVDateSortOrder.newestFirst;
 
   bool get _readOnly => widget.mode == FormIVSelectionMode.readOnly;
-  bool get _showNewCaseFab => !_readOnly;
+  bool get _showNewCaseFab =>
+      !_readOnly && _selectedCategory != null && _selectedCategory != 'All';
 
   List<String> _apiCategories = [];
   bool _isLoadingApiCategories = false;

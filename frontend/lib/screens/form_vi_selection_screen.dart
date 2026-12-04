@@ -144,7 +144,8 @@ class _FormVISelectionScreenState extends State<FormVISelectionScreen> {
   FormVIDateSortOrder _dateSortOrder = FormVIDateSortOrder.newestFirst;
 
   bool get _readOnly => widget.mode == FormVISelectionMode.readOnly;
-  bool get _showNewCaseFab => !_readOnly;
+  bool get _showNewCaseFab =>
+      !_readOnly && _selectedCategory != null && _selectedCategory != 'All';
 
   List<String> _apiCategories = [];
   bool _isLoadingApiCategories = false;
