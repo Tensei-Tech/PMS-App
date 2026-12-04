@@ -42,6 +42,7 @@ import 'common_form_module.dart';
 class CategoryNavigationHelper {
   static final Map<String, List<Map<String, dynamic>>> _childrenCache = {};
   static DateTime? _lastNavAt;
+  static String? _lastNavKey;
   static Future<void>? _warmUpFuture;
 
   /// True for a brief window after a route push to prevent duplicate-tap stacks.
@@ -51,9 +52,15 @@ class CategoryNavigationHelper {
     return DateTime.now().difference(last).inMilliseconds < 400;
   }
 
+  static bool _isLockedFor(String key) {
+    if (_lastNavKey != key) return false;
+    return isNavigationLocked;
+  }
+
   /// Marks the start of a route push so rapid repeated taps are ignored.
-  static void markNavigated() {
+  static void markNavigated([String? key]) {
     _lastNavAt = DateTime.now();
+    _lastNavKey = key;
   }
 
   /// Pre-warms category and hub config caches in parallel so taps open fast.
@@ -157,10 +164,10 @@ class CategoryNavigationHelper {
     String? categoryCode,
     bool readOnly = false,
   }) async {
-    if (isNavigationLocked) return;
-    markNavigated();
-
     final cleanName = categoryName.replaceAll('\n', ' ').trim();
+    final navKey = '$cleanName|${moduleKey.trim()}|$categoryId|$categoryCode';
+    if (_isLockedFor(navKey)) return;
+    markNavigated(navKey);
     final keyLower = moduleKey.toLowerCase();
     final nameLower = cleanName.toLowerCase();
     final nameUpper = cleanName.toUpperCase();
@@ -207,7 +214,7 @@ class CategoryNavigationHelper {
 
     // Push immediately with a skeleton loader so the tap feels instant (0ms)
     // and cannot queue duplicate screens while configs/children resolve.
-    await Navigator.push(
+    Navigator.push(
       context,
       AppTheme.fadeSlideRoute(
         page: _CategoryRouteResolverScreen(
