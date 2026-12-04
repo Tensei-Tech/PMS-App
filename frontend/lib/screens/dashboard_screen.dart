@@ -74,6 +74,7 @@ import '../services/backend_case_service.dart';
 import '../widgets/hover_lift.dart';
 import 'filtered_pending_screen.dart';
 import '../widgets/pending_time_wise_card.dart';
+import '../widgets/recent_cases_list.dart';
 import '../utils/app_constants.dart';
 import '../utils/case_visibility_ui.dart';
 import '../utils/common_form_module.dart';
@@ -2127,8 +2128,8 @@ class _HomeTabState extends State<_HomeTab> {
   late final List<StreamSubscription> _caseChangeSubs;
   bool _isTileListView = false;
 
-  /// Recent Cases shows this many cards; "Show more" adds [_recentStep].
-  static const int _recentStep = 4;
+  /// Recent Cases shows this many cases; "Show more" adds [_recentStep].
+  static const int _recentStep = 5;
   int _recentShown = _recentStep;
 
   Map<String, dynamic> _mapRecordToCaseMap(ModuleRecord r) {
@@ -2666,8 +2667,6 @@ class _HomeTabState extends State<_HomeTab> {
 
     final recentCases = _recentRecords.map(_mapRecordToCaseMap).toList();
     final shownCases = recentCases.take(_recentShown).toList();
-    final width = MediaQuery.of(context).size.width;
-    final caseGridCols = width > 1200 ? 3 : (width > 800 ? 2 : 1);
     final searchResults = _hasActiveSearch
         ? _resolveLiveSearchResults(context)
         : const <SearchResult>[];
@@ -2718,37 +2717,32 @@ class _HomeTabState extends State<_HomeTab> {
                 children: [
                   _sectionHeader('Recent Cases', 'Latest record'),
                   const SizedBox(height: AppSpacing.md),
-                  if (shownCases.isEmpty) _buildNoRecentCases(),
+                  if (shownCases.isEmpty)
+                    _buildNoRecentCases()
+                  else
+                    RecentCasesList(
+                        rows: shownCases.map(_recentCaseRow).toList()),
                 ],
               ),
             ),
           ),
           if (shownCases.isNotEmpty) ...[
-            SliverPadding(
-              padding: EdgeInsets.symmetric(
-                horizontal: isWide ? AppSpacing.xl : AppSpacing.lg,
-              ),
-              sliver: SliverGrid(
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: caseGridCols,
-                  mainAxisExtent: 84,
-                  mainAxisSpacing: 10,
-                  crossAxisSpacing: 16,
-                ),
-                delegate: SliverChildBuilderDelegate(
-                  (context, i) => _caseCard(shownCases[i]),
-                  childCount: shownCases.length,
-                ),
-              ),
-            ),
             if (recentCases.length > _recentStep)
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.only(top: 16, bottom: 24),
                   child: Center(
-                    child: _recentToggleButton(
-                      showLess: _recentShown >= recentCases.length,
-                      total: recentCases.length,
+                    child: Wrap(
+                      spacing: 12,
+                      runSpacing: 8,
+                      children: [
+                        if (_recentShown < recentCases.length)
+                          _recentToggleButton(
+                              showLess: false, total: recentCases.length),
+                        if (_recentShown > _recentStep)
+                          _recentToggleButton(
+                              showLess: true, total: recentCases.length),
+                      ],
                     ),
                   ),
                 ),
@@ -4373,98 +4367,29 @@ class _HomeTabState extends State<_HomeTab> {
     );
   }
 
-  /// One recent case: type, case number, station and date, status. A strip
-  /// on the left in the status colour; tap opens the case.
-  Widget _caseCard(Map<String, dynamic> c) {
-    final record = c['record'] as ModuleRecord?;
-    final badgeLabel = _statusBadgeLabel(c['status'] as String? ?? '');
-    final badgeColor = _statusBadgeColor(badgeLabel);
-    final moduleLabel = record != null
-        ? _moduleDisplayLabel(record)
-        : (c['type'] as String? ?? '');
-    final caseNo = (c['id'] as String? ?? '').trim();
-    final station = record?.stationName.trim() ?? '';
-    final subtitle = [
-      if (station.isNotEmpty) station,
-      if ((c['date'] as String? ?? '').isNotEmpty) c['date'] as String,
-    ].join(' · ');
-
-    return Material(
-      color: Colors.white,
-      child: InkWell(
-        onTap: record == null
-            ? null
-            : () => Navigator.push(
-                  context,
-                  AppTheme.fadeSlideRoute(
-                      page: CaseDetailScreen(
-                          caseData: record, showFloatingActions: false)),
-                ),
-        child: Container(
-          decoration: BoxDecoration(
-            border: Border(
-              left: BorderSide(color: badgeColor, width: 4),
-              top: const BorderSide(color: AppColors.lightBorder),
-              right: const BorderSide(color: AppColors.lightBorder),
-              bottom: const BorderSide(color: AppColors.lightBorder),
-            ),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (moduleLabel.isNotEmpty)
-                      Text(moduleLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.poppins(
-                              fontSize: 11, color: AppColors.navyAccent)),
-                    Text(
-                        caseNo.isNotEmpty
-                            ? caseNo
-                            : (c['title'] as String? ?? ''),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.poppins(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.navyDark)),
-                    if (subtitle.isNotEmpty)
-                      Text(subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.poppins(
-                              fontSize: 12, color: AppColors.lightSubText)),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(color: badgeColor),
-                ),
-                child: Text(badgeLabel,
-                    style: GoogleFonts.poppins(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: badgeColor)),
-              ),
-            ],
-          ),
-        ),
+  /// One recent case; tap opens it.
+  RecentCaseRow _recentCaseRow(Map<String, dynamic> c) {
+    final record = c['record'] as ModuleRecord;
+    final status = _statusBadgeLabel(record.status);
+    final caseNo = record.caseNumber.trim();
+    return RecentCaseRow(
+      crimeNo: caseNo.isNotEmpty ? caseNo : record.title,
+      type: _moduleDisplayLabel(record),
+      station: record.stationName.trim(),
+      date: c['date'] as String,
+      status: status,
+      statusColor: _statusBadgeColor(status),
+      onTap: () => Navigator.push(
+        context,
+        AppTheme.fadeSlideRoute(
+            page:
+                CaseDetailScreen(caseData: record, showFloatingActions: false)),
       ),
     );
   }
 
-  /// "Show more" adds the next [_recentStep] cases in place; once all are
-  /// shown it turns into "Show less", back to [_recentStep].
+  /// "Show more" adds the next [_recentStep] cases in place; "Show less" goes
+  /// back to [_recentStep].
   Widget _recentToggleButton({required bool showLess, required int total}) {
     return OutlinedButton.icon(
       onPressed: () => setState(() => _recentShown = showLess
