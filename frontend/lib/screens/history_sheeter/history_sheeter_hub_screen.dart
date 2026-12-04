@@ -1104,7 +1104,7 @@ class _HistorySheeterHubScreenState extends State<HistorySheeterHubScreen>
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: GoogleFonts.poppins(
-                  fontSize: 9.5,
+                  fontSize: 10.0,
                   fontWeight: FontWeight.w500,
                   color: const Color(0xFF64748B),
                   height: 1.1,
