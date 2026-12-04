@@ -447,14 +447,14 @@ class _NotificationScreenState extends State<NotificationScreen> {
                           style: GoogleFonts.poppins(
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
-                            color: const Color(0xFFDC2626),
+                            color: AppColors.navyDark,
                           ),
                         ),
                       Text(
                         '${r['message'] ?? ''}',
                         style: GoogleFonts.poppins(
                           fontSize: 12.5,
-                          color: AppColors.navyDark,
+                          color: AppColors.lightText,
                         ),
                       ),
                     ],
