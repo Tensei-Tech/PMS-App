@@ -312,65 +312,82 @@ class _LoginScreenState extends State<LoginScreen>
     return Theme(
       data: AppTheme.lightTheme(),
       child: Scaffold(
+        backgroundColor: const Color(0xFFF8FAFC),
         resizeToAvoidBottomInset: true,
+        appBar: AppBar(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          automaticallyImplyLeading: false,
+          title: Row(
+            children: [
+              const AppLogo(size: 28),
+              const SizedBox(width: 10),
+              Text(
+                'Police Management System',
+                style: GoogleFonts.poppins(
+                  fontSize: 16.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.navyDark,
+                ),
+              ),
+            ],
+          ),
+          bottom: PreferredSize(
+            preferredSize: const Size.fromHeight(1),
+            child: Container(height: 1, color: const Color(0xFFE2E8F0)),
+          ),
+        ),
         body: LayoutBuilder(
           builder: (context, constraints) {
-            final isCompact = constraints.maxWidth < 768;
+            final isWide = constraints.maxWidth >= 780;
             final l10n = AppLocalizations.of(context);
 
-            return Stack(
-              children: [
-                // Background design
-                Container(
-                  color: AppColors.lightBg,
-                ),
-                Positioned(
-                  top: -120,
-                  right: -100,
-                  child: Container(
-                    width: 320,
-                    height: 320,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: AppColors.navyMid.withValues(alpha: 0.05),
-                    ),
-                  ),
-                ),
-
-                // Main content layout
-                Center(
-                  child: SingleChildScrollView(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: isCompact ? AppSpacing.lg : AppSpacing.xl * 2,
-                      vertical: AppSpacing.xl,
-                    ),
-                    child: FadeTransition(
-                      opacity: _fadeAnim,
-                      child: SlideTransition(
-                        position: _slideAnim,
-                        child: Card(
-                          elevation: isCompact ? 0 : 4,
-                          shadowColor: Colors.black.withValues(alpha: 0.08),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(AppRadius.xl),
-                            side: isCompact
-                                ? BorderSide.none
-                                : const BorderSide(
-                                    color: AppColors.lightBorder, width: 1),
-                          ),
-                          color: Colors.white,
-                          child: Padding(
-                            padding: EdgeInsets.all(
-                              isCompact ? AppSpacing.lg : AppSpacing.xl,
-                            ),
-                            child: _buildLoginForm(isCompact, l10n),
-                          ),
-                        ),
+            return SingleChildScrollView(
+              physics: const BouncingScrollPhysics(),
+              padding: EdgeInsets.symmetric(
+                horizontal: isWide ? 24 : 14,
+                vertical: isWide ? 22 : 14,
+              ),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 920),
+                  child: FadeTransition(
+                    opacity: _fadeAnim,
+                    child: SlideTransition(
+                      position: _slideAnim,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _buildHeroHeaderBanner(isWide: isWide),
+                          const SizedBox(height: 20),
+                          if (isWide)
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  flex: 3,
+                                  child: _buildSignInCard(l10n),
+                                ),
+                                const SizedBox(width: 18),
+                                Expanded(
+                                  flex: 2,
+                                  child: _buildBiometricCard(),
+                                ),
+                              ],
+                            )
+                          else ...[
+                            _buildSignInCard(l10n),
+                            const SizedBox(height: 18),
+                            _buildBiometricCard(),
+                          ],
+                        ],
                       ),
                     ),
                   ),
                 ),
-              ],
+              ),
             );
           },
         ),
@@ -378,43 +395,91 @@ class _LoginScreenState extends State<LoginScreen>
     );
   }
 
-  Widget _buildLoginForm(bool isCompact, AppLocalizations? l10n) {
+  Widget _buildHeroHeaderBanner({required bool isWide}) {
     return Container(
-      constraints: const BoxConstraints(maxWidth: 400),
+      padding: EdgeInsets.symmetric(
+        horizontal: isWide ? 20 : 14,
+        vertical: isWide ? 18 : 14,
+      ),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [AppColors.navyDark, AppColors.navyMid],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.navyDark.withValues(alpha: 0.14),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: AppColors.goldPrimary.withValues(alpha: 0.18),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: AppColors.goldPrimary.withValues(alpha: 0.4),
+                width: 1.2,
+              ),
+            ),
+            child: const Icon(
+              Icons.security_rounded,
+              color: AppColors.goldLight,
+              size: 22,
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Officer Portal Sign In',
+                  style: GoogleFonts.poppins(
+                    fontSize: isWide ? 15.5 : 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Sign in with your government credentials or device biometrics',
+                  style: GoogleFonts.poppins(
+                    fontSize: 12,
+                    color: Colors.white.withValues(alpha: 0.85),
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSignInCard(AppLocalizations? l10n) {
+    return Container(
+      decoration: _cardDecoration(),
+      padding: const EdgeInsets.all(20),
       child: Form(
         key: _formKey,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Logo & Title
-            Center(
-              child: Column(
-                children: [
-                  const AppLogo(size: 64),
-                  const SizedBox(height: AppSpacing.sm),
-                  Text(
-                    'Sign In',
-                    style: GoogleFonts.poppins(
-                      fontSize: isCompact ? 20 : 24,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.navyDark,
-                      letterSpacing: -0.5,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Enter your Government Email and Password',
-                    style: GoogleFonts.poppins(
-                      fontSize: 12,
-                      color: AppColors.lightSubText,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                ],
-              ),
+            _buildSectionTitle('Sign In', Icons.login_rounded),
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 14),
+              child: Divider(height: 1, color: Color(0xFFF1F5F9)),
             ),
-            SizedBox(height: isCompact ? AppSpacing.md : AppSpacing.lg),
 
             // Lockout Warning Banner
             if (_isLockedOut) ...[
@@ -428,12 +493,16 @@ class _LoginScreenState extends State<LoginScreen>
                   color: AppColors.dangerRed.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(AppRadius.md),
                   border: Border.all(
-                      color: AppColors.dangerRed.withValues(alpha: 0.4)),
+                    color: AppColors.dangerRed.withValues(alpha: 0.4),
+                  ),
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.lock_clock_rounded,
-                        color: AppColors.dangerRed, size: 20),
+                    const Icon(
+                      Icons.lock_clock_rounded,
+                      color: AppColors.dangerRed,
+                      size: 20,
+                    ),
                     const SizedBox(width: AppSpacing.sm),
                     Expanded(
                       child: Column(
@@ -463,67 +532,51 @@ class _LoginScreenState extends State<LoginScreen>
               const SizedBox(height: AppSpacing.md),
             ],
 
-            // Email field
+            _buildFieldLabel('GOVERNMENT EMAIL / ID'),
+            const SizedBox(height: 6),
             TextFormField(
               controller: _govtEmailCtrl,
               textInputAction: TextInputAction.next,
               autovalidateMode: AutovalidateMode.onUserInteraction,
-              style:
-                  GoogleFonts.poppins(color: AppColors.lightText, fontSize: 14),
-              decoration: InputDecoration(
-                labelText: 'Government Email / ID',
+              style: GoogleFonts.poppins(
+                color: AppColors.navyDark,
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+              ),
+              decoration: _inputDecoration(
                 hintText: 'name@department.gov.in',
-                prefixIcon: const Icon(Icons.badge_rounded),
-                filled: true,
-                fillColor: const Color(0xFFF8FAFF),
-                border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(AppRadius.md)),
-                enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(AppRadius.md),
-                    borderSide: const BorderSide(color: AppColors.lightBorder)),
-                focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(AppRadius.md),
-                    borderSide:
-                        const BorderSide(color: AppColors.navyMid, width: 2)),
+                prefixIcon: Icons.badge_outlined,
               ),
               validator: AppValidators.govtEmail,
             ),
             const SizedBox(height: AppSpacing.md),
 
-            // Password Field
+            _buildFieldLabel('PASSWORD'),
+            const SizedBox(height: 6),
             TextFormField(
               controller: _passwordCtrl,
               obscureText: _obscurePassword,
               textInputAction: TextInputAction.done,
               onFieldSubmitted: (_) => _handleLogin(),
-              style:
-                  GoogleFonts.poppins(color: AppColors.navyDark, fontSize: 14),
-              decoration: InputDecoration(
-                labelText: 'Password',
-                hintText: '••••••••',
-                prefixIcon: const Icon(Icons.lock_rounded),
+              style: GoogleFonts.poppins(
+                color: AppColors.navyDark,
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+              ),
+              decoration: _inputDecoration(
+                hintText: 'Enter your password',
+                prefixIcon: Icons.lock_outline_rounded,
                 suffixIcon: IconButton(
                   icon: Icon(
                     _obscurePassword
                         ? Icons.visibility_off_outlined
                         : Icons.visibility_outlined,
-                    color: AppColors.navyMid,
+                    color: AppColors.lightSubText,
                     size: 20,
                   ),
                   onPressed: () =>
                       setState(() => _obscurePassword = !_obscurePassword),
                 ),
-                filled: true,
-                fillColor: const Color(0xFFF8FAFF),
-                border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(AppRadius.md)),
-                enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(AppRadius.md),
-                    borderSide: const BorderSide(color: AppColors.lightBorder)),
-                focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(AppRadius.md),
-                    borderSide:
-                        const BorderSide(color: AppColors.navyMid, width: 2)),
               ),
               validator: (v) {
                 if (v == null || v.isEmpty) return 'Password is required';
@@ -533,7 +586,7 @@ class _LoginScreenState extends State<LoginScreen>
                 return null;
               },
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
 
             // Forgot Password Link
             Align(
@@ -546,8 +599,10 @@ class _LoginScreenState extends State<LoginScreen>
                   );
                 },
                 style: TextButton.styleFrom(
-                  padding:
-                      const EdgeInsets.symmetric(vertical: 2, horizontal: 2),
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 2,
+                    horizontal: 2,
+                  ),
                   minimumSize: Size.zero,
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
@@ -566,86 +621,42 @@ class _LoginScreenState extends State<LoginScreen>
             // Login Button
             SizedBox(
               width: double.infinity,
-              height: isCompact ? 50 : 54,
-              child: ElevatedButton(
+              child: ElevatedButton.icon(
                 onPressed: (_isLoading || _isLockedOut) ? null : _handleLogin,
+                icon: _isLoading
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.login_rounded, size: 20),
+                label: Text(
+                  _isLoading ? _loadingMessage : 'Sign In',
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.poppins(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 15,
+                  ),
+                ),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.navyMid,
                   foregroundColor: Colors.white,
                   disabledBackgroundColor:
                       AppColors.navyMid.withValues(alpha: 0.7),
                   disabledForegroundColor: Colors.white,
-                  elevation: 0,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 0),
+                  padding: const EdgeInsets.symmetric(vertical: 14),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(AppRadius.md),
                   ),
-                ),
-                child: _isLoading
-                    ? Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2.2,
-                              color: Colors.white,
-                            ),
-                          ),
-                          const SizedBox(width: AppSpacing.sm + 4),
-                          Flexible(
-                            child: Text(
-                              _loadingMessage,
-                              overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.poppins(
-                                fontWeight: FontWeight.w600,
-                                fontSize: 14,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ),
-                        ],
-                      )
-                    : Text(
-                        'Sign In',
-                        style: GoogleFonts.poppins(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 16,
-                        ),
-                      ),
-              ),
-            ),
-            const SizedBox(height: 10),
-
-            // Biometric Sign-In Button
-            SizedBox(
-              width: double.infinity,
-              height: isCompact ? 48 : 52,
-              child: OutlinedButton.icon(
-                onPressed:
-                    (_isLoading || _isLockedOut) ? null : _handleBiometricLogin,
-                icon: const Icon(Icons.fingerprint_rounded,
-                    color: AppColors.navyDark, size: 20),
-                label: Text(
-                  'Sign In with Biometrics',
-                  style: GoogleFonts.poppins(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.navyDark),
-                ),
-                style: OutlinedButton.styleFrom(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 0),
-                  side: const BorderSide(color: AppColors.navyDark, width: 1.2),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(AppRadius.md)),
+                  elevation: 0,
                 ),
               ),
             ),
 
-            const SizedBox(height: AppSpacing.lg),
+            const SizedBox(height: AppSpacing.md),
 
             // Registration link
             Center(
@@ -680,6 +691,269 @@ class _LoginScreenState extends State<LoginScreen>
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildBiometricCard() {
+    return Container(
+      decoration: _cardDecoration(),
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildSectionTitle('Biometric Access', Icons.fingerprint_rounded),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 14),
+            child: Divider(height: 1, color: Color(0xFFF1F5F9)),
+          ),
+          Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEEF2FF),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.verified_user_outlined,
+                  color: AppColors.navyMid,
+                  size: 19,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Fingerprint Login',
+                      style: GoogleFonts.poppins(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.navyDark,
+                      ),
+                    ),
+                    Text(
+                      'Quick sign-in with enrolled device biometrics',
+                      style: GoogleFonts.poppins(
+                        fontSize: 11.5,
+                        color: AppColors.lightSubText,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed:
+                  (_isLoading || _isLockedOut) ? null : _handleBiometricLogin,
+              icon: const Icon(
+                Icons.fingerprint_rounded,
+                color: AppColors.navyDark,
+                size: 20,
+              ),
+              label: Text(
+                'Sign In with Biometrics',
+                style: GoogleFonts.poppins(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.navyDark,
+                ),
+              ),
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 14,
+                ),
+                side: const BorderSide(color: AppColors.navyDark, width: 1.2),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppRadius.md),
+                ),
+              ),
+            ),
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 14),
+            child: Divider(height: 1, color: Color(0xFFF1F5F9)),
+          ),
+          Text(
+            'SIGN-IN GUIDELINES',
+            style: GoogleFonts.poppins(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w600,
+              color: AppColors.lightSubText,
+              letterSpacing: 0.7,
+            ),
+          ),
+          const SizedBox(height: 8),
+          _guidelineRow('Enter your Government Email before scanning'),
+          const SizedBox(height: 6),
+          _guidelineRow('Enable biometrics in Login & Security settings'),
+          const SizedBox(height: 6),
+          _guidelineRow('Keep station credentials confidential'),
+          const SizedBox(height: 14),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              children: [
+                const SizedBox(
+                  width: 36,
+                  child: Center(
+                    child: Icon(
+                      Icons.shield_outlined,
+                      color: AppColors.navyMid,
+                      size: 18,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Text(
+                    'Credentials are protected with standard encryption.',
+                    style: GoogleFonts.poppins(
+                      fontSize: 11.5,
+                      color: AppColors.lightSubText,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSectionTitle(String title, IconData icon) {
+    return Row(
+      children: [
+        Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            color: AppColors.navyMid.withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(icon, size: 19, color: AppColors.navyMid),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Text(
+            title,
+            style: GoogleFonts.poppins(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: AppColors.navyDark,
+              letterSpacing: 0.2,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFieldLabel(String label) {
+    return Text(
+      label,
+      style: GoogleFonts.poppins(
+        fontSize: 11,
+        fontWeight: FontWeight.w600,
+        color: AppColors.lightSubText,
+        letterSpacing: 0.6,
+      ),
+    );
+  }
+
+  InputDecoration _inputDecoration({
+    required String hintText,
+    required IconData prefixIcon,
+    Widget? suffixIcon,
+  }) {
+    return InputDecoration(
+      hintText: hintText,
+      hintStyle: GoogleFonts.poppins(
+        color: Colors.grey.shade400,
+        fontSize: 13,
+      ),
+      prefixIcon: Icon(
+        prefixIcon,
+        color: AppColors.navyMid,
+        size: 20,
+      ),
+      suffixIcon: suffixIcon,
+      filled: true,
+      fillColor: const Color(0xFFF8FAFC),
+      contentPadding: const EdgeInsets.symmetric(
+        horizontal: 14,
+        vertical: 12,
+      ),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: AppColors.navyMid, width: 1.5),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: AppColors.dangerRed, width: 1.5),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: AppColors.dangerRed, width: 1.5),
+      ),
+    );
+  }
+
+  Widget _guidelineRow(String text) {
+    return Row(
+      children: [
+        const SizedBox(
+          width: 36,
+          child: Center(
+            child: Icon(
+              Icons.check_circle_outline_rounded,
+              size: 15,
+              color: AppColors.navyMid,
+            ),
+          ),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Text(
+            text,
+            style: GoogleFonts.poppins(
+              fontSize: 12,
+              color: AppColors.lightSubText,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  BoxDecoration _cardDecoration() {
+    return BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: const Color(0xFFE2E8F0)),
+      boxShadow: [
+        BoxShadow(
+          color: const Color(0xFF0F172A).withValues(alpha: 0.04),
+          blurRadius: 8,
+          offset: const Offset(0, 2),
+        ),
+      ],
     );
   }
 }
