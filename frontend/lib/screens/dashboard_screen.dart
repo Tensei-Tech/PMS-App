@@ -1616,9 +1616,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
+      constraints: const BoxConstraints(maxWidth: 560),
       builder: (_) => Container(
         constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(context).size.height * 0.7,
+          maxHeight: MediaQuery.of(context).size.height * 0.72,
         ),
         decoration: const BoxDecoration(
           color: Colors.white,
@@ -1627,85 +1628,132 @@ class _DashboardScreenState extends State<DashboardScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             Container(
                 width: 40,
                 height: 4,
                 decoration: BoxDecoration(
-                    color: Colors.grey.shade300,
+                    color: const Color(0xFFE2E8F0),
                     borderRadius: BorderRadius.circular(2))),
             Padding(
-              padding: const EdgeInsets.all(20),
+              padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
               child: Row(children: [
                 Container(
-                  padding: const EdgeInsets.all(8),
+                  width: 40,
+                  height: 40,
                   decoration: BoxDecoration(
-                      color: AppColors.infoBlue.withValues(alpha: 0.12),
-                      shape: BoxShape.circle),
+                      color: AppColors.navyMid.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(12)),
                   child: const Icon(Icons.language_rounded,
-                      color: AppColors.infoBlue, size: 20),
+                      color: AppColors.navyMid, size: 20),
                 ),
                 const SizedBox(width: 12),
-                Text(
-                  TranslationHelper.translate(context, 'Select Language'),
-                  style: GoogleFonts.poppins(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.navyDark),
+                Expanded(
+                  child: Text(
+                    TranslationHelper.translate(context, 'Select Language'),
+                    style: GoogleFonts.poppins(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.navyDark),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Close',
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(
+                    Icons.close_rounded,
+                    color: AppColors.lightSubText,
+                    size: 20,
+                  ),
                 ),
               ]),
             ),
-            const Divider(height: 1),
+            const Divider(height: 1, color: Color(0xFFE2E8F0)),
             Expanded(
               child: ListView.builder(
-                padding: const EdgeInsets.only(bottom: 16),
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
                 itemCount: langs.length,
                 itemBuilder: (ctx, i) {
                   final l = langs[i];
                   final isSelected = activeLang == l.$3;
-                  return Material(
-                    color: Colors.transparent,
-                    child: ListTile(
-                      contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 20, vertical: 2),
-                      title: Text(
-                        l.$1,
-                        style: GoogleFonts.poppins(
-                          fontSize: 15,
-                          fontWeight:
-                              isSelected ? FontWeight.w700 : FontWeight.w500,
-                          color: isSelected
-                              ? AppColors.infoBlue
-                              : AppColors.navyDark,
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Material(
+                      color: isSelected
+                          ? AppColors.navyMid.withValues(alpha: 0.06)
+                          : Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () {
+                          context.read<SettingsProvider>().setLanguage(l.$3);
+                          Navigator.pop(context);
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                            content: Text(
+                              'Language set to ${l.$1}',
+                              style: GoogleFonts.poppins(color: Colors.white),
+                            ),
+                            backgroundColor: AppColors.navyMid,
+                            behavior: SnackBarBehavior.floating,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ));
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 11),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: isSelected
+                                  ? AppColors.navyMid.withValues(alpha: 0.35)
+                                  : const Color(0xFFE2E8F0),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      l.$1,
+                                      style: GoogleFonts.poppins(
+                                        fontSize: 14,
+                                        fontWeight: isSelected
+                                            ? FontWeight.w700
+                                            : FontWeight.w600,
+                                        color: isSelected
+                                            ? AppColors.navyMid
+                                            : AppColors.navyDark,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      l.$2,
+                                      style: GoogleFonts.poppins(
+                                        fontSize: 11,
+                                        color: AppColors.lightSubText,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Icon(
+                                isSelected
+                                    ? Icons.check_circle_rounded
+                                    : Icons.chevron_right_rounded,
+                                color: isSelected
+                                    ? AppColors.navyMid
+                                    : AppColors.lightSubText,
+                                size: 20,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                      subtitle: Text(
-                        l.$2,
-                        style: GoogleFonts.poppins(
-                          fontSize: 11,
-                          color: AppColors.lightSubText,
-                        ),
-                      ),
-                      trailing: isSelected
-                          ? const Icon(Icons.check_circle_rounded,
-                              color: AppColors.infoBlue, size: 22)
-                          : const Icon(Icons.chevron_right_rounded,
-                              color: AppColors.goldPrimary, size: 22),
-                      onTap: () {
-                        context.read<SettingsProvider>().setLanguage(l.$3);
-                        Navigator.pop(context);
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                          content: Text(
-                            'Language set to ${l.$1}',
-                            style: GoogleFonts.poppins(color: Colors.white),
-                          ),
-                          backgroundColor: AppColors.infoBlue,
-                          behavior: SnackBarBehavior.floating,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(AppRadius.md),
-                          ),
-                        ));
-                      },
                     ),
                   );
                 },

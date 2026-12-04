@@ -6,6 +6,7 @@ import '../providers/auth_provider.dart';
 import '../services/transfer_request_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/app_constants.dart';
+import '../widgets/modern_page_shell.dart';
 
 /// Approver queue: PI/API for junior transfers; SP/CP for PI/API/Sr. PI transfers.
 class PendingTransfersScreen extends StatefulWidget {
@@ -174,69 +175,174 @@ class _PendingTransfersScreenState extends State<PendingTransfersScreen> {
         ? 'Only SP/CP or other senior officers with multi-location access can review PI transfer requests.'
         : 'Only PI or API officers can review junior transfer requests.';
 
-    return Scaffold(
-      backgroundColor: AppColors.lightBg,
-      appBar: AppBar(
-        title: Text(
-          title,
-          style: GoogleFonts.poppins(
-            fontWeight: FontWeight.w700,
-            color: AppColors.navyDark,
-          ),
-        ),
-        backgroundColor: Colors.white,
-        elevation: 0,
-        iconTheme: const IconThemeData(color: AppColors.navyDark),
-        actions: [
+    return ModernPageShell(
+      title: title,
+      heroTitle: title,
+      heroSubtitle: isSenior
+          ? 'Review and approve PI, API, and Sr. PI transfer requests in your jurisdiction'
+          : 'Review and approve incoming junior transfer requests for your station',
+      heroIcon: Icons.pending_actions_rounded,
+      appBarActions: [
+        if (isApprover)
           IconButton(
+            tooltip: 'Refresh transfers',
             onPressed: _loading ? null : _load,
-            icon: const Icon(Icons.refresh_rounded),
+            icon: const Icon(
+              Icons.refresh_rounded,
+              color: AppColors.navyDark,
+            ),
           ),
-        ],
-      ),
-      body: !isApprover
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpacing.lg),
-                child: Text(
-                  deniedMessage,
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.poppins(color: AppColors.lightText),
+      ],
+      heroTrailing: isApprover && !_loading
+          ? Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.28),
+                ),
+              ),
+              child: Text(
+                '${_pending.length} Pending',
+                style: GoogleFonts.poppins(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
                 ),
               ),
             )
+          : null,
+      child: !isApprover
+          ? _buildStatusCard(
+              icon: Icons.lock_outline_rounded,
+              title: 'Access Restricted',
+              message: deniedMessage,
+            )
           : _loading
-              ? const Center(
-                  child: CircularProgressIndicator(color: AppColors.navyMid),
+              ? Container(
+                  padding: const EdgeInsets.symmetric(vertical: 48),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
+                  child: const Center(
+                    child: CircularProgressIndicator(color: AppColors.navyMid),
+                  ),
                 )
               : _pending.isEmpty
-                  ? Center(
-                      child: Text(
-                        emptyMessage,
-                        textAlign: TextAlign.center,
-                        style: GoogleFonts.poppins(
-                          color: AppColors.lightSubText,
-                          fontSize: 14,
-                        ),
-                      ),
+                  ? _buildStatusCard(
+                      icon: Icons.check_circle_outline_rounded,
+                      title: 'No Pending Transfers',
+                      message: emptyMessage,
                     )
-                  : ListView.separated(
-                      padding: const EdgeInsets.all(AppSpacing.lg),
-                      itemCount: _pending.length,
-                      separatorBuilder: (_, __) =>
-                          const SizedBox(height: AppSpacing.md),
-                      itemBuilder: (context, index) {
-                        final req = _pending[index];
-                        final busy = _processingId == req.id;
-                        return _RequestCard(
-                          request: req,
-                          busy: busy,
-                          action: _action,
-                          onApprove: () => _approve(req),
-                          onReject: () => _reject(req),
+                  : LayoutBuilder(
+                      builder: (context, constraints) {
+                        final isWide = constraints.maxWidth >= 720;
+                        if (!isWide) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: _pending
+                                .map(
+                                  (req) => Padding(
+                                    padding: const EdgeInsets.only(bottom: 12),
+                                    child: _buildCard(req),
+                                  ),
+                                )
+                                .toList(),
+                          );
+                        }
+
+                        final rows = <Widget>[];
+                        for (var i = 0; i < _pending.length; i += 2) {
+                          final left = _buildCard(_pending[i]);
+                          final right = i + 1 < _pending.length
+                              ? _buildCard(_pending[i + 1])
+                              : const SizedBox.shrink();
+                          rows.add(
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 14),
+                              child: IntrinsicHeight(
+                                child: Row(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Expanded(child: left),
+                                    const SizedBox(width: 14),
+                                    Expanded(child: right),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        }
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: rows,
                         );
                       },
                     ),
+    );
+  }
+
+  Widget _buildCard(TransferRequest req) {
+    final busy = _processingId == req.id;
+    return _RequestCard(
+      request: req,
+      busy: busy,
+      action: _action,
+      onApprove: () => _approve(req),
+      onReject: () => _reject(req),
+    );
+  }
+
+  Widget _buildStatusCard({
+    required IconData icon,
+    required String title,
+    required String message,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 24),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        children: [
+          Container(
+            width: 56,
+            height: 56,
+            decoration: BoxDecoration(
+              color: AppColors.navyMid.withValues(alpha: 0.08),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, size: 28, color: AppColors.navyMid),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: GoogleFonts.poppins(
+              fontSize: 15.5,
+              fontWeight: FontWeight.w700,
+              color: AppColors.navyDark,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: GoogleFonts.poppins(
+              color: AppColors.lightSubText,
+              fontSize: 13,
+              height: 1.45,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -259,87 +365,136 @@ class _RequestCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(AppSpacing.lg),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(color: AppColors.lightBorder),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.navyDark.withValues(alpha: 0.04),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            request.requestedByName,
-            style: GoogleFonts.poppins(
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-              color: AppColors.navyDark,
-            ),
+          Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: AppColors.navyMid.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(
+                  Icons.person_rounded,
+                  color: AppColors.navyDark,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      request.requestedByName,
+                      style: GoogleFonts.poppins(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.navyDark,
+                      ),
+                    ),
+                    Text(
+                      request.requestedByEmail,
+                      style: GoogleFonts.poppins(
+                        fontSize: 12,
+                        color: AppColors.lightSubText,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-          Text(
-            request.requestedByEmail,
-            style: GoogleFonts.poppins(
-              fontSize: 12,
-              color: AppColors.lightSubText,
-            ),
-          ),
-          const SizedBox(height: AppSpacing.md),
+          const SizedBox(height: 14),
+          const Divider(height: 1, color: Color(0xFFE2E8F0)),
+          const SizedBox(height: 12),
           _row('Current station', request.fromStationName),
           _row('Current rank', request.fromDesignation),
           _row('From district', request.fromDistrict),
-          const Divider(height: 24),
+          const Divider(height: 20, color: Color(0xFFE2E8F0)),
           _row('Target station', request.toStationName),
           _row('Target rank', request.toDesignation),
           _row('Target district', request.toDistrict),
           _row('Unit type', request.toUnitType),
           if (request.requesterNote.isNotEmpty)
             _row('Note', request.requesterNote),
-          const SizedBox(height: AppSpacing.md),
+          const SizedBox(height: 14),
           Row(
             children: [
               Expanded(
-                child: OutlinedButton(
-                  onPressed: busy ? null : onReject,
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.dangerRed,
-                  ),
-                  child: busy && action == 'reject'
-                      ? const SizedBox(
-                          height: 18,
-                          width: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : Text(
-                          'Reject',
-                          style: GoogleFonts.poppins(
-                            fontWeight: FontWeight.w600,
+                child: SizedBox(
+                  height: 42,
+                  child: OutlinedButton(
+                    onPressed: busy ? null : onReject,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.dangerRed,
+                      side: BorderSide(
+                        color: AppColors.dangerRed.withValues(alpha: 0.4),
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    child: busy && action == 'reject'
+                        ? const SizedBox(
+                            height: 18,
+                            width: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Text(
+                            'Reject',
+                            style: GoogleFonts.poppins(
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
-                        ),
+                  ),
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: ElevatedButton(
-                  onPressed: busy ? null : onApprove,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.navyMid,
+                child: SizedBox(
+                  height: 42,
+                  child: FilledButton(
+                    onPressed: busy ? null : onApprove,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.navyMid,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    child: busy && action == 'approve'
+                        ? const SizedBox(
+                            height: 18,
+                            width: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : Text(
+                            'Approve',
+                            style: GoogleFonts.poppins(
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white,
+                            ),
+                          ),
                   ),
-                  child: busy && action == 'approve'
-                      ? const SizedBox(
-                          height: 18,
-                          width: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : Text(
-                          'Approve',
-                          style: GoogleFonts.poppins(
-                            fontWeight: FontWeight.w600,
-                            color: Colors.white,
-                          ),
-                        ),
                 ),
               ),
             ],
