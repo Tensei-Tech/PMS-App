@@ -221,37 +221,15 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
         ),
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 960),
+            constraints: const BoxConstraints(maxWidth: 760),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _buildHeroHeaderBanner(isWide: isWide),
                 const SizedBox(height: 20),
-                if (isWide)
-                  IntrinsicHeight(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(
-                          flex: 3,
-                          child: _buildChangePasswordSection(auth),
-                        ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          flex: 2,
-                          child: _buildSecurityOverviewSection(
-                            auth,
-                            stretch: true,
-                          ),
-                        ),
-                      ],
-                    ),
-                  )
-                else ...[
-                  _buildChangePasswordSection(auth),
-                  const SizedBox(height: 18),
-                  _buildSecurityOverviewSection(auth, stretch: false),
-                ],
+                _buildChangePasswordSection(auth),
+                const SizedBox(height: 18),
+                _buildSecurityOverviewSection(auth, stretch: false),
               ],
             ),
           ),

@@ -102,44 +102,18 @@ class ProfileScreen extends StatelessWidget {
         ),
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 960),
+            constraints: const BoxConstraints(maxWidth: 760),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _buildHeroHeader(context, auth, isWide: isWide),
                 const SizedBox(height: 20),
-                if (isWide)
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        flex: 3,
-                        child: _buildPersonalInformationSection(auth),
-                      ),
-                      const SizedBox(width: 20),
-                      Expanded(
-                        flex: 2,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            _buildStationInformationSection(auth),
-                            if (_hasActions(auth)) ...[
-                              const SizedBox(height: 20),
-                              _buildActionsSection(context, auth),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ],
-                  )
-                else ...[
-                  _buildPersonalInformationSection(auth),
-                  const SizedBox(height: AppSpacing.lg),
-                  _buildStationInformationSection(auth),
-                  if (_hasActions(auth)) ...[
-                    const SizedBox(height: AppSpacing.xl),
-                    _buildActionsSection(context, auth),
-                  ],
+                _buildPersonalInformationSection(auth),
+                const SizedBox(height: AppSpacing.lg),
+                _buildStationInformationSection(auth),
+                if (_hasActions(auth)) ...[
+                  const SizedBox(height: AppSpacing.xl),
+                  _buildActionsSection(context, auth),
                 ],
                 const SizedBox(height: 24),
               ],

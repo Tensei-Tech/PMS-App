@@ -182,6 +182,7 @@ class _PendingTransfersScreenState extends State<PendingTransfersScreen> {
           ? 'Review and approve PI, API, and Sr. PI transfer requests in your jurisdiction'
           : 'Review and approve incoming junior transfer requests for your station',
       heroIcon: Icons.pending_actions_rounded,
+      maxWidth: 760,
       appBarActions: [
         if (isApprover)
           IconButton(
@@ -237,51 +238,16 @@ class _PendingTransfersScreenState extends State<PendingTransfersScreen> {
                       title: 'No Pending Transfers',
                       message: emptyMessage,
                     )
-                  : LayoutBuilder(
-                      builder: (context, constraints) {
-                        final isWide = constraints.maxWidth >= 720;
-                        if (!isWide) {
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: _pending
-                                .map(
-                                  (req) => Padding(
-                                    padding: const EdgeInsets.only(bottom: 12),
-                                    child: _buildCard(req),
-                                  ),
-                                )
-                                .toList(),
-                          );
-                        }
-
-                        final rows = <Widget>[];
-                        for (var i = 0; i < _pending.length; i += 2) {
-                          final left = _buildCard(_pending[i]);
-                          final right = i + 1 < _pending.length
-                              ? _buildCard(_pending[i + 1])
-                              : const SizedBox.shrink();
-                          rows.add(
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 14),
-                              child: IntrinsicHeight(
-                                child: Row(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    Expanded(child: left),
-                                    const SizedBox(width: 14),
-                                    Expanded(child: right),
-                                  ],
-                                ),
-                              ),
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: _pending
+                          .map(
+                            (req) => Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: _buildCard(req),
                             ),
-                          );
-                        }
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: rows,
-                        );
-                      },
+                          )
+                          .toList(),
                     ),
     );
   }

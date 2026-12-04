@@ -63,6 +63,7 @@ class _StationAdminPanelScreenState extends State<StationAdminPanelScreen> {
       heroSubtitle:
           'Review and approve registration requests for Constables, PSIs, and station staff under your command.',
       heroIcon: Icons.local_police_rounded,
+      maxWidth: 760,
       heroTrailing: _pendingCount > 0
           ? Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -100,7 +101,6 @@ class _StationAdminPanelScreenState extends State<StationAdminPanelScreen> {
           ),
           LayoutBuilder(
             builder: (context, constraints) {
-              final isWide = constraints.maxWidth >= 720;
               final approvalsCard = _buildCommandCard(
                 title: 'Station Staff Approvals (Pending)',
                 subtitle:
@@ -162,19 +162,6 @@ class _StationAdminPanelScreenState extends State<StationAdminPanelScreen> {
                   );
                 },
               );
-
-              if (isWide) {
-                return IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(child: approvalsCard),
-                      const SizedBox(width: 16),
-                      Expanded(child: auditCard),
-                    ],
-                  ),
-                );
-              }
 
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -47,7 +47,7 @@ class _AnalyticsPerformanceScreenState
       heroTitle: 'Crime Analytics & Performance',
       heroSubtitle: stationSubtitle,
       heroIcon: Icons.analytics_rounded,
-      maxWidth: 1040,
+      maxWidth: 820,
       appBarActions: [
         Padding(
           padding: const EdgeInsets.only(right: 12),
@@ -143,36 +143,12 @@ class _AnalyticsPerformanceScreenState
                 rateStr: disposalRate,
               ),
               const SizedBox(height: 16),
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final isWide = constraints.maxWidth >= 760;
-                  final categoryCard = _buildCategoryBreakdown(filteredRecords);
-                  final ioCard = _buildIoPerformanceSection(
-                    context,
-                    pendingCases: pendingCases,
-                    isSenior: isSenior,
-                  );
-
-                  if (isWide) {
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(child: categoryCard),
-                        const SizedBox(width: 16),
-                        Expanded(child: ioCard),
-                      ],
-                    );
-                  }
-
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      categoryCard,
-                      const SizedBox(height: 16),
-                      ioCard,
-                    ],
-                  );
-                },
+              _buildCategoryBreakdown(filteredRecords),
+              const SizedBox(height: 16),
+              _buildIoPerformanceSection(
+                context,
+                pendingCases: pendingCases,
+                isSenior: isSenior,
               ),
               const SizedBox(height: 16),
             ],

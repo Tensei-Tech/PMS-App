@@ -277,7 +277,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         physics: const BouncingScrollPhysics(),
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1080),
+            constraints: const BoxConstraints(maxWidth: 760),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -416,41 +416,14 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   ),
                 ),
 
-                if (isWide)
-                  Column(
-                    children: [
-                      IntrinsicHeight(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(child: cards[0]),
-                            const SizedBox(width: 14),
-                            Expanded(child: cards[1]),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      IntrinsicHeight(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(child: cards[2]),
-                            const SizedBox(width: 14),
-                            Expanded(child: cards[3]),
-                          ],
-                        ),
-                      ),
+                Column(
+                  children: [
+                    for (var i = 0; i < cards.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 12),
+                      cards[i],
                     ],
-                  )
-                else
-                  Column(
-                    children: [
-                      for (var i = 0; i < cards.length; i++) ...[
-                        if (i > 0) const SizedBox(height: 10),
-                        cards[i],
-                      ],
-                    ],
-                  ),
+                  ],
+                ),
               ],
             ),
           ),

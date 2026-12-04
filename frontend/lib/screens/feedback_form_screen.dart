@@ -155,7 +155,6 @@ class _FeedbackFormScreenState extends State<FeedbackFormScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final isWide = MediaQuery.of(context).size.width >= 800;
 
     final officerCard = _buildSectionCard(
       title: 'Officer Information',
@@ -335,25 +334,17 @@ class _FeedbackFormScreenState extends State<FeedbackFormScreen> {
       heroSubtitle:
           'Help us improve the system by sharing your thoughts or reporting issues',
       heroIcon: Icons.rate_review_rounded,
+      maxWidth: 760,
       child: Form(
         key: _formKey,
-        child: isWide
-            ? Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(flex: 2, child: officerCard),
-                  const SizedBox(width: 16),
-                  Expanded(flex: 3, child: feedbackCard),
-                ],
-              )
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  officerCard,
-                  const SizedBox(height: 16),
-                  feedbackCard,
-                ],
-              ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            officerCard,
+            const SizedBox(height: 16),
+            feedbackCard,
+          ],
+        ),
       ),
     );
   }

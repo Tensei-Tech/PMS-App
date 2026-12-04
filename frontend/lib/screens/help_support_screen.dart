@@ -81,8 +81,6 @@ class HelpSupportScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isWide = MediaQuery.of(context).size.width >= 760;
-
     final supportTiles = [
       _buildSupportTile(
         icon: Icons.email_rounded,
@@ -145,6 +143,7 @@ class HelpSupportScreen extends StatelessWidget {
       heroSubtitle:
           'Our dedicated technical support team is available 24/7 to assist you',
       heroIcon: Icons.support_agent_rounded,
+      maxWidth: 760,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -154,34 +153,14 @@ class HelpSupportScreen extends StatelessWidget {
                 'Reach out to our technical team through any channel below',
             icon: Icons.contact_support_rounded,
             accentColor: AppColors.navyMid,
-            child: isWide
-                ? Column(
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(child: supportTiles[0]),
-                          const SizedBox(width: 12),
-                          Expanded(child: supportTiles[1]),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(child: supportTiles[2]),
-                          const SizedBox(width: 12),
-                          Expanded(child: supportTiles[3]),
-                        ],
-                      ),
-                    ],
-                  )
-                : Column(
-                    children: [
-                      for (var i = 0; i < supportTiles.length; i++) ...[
-                        if (i > 0) const SizedBox(height: AppSpacing.sm),
-                        supportTiles[i],
-                      ],
-                    ],
-                  ),
+            child: Column(
+              children: [
+                for (var i = 0; i < supportTiles.length; i++) ...[
+                  if (i > 0) const SizedBox(height: AppSpacing.sm),
+                  supportTiles[i],
+                ],
+              ],
+            ),
           ),
           const SizedBox(height: AppSpacing.xl),
           Center(

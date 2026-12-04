@@ -179,6 +179,7 @@ class _StationAccessGrantsScreenState extends State<StationAccessGrantsScreen> {
       heroSubtitle:
           'Grant station-wide access to case lists, pending reports, monthly summaries, and IO-wise views for officers at your home station.',
       heroIcon: Icons.admin_panel_settings_rounded,
+      maxWidth: 760,
       heroTrailing: isApprover && _officers.isNotEmpty
           ? Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -364,50 +365,16 @@ class _StationAccessGrantsScreenState extends State<StationAccessGrantsScreen> {
                 else if (filtered.isEmpty)
                   _buildEmptyState()
                 else
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      final isWide = constraints.maxWidth >= 720;
-                      if (!isWide) {
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: filtered
-                              .map(
-                                (officer) => Padding(
-                                  padding: const EdgeInsets.only(bottom: 12),
-                                  child: _buildOfficerCard(officer),
-                                ),
-                              )
-                              .toList(),
-                        );
-                      }
-
-                      final rows = <Widget>[];
-                      for (var i = 0; i < filtered.length; i += 2) {
-                        final left = _buildOfficerCard(filtered[i]);
-                        final right = i + 1 < filtered.length
-                            ? _buildOfficerCard(filtered[i + 1])
-                            : const SizedBox.shrink();
-                        rows.add(
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 14),
-                            child: IntrinsicHeight(
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Expanded(child: left),
-                                  const SizedBox(width: 14),
-                                  Expanded(child: right),
-                                ],
-                              ),
-                            ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: filtered
+                        .map(
+                          (officer) => Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: _buildOfficerCard(officer),
                           ),
-                        );
-                      }
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: rows,
-                      );
-                    },
+                        )
+                        .toList(),
                   ),
               ],
             ),

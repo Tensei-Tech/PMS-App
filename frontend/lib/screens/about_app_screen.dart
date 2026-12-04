@@ -82,13 +82,12 @@ class AboutAppScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isWide = MediaQuery.of(context).size.width >= 820;
-
     return ModernPageShell(
       title: 'About PMS',
       heroTitle: 'PMS — Police Management System',
       heroSubtitle: 'Built for those who serve.',
       heroIcon: Icons.shield_outlined,
+      maxWidth: 760,
       heroTrailing: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
@@ -110,71 +109,29 @@ class AboutAppScreen extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (isWide)
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  flex: 3,
-                  child: _buildSectionCard(
-                    title: 'App Overview',
-                    subtitle: 'Developer, version and contact details',
-                    icon: Icons.info_outline_rounded,
-                    accentColor: AppColors.navyMid,
-                    child: _buildInfoList(context),
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  flex: 2,
-                  child: Column(
-                    children: [
-                      _buildSectionCard(
-                        title: "What's Inside",
-                        subtitle: 'Core capabilities and officer modules',
-                        icon: Icons.auto_awesome_rounded,
-                        accentColor: AppColors.navyMid,
-                        child: _buildFeaturesGrid(),
-                      ),
-                      const SizedBox(height: 16),
-                      _buildSectionCard(
-                        title: 'Connect With Us',
-                        subtitle:
-                            'Visit our official portal and social channels',
-                        icon: Icons.share_rounded,
-                        accentColor: AppColors.infoBlue,
-                        child: Center(child: _buildSocialLinks(context)),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            )
-          else ...[
-            _buildSectionCard(
-              title: 'App Overview',
-              subtitle: 'Developer, version and contact details',
-              icon: Icons.info_outline_rounded,
-              accentColor: AppColors.navyMid,
-              child: _buildInfoList(context),
-            ),
-            const SizedBox(height: 16),
-            _buildSectionCard(
-              title: "What's Inside",
-              subtitle: 'Core capabilities and officer modules',
-              icon: Icons.auto_awesome_rounded,
-              accentColor: AppColors.navyMid,
-              child: _buildFeaturesGrid(),
-            ),
-            const SizedBox(height: 16),
-            _buildSectionCard(
-              title: 'Connect With Us',
-              subtitle: 'Visit our official portal and social channels',
-              icon: Icons.share_rounded,
-              accentColor: AppColors.infoBlue,
-              child: Center(child: _buildSocialLinks(context)),
-            ),
-          ],
+          _buildSectionCard(
+            title: 'App Overview',
+            subtitle: 'Developer, version and contact details',
+            icon: Icons.info_outline_rounded,
+            accentColor: AppColors.navyMid,
+            child: _buildInfoList(context),
+          ),
+          const SizedBox(height: 16),
+          _buildSectionCard(
+            title: "What's Inside",
+            subtitle: 'Core capabilities and officer modules',
+            icon: Icons.auto_awesome_rounded,
+            accentColor: AppColors.navyMid,
+            child: _buildFeaturesGrid(),
+          ),
+          const SizedBox(height: 16),
+          _buildSectionCard(
+            title: 'Connect With Us',
+            subtitle: 'Visit our official portal and social channels',
+            icon: Icons.share_rounded,
+            accentColor: AppColors.infoBlue,
+            child: Center(child: _buildSocialLinks(context)),
+          ),
           const SizedBox(height: 20),
           Center(child: _buildFooter()),
         ],

@@ -23,85 +23,43 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
     final l10n = AppLocalizations.of(context)!;
     final settings = context.watch<SettingsProvider>();
 
-    final isWide = MediaQuery.of(context).size.width >= 760;
-
     return ModernPageShell(
       title: l10n.appSettings,
       heroTitle: 'App Configuration & Preferences',
       heroSubtitle:
           'Customize font sizing, system localization, and interface preferences',
       heroIcon: Icons.tune_rounded,
+      maxWidth: 760,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (isWide)
-            IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                    child: SettingsSectionCard(
-                      title: l10n.appTitle,
-                      icon: Icons.text_fields_rounded,
-                      accent: AppColors.navyMid,
-                      children: [
-                        SettingsListTile(
-                          title: l10n.fontSize,
-                          value: _fontSizeLabel(settings.fontSize),
-                          icon: Icons.format_size_rounded,
-                          onTap: () => _showFontSizePicker(context, settings),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: SettingsSectionCard(
-                      title: l10n.appLanguage,
-                      icon: Icons.language_rounded,
-                      accent: AppColors.cyanDark,
-                      children: [
-                        SettingsListTile(
-                          title: l10n.appLanguage,
-                          value: settings.language,
-                          icon: Icons.translate_rounded,
-                          onTap: () => _showLanguagePicker(context, settings),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+          SettingsSectionCard(
+            title: l10n.appTitle,
+            icon: Icons.text_fields_rounded,
+            accent: AppColors.navyMid,
+            children: [
+              SettingsListTile(
+                title: l10n.fontSize,
+                value: _fontSizeLabel(settings.fontSize),
+                icon: Icons.format_size_rounded,
+                onTap: () => _showFontSizePicker(context, settings),
               ),
-            )
-          else ...[
-            SettingsSectionCard(
-              title: l10n.appTitle,
-              icon: Icons.text_fields_rounded,
-              accent: AppColors.navyMid,
-              children: [
-                SettingsListTile(
-                  title: l10n.fontSize,
-                  value: _fontSizeLabel(settings.fontSize),
-                  icon: Icons.format_size_rounded,
-                  onTap: () => _showFontSizePicker(context, settings),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            SettingsSectionCard(
-              title: l10n.appLanguage,
-              icon: Icons.language_rounded,
-              accent: AppColors.cyanDark,
-              children: [
-                SettingsListTile(
-                  title: l10n.appLanguage,
-                  value: settings.language,
-                  icon: Icons.translate_rounded,
-                  onTap: () => _showLanguagePicker(context, settings),
-                ),
-              ],
-            ),
-          ],
+            ],
+          ),
+          const SizedBox(height: 16),
+          SettingsSectionCard(
+            title: l10n.appLanguage,
+            icon: Icons.language_rounded,
+            accent: AppColors.cyanDark,
+            children: [
+              SettingsListTile(
+                title: l10n.appLanguage,
+                value: settings.language,
+                icon: Icons.translate_rounded,
+                onTap: () => _showLanguagePicker(context, settings),
+              ),
+            ],
+          ),
           const SizedBox(height: 16),
           _buildSystemInfoCard(),
         ],
