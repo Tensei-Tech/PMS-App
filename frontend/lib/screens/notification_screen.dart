@@ -185,7 +185,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
                               vertical: 2,
                             ),
                             decoration: BoxDecoration(
-                              color: const Color(0xFFE8F1FC),
+                              color: const Color(0xFFFEE2E2),
                               borderRadius:
                                   BorderRadius.circular(AppRadius.full),
                             ),
@@ -194,7 +194,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
                               style: GoogleFonts.poppins(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,
-                                color: const Color(0xFF1976D2),
+                                color: const Color(0xFFDC2626),
                               ),
                             ),
                           ),
