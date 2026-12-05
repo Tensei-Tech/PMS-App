@@ -1317,7 +1317,11 @@ class DynamicControlFactory extends StatelessWidget {
         onChanged: onChanged,
         readOnly: readOnly,
         labelWidget: const SizedBox.shrink(),
-        decoration: _inputDecoration(hint: 'Select ${fieldDef.fieldLabel}'),
+        // One line of hint: the box keeps room for it even once something
+        // is picked, so a hint wrapping in a narrow column made the box
+        // taller than the ones beside it (Post Mortem: Preserve)
+        decoration: _inputDecoration(hint: 'Select ${fieldDef.fieldLabel}')
+            .copyWith(hintMaxLines: 1),
         dense: dense,
       ),
     );
@@ -1460,7 +1464,8 @@ class DynamicControlFactory extends StatelessWidget {
     // field_config {"layout": "part_of", "source": "<list key>", "part":
     // "<tab>", "title_field": "<child key>"}: the source list's cards with
     // only the fields whose field_config 'tab' is that part, in this field's
-    // own section (tab); the answers stay on the source list's rows
+    // own section (tab); the answers stay on the source list's rows. Its
+    // own "card_columns" sets the fields per line (else the list's).
     if (fieldDef.fieldConfig?['layout']?.toString() == 'part_of') {
       final src = fieldDef.fieldConfig?['source']?.toString() ?? '';
       final part = fieldDef.fieldConfig?['part']?.toString() ?? '';
@@ -1479,6 +1484,10 @@ class DynamicControlFactory extends StatelessWidget {
         formValues: formValues,
         partOnly: true,
         titleFieldKey: fieldDef.fieldConfig?['title_field']?.toString(),
+        cardColumns: switch (fieldDef.fieldConfig?['card_columns']) {
+          final num n => n.toInt(),
+          _ => null,
+        },
         onChanged: (rows) => onMultiFieldChanged?.call({src: rows}),
       );
     }
