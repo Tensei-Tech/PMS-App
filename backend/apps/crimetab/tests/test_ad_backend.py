@@ -30,7 +30,8 @@ def _seed_ad_public_data():
                  '0162_ad_registration_year_io_and_sdm_acp', '0164_ad_identity_and_pm_labels',
                  '0165_ad_unknown_deceased_in_deceased_details', '0166_ad_pm_report',
                  '0167_ad_yes_no_to_checkboxes', '0168_ad_deceased_and_inquiry_card',
-                 '0173_ad_deceased_person_list'):
+                 '0173_ad_deceased_person_list', '0266_deceased_no_pan_religion_list',
+                 '0267_post_mortem_one_line', '0268_pm_report_received'):
         importlib.import_module(f'apps.crimetab.migrations.{name}').forwards(django_apps, None)
 
 
@@ -169,7 +170,7 @@ class AdBackendTests(TestCase):
             setting_value='TEST_Open')
         self.create({'ad_persons': [{'ad_cause_of_death': 'Other', 'ad_cause_of_death_other': 'TEST fall'}]})
         item = self.list().data['results'][0]
-        self.assertEqual(item['card_rows'], [['Deceased Person Cause of Death / Deceased Person Other Cause (type)',
+        self.assertEqual(item['card_rows'], [['Deceased Person Cause of Death / Deceased Person Other Cause',
                                               'Other\nTEST fall']])
         self.assertEqual(item['status_label'], 'TEST_Open')
 

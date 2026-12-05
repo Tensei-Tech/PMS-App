@@ -110,9 +110,11 @@ class CaseRecordSerializer(serializers.ModelSerializer):
         return value or ''
 
     def validate_created_by(self, value):
+        # The creator decides who may edit or delete a case, so an edit
+        # never changes it.
+        if self.instance and self.instance.created_by:
+            return self.instance.created_by
         if not value or not str(value).strip():
-            if self.instance and self.instance.created_by:
-                return self.instance.created_by
             request = self.context.get('request')
             if request and hasattr(request, 'user'):
                 uid = getattr(request.user, 'uid', getattr(request.user, 'id', ''))

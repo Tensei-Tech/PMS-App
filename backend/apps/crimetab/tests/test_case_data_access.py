@@ -113,12 +113,82 @@ class CaseDataAccessTests(TestCase):
         self.assertEqual(client.patch(f'/api/road-accident/{self.acc_b.id}/', {'station_name': 'Station A'},
                                       format='json').status_code, 404)
 
-    # ── District role ────────────────────────────────────────────────────────
-    def test_district_role_sees_every_station(self):
+    # ── District / state roles ───────────────────────────────────────────────
+    def _place_in_districts(self):
+        """Station A is in Nagpur, Station B in Pune; the district admin is Nagpur's."""
+        from apps.stations.models import PoliceStation
+        PoliceStation.objects.create(station_id='PS-A', station_name='Station A', district_name='Nagpur')
+        PoliceStation.objects.create(station_id='PS-B', station_name='Station B', district_name='Pune')
+        self.district.district = 'Nagpur'
+        self.district.station_name = ''
+        self.district.save()
+        cache.clear()  # the auth layer caches the profile briefly
+
+    def test_district_admin_sees_only_their_district(self):
+        self._place_in_districts()
         client = self._client(self.district)
-        ids = sorted(c['id'] for c in client.get('/api/cases/').json()['results'])
+        # The app sends 'ALL' for an admin without a station of their own.
+        for params in ({}, {'station_name': 'ALL'}):
+            ids = sorted(c['id'] for c in client.get('/api/cases/', params).json()['results'])
+            self.assertEqual(ids, ['case-a'], params)
+        self.assertEqual(client.get(f'/api/cases/{self.case_a.id}/').status_code, 200)
+        self.assertEqual(client.get(f'/api/cases/{self.case_b.id}/').status_code, 404)
+        self.assertEqual(client.get(f'/api/road-accident/{self.acc_b.id}/').status_code, 404)
+        # Another district's station by parameter shows nothing.
+        self.assertEqual(client.get('/api/cases/', {'station_name': 'Station B'}).json()['results'], [])
+
+    def test_district_admin_sees_cases_of_officers_posted_in_their_district(self):
+        """A city has no station list yet: stations of officers posted there count."""
+        self.district.district = 'Pune City'
+        self.district.station_name = ''
+        self.district.save()
+        self.officer_b.district = 'Pune City'
+        self.officer_b.save()
+        cache.clear()
+        ids = sorted(c['id'] for c in self._client(self.district).get('/api/cases/').json()['results'])
+        self.assertEqual(ids, ['case-b'])
+
+    def test_city_admin_sees_only_their_city(self):
+        """A city admin sees the stations of their city (kept in 'district'), not the district around it."""
+        from apps.stations.models import PoliceStation
+        PoliceStation.objects.create(station_id='PS-A', station_name='Station A', district_name='Pune City')
+        PoliceStation.objects.create(station_id='PS-B', station_name='Station B', district_name='Pune')
+        city = OfficerProfile.objects.create(uid='city-1', email='city-1@x.in', name='city-1', station_name='',
+                                             role_id='city_admin', district='Pune City', account_status='active')
+        client = self._client(city)
+        for params in ({}, {'station_name': 'ALL'}):
+            ids = sorted(c['id'] for c in client.get('/api/cases/', params).json()['results'])
+            self.assertEqual(ids, ['case-a'], params)
+        self.assertEqual(client.get(f'/api/cases/{self.case_b.id}/').status_code, 404)
+        self.assertEqual(client.get(f'/api/road-accident/{self.acc_b.id}/').status_code, 404)
+
+    def test_division_admin_sees_only_their_division(self):
+        """A division admin sees the stations of their sub-division, not the rest of the district."""
+        self._place_in_districts()
+        CaseRecord.objects.create(id='case-c', module_key='murder', title='CASE OF C',
+                                  case_number='CR/C', station_name='Station C')
+        division = OfficerProfile.objects.create(
+            uid='div-1', email='div-1@x.in', name='div-1', station_name='', role_id='division_admin',
+            district='Nagpur', division_name='Nagpur Rural', account_status='active',
+            additional_stations=['Station A', 'Station C'])
+        client = self._client(division)
+        for params in ({}, {'station_name': 'ALL'}):
+            ids = sorted(c['id'] for c in client.get('/api/cases/', params).json()['results'])
+            self.assertEqual(ids, ['case-a', 'case-c'], params)
+        self.assertEqual(client.get(f'/api/cases/{self.case_b.id}/').status_code, 404)
+        self.assertEqual(client.get('/api/cases/', {'station_name': 'Station B'}).json()['results'], [])
+
+    def test_district_admin_without_a_district_sees_nothing(self):
+        self.district.station_name = ''
+        self.district.save()
+        cache.clear()
+        self.assertEqual(self._client(self.district).get('/api/cases/').json()['results'], [])
+
+    def test_state_admin_sees_every_station(self):
+        state = self._officer('state-1', '', role='state_super_admin')
+        client = self._client(state)
+        ids = sorted(c['id'] for c in client.get('/api/cases/', {'station_name': 'ALL'}).json()['results'])
         self.assertEqual(ids, ['case-a', 'case-b'])
-        self.assertEqual(client.get(f'/api/cases/{self.case_b.id}/').status_code, 200)
         self.assertEqual(client.get(f'/api/road-accident/{self.acc_b.id}/').status_code, 200)
 
     # ── Still public ─────────────────────────────────────────────────────────

@@ -54,16 +54,20 @@ ChangeNotifierProxyProvider<AuthProvider, T>
     update: (_, auth, provider) {
       final p = provider ?? create();
       if (auth.isSessionActive && auth.uid.isNotEmpty) {
-        final station = auth.activeStation.isNotEmpty
-            ? auth.activeStation
-            : (auth.district.isNotEmpty ? auth.district : 'ALL');
+        // An admin without a station of their own (district, city, state)
+        // sees every station the backend allows them: the backend limits
+        // that to their district / city. A district name is not a station,
+        // so sending it as one would hide every case.
+        final station =
+            auth.activeStation.isNotEmpty ? auth.activeStation : 'ALL';
         p.setStationContext(
           stationId: station,
           uid: auth.uid,
           visibilityMode: CaseVisibility.resolveFor(auth),
+          stationIsOwn: auth.activeStation.isNotEmpty,
         );
       } else if (!auth.isSessionActive) {
-        p.clearStationContext(clearRecords: false);
+        p.clearStationContext(clearRecords: true);
       }
       return p;
     },

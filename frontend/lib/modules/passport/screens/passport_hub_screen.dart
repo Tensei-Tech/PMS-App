@@ -19,6 +19,7 @@ import '../../../utils/excel_export_helper.dart';
 import '../../../utils/pdf_unicode_fonts.dart';
 import '../../../utils/translation_helper.dart';
 import '../../../widgets/module_hub_screen_app_bar.dart';
+import '../../../widgets/modern_date_filter_calendar.dart';
 import '../../../widgets/sub_tab_host.dart';
 
 class PassportGroup {
@@ -88,35 +89,11 @@ class _PassportHubScreenState extends State<PassportHubScreen> {
 
   // ── Date Filter Helpers ───────────────────────────────────────────────────
 
-  void _applyDatePreset(String label, DateTimeRange? range) {
-    setState(() {
-      _datePresetLabel = range == null ? null : label;
-      _selectedDateRange = range;
-    });
-  }
-
   void _clearDateFilter() {
     setState(() {
       _datePresetLabel = null;
       _selectedDateRange = null;
     });
-  }
-
-  Future<void> _pickCustomDateRange() async {
-    final now = DateTime.now();
-    final picked = await showDateRangePicker(
-      context: context,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(now.year + 2),
-      initialDateRange: _selectedDateRange,
-    );
-    if (picked != null) {
-      setState(() {
-        _selectedDateRange = picked;
-        _datePresetLabel =
-            '${DateFormat('dd MMM').format(picked.start)} – ${DateFormat('dd MMM yyyy').format(picked.end)}';
-      });
-    }
   }
 
   // ── Record Grouping & Filtering ──────────────────────────────────────────
@@ -507,230 +484,20 @@ class _PassportHubScreenState extends State<PassportHubScreen> {
   // ── Date Preset Menu Widget ───────────────────────────────────────────────
 
   Widget _buildDateFilterMenu(BuildContext context, {bool isNarrow = false}) {
-    final hasFilter = _selectedDateRange != null;
-    final now = DateTime.now();
-
-    return PopupMenuButton<String>(
-      tooltip: TranslationHelper.translate(context, 'Filter by Date'),
-      onSelected: (val) {
-        switch (val) {
-          case 'all':
-            _clearDateFilter();
-            break;
-          case 'under_1_month':
-            _applyDatePreset(
-              'Under 1 month',
-              DateTimeRange(
-                start: now.subtract(const Duration(days: 30)),
-                end: now,
-              ),
-            );
-            break;
-          case '1_to_3_months':
-            _applyDatePreset(
-              '1 to 3 months',
-              DateTimeRange(
-                start: now.subtract(const Duration(days: 90)),
-                end: now.subtract(const Duration(days: 30)),
-              ),
-            );
-            break;
-          case '3_to_6_months':
-            _applyDatePreset(
-              '3 to 6 months',
-              DateTimeRange(
-                start: now.subtract(const Duration(days: 180)),
-                end: now.subtract(const Duration(days: 90)),
-              ),
-            );
-            break;
-          case '6_to_12_months':
-            _applyDatePreset(
-              '6 to 12 months',
-              DateTimeRange(
-                start: now.subtract(const Duration(days: 365)),
-                end: now.subtract(const Duration(days: 180)),
-              ),
-            );
-            break;
-          case 'more_than_1_year':
-            _applyDatePreset(
-              'More than 1 year',
-              DateTimeRange(
-                start: DateTime(2000),
-                end: now.subtract(const Duration(days: 365)),
-              ),
-            );
-            break;
-          case 'under_3_months_total':
-            _applyDatePreset(
-              'Under 3 months (Total)',
-              DateTimeRange(
-                start: now.subtract(const Duration(days: 90)),
-                end: now,
-              ),
-            );
-            break;
-          case 'custom':
-            _pickCustomDateRange();
-            break;
-        }
+    return ModernDateFilterCalendar(
+      selectedDateRange: _selectedDateRange,
+      datePresetLabel: _datePresetLabel,
+      onDateRangeChanged: (range) {
+        setState(() {
+          _selectedDateRange = range;
+          if (range == null) _datePresetLabel = null;
+        });
       },
-      itemBuilder: (ctx) => [
-        PopupMenuItem(
-          value: 'all',
-          child: Row(
-            children: [
-              Icon(
-                _selectedDateRange == null
-                    ? Icons.check_circle_rounded
-                    : Icons.circle_outlined,
-                size: 16,
-                color: _selectedDateRange == null
-                    ? AppColors.navyMid
-                    : AppColors.lightSubText,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                TranslationHelper.translate(ctx, 'All Dates'),
-                style: GoogleFonts.poppins(
-                  fontSize: 13,
-                  fontWeight: _selectedDateRange == null
-                      ? FontWeight.w600
-                      : FontWeight.w500,
-                  color: AppColors.navyDark,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const PopupMenuDivider(),
-        _buildDateMenuItem(
-          ctx,
-          value: 'under_1_month',
-          label: 'Under 1 month',
-        ),
-        _buildDateMenuItem(
-          ctx,
-          value: '1_to_3_months',
-          label: '1 to 3 months',
-        ),
-        _buildDateMenuItem(
-          ctx,
-          value: '3_to_6_months',
-          label: '3 to 6 months',
-        ),
-        _buildDateMenuItem(
-          ctx,
-          value: '6_to_12_months',
-          label: '6 to 12 months',
-        ),
-        _buildDateMenuItem(
-          ctx,
-          value: 'more_than_1_year',
-          label: 'More than 1 year',
-        ),
-        _buildDateMenuItem(
-          ctx,
-          value: 'under_3_months_total',
-          label: 'Under 3 months (Total)',
-        ),
-        const PopupMenuDivider(),
-        PopupMenuItem(
-          value: 'custom',
-          child: Row(
-            children: [
-              const Icon(
-                Icons.date_range_rounded,
-                size: 16,
-                color: AppColors.navyMid,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                TranslationHelper.translate(ctx, 'Custom Date Range...'),
-                style: GoogleFonts.poppins(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.navyMid,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-      child: Container(
-        height: 38,
-        padding: EdgeInsets.symmetric(horizontal: isNarrow ? 8 : 10),
-        decoration: BoxDecoration(
-          color: hasFilter ? const Color(0xFFEFF6FF) : Colors.white,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color:
-                hasFilter ? const Color(0xFF3B82F6) : const Color(0xFFCBD5E1),
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.calendar_month_rounded,
-              size: isNarrow ? 14 : 16,
-              color:
-                  hasFilter ? const Color(0xFF1E40AF) : AppColors.lightSubText,
-            ),
-            SizedBox(width: isNarrow ? 4 : 6),
-            Text(
-              _datePresetLabel ??
-                  TranslationHelper.translate(context, 'Date Filter'),
-              style: GoogleFonts.poppins(
-                fontSize: isNarrow ? 11 : 12,
-                fontWeight: hasFilter ? FontWeight.w600 : FontWeight.w500,
-                color: hasFilter ? const Color(0xFF1E40AF) : AppColors.navyDark,
-              ),
-            ),
-            if (hasFilter) ...[
-              const SizedBox(width: 4),
-              InkWell(
-                onTap: _clearDateFilter,
-                child: const Icon(Icons.close_rounded,
-                    size: 14, color: Color(0xFFDC2626)),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  PopupMenuItem<String> _buildDateMenuItem(
-    BuildContext context, {
-    required String value,
-    required String label,
-  }) {
-    final isSelected = _datePresetLabel == label;
-
-    return PopupMenuItem<String>(
-      value: value,
-      child: Row(
-        children: [
-          Icon(
-            isSelected ? Icons.check_circle_rounded : Icons.circle_outlined,
-            size: 16,
-            color: isSelected ? AppColors.navyMid : AppColors.lightSubText,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              TranslationHelper.translate(context, label),
-              style: GoogleFonts.poppins(
-                fontSize: 13,
-                fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                color: isSelected ? AppColors.navyMid : AppColors.navyDark,
-              ),
-            ),
-          ),
-        ],
-      ),
+      onPresetLabelChanged: (preset) {
+        setState(() {
+          _datePresetLabel = preset;
+        });
+      },
     );
   }
 
@@ -904,11 +671,11 @@ class _PassportHubScreenState extends State<PassportHubScreen> {
                       horizontalMargin: isPhone ? 8 : 24,
                       columnSpacing: isPhone ? 10 : 28,
                       headingRowColor:
-                          WidgetStateProperty.all(const Color(0xFFF8FAFC)),
+                          WidgetStateProperty.all(AppColors.navyMid),
                       headingTextStyle: GoogleFonts.poppins(
                         fontSize: isPhone ? 11 : 12,
                         fontWeight: FontWeight.w700,
-                        color: AppColors.navyDark,
+                        color: Colors.white,
                       ),
                       dataRowMinHeight: isPhone ? 48 : 52,
                       dataRowMaxHeight: isPhone ? 56 : 64,
@@ -920,22 +687,45 @@ class _PassportHubScreenState extends State<PassportHubScreen> {
                         DataColumn(
                           label: Text(
                             TranslationHelper.translate(context, 'Month'),
+                            style: GoogleFonts.poppins(
+                              fontSize: isPhone ? 11 : 12,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
                           ),
                         ),
                         if (showTotal)
                           DataColumn(
                             label: Text(
-                                TranslationHelper.translate(context, 'Total')),
+                              TranslationHelper.translate(context, 'Total'),
+                              style: GoogleFonts.poppins(
+                                fontSize: isPhone ? 11 : 12,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                            ),
                           ),
                         if (showVerified)
                           DataColumn(
-                            label: Text(TranslationHelper.translate(
-                                context, 'Verified')),
+                            label: Text(
+                              TranslationHelper.translate(context, 'Verified'),
+                              style: GoogleFonts.poppins(
+                                fontSize: isPhone ? 11 : 12,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                            ),
                           ),
                         if (showPending)
                           DataColumn(
-                            label: Text(TranslationHelper.translate(
-                                context, 'Pending')),
+                            label: Text(
+                              TranslationHelper.translate(context, 'Pending'),
+                              style: GoogleFonts.poppins(
+                                fontSize: isPhone ? 11 : 12,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                            ),
                           ),
                       ],
                       rows: groups.map((g) {
@@ -988,94 +778,31 @@ class _PassportHubScreenState extends State<PassportHubScreen> {
                             ),
                             if (showTotal)
                               DataCell(
-                                Container(
-                                  padding: EdgeInsets.symmetric(
-                                      horizontal: isPhone ? 6 : 10,
-                                      vertical: isPhone ? 4 : 5),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFEFF6FF),
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(
-                                        color: const Color(0xFFBFDBFE)),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(Icons.inventory_2_outlined,
-                                          size: isPhone ? 12 : 14,
-                                          color: const Color(0xFF1D4ED8)),
-                                      SizedBox(width: isPhone ? 4 : 6),
-                                      Text(
-                                        '${g.totalCount}',
-                                        style: GoogleFonts.poppins(
-                                          fontSize: isPhone ? 11 : 12,
-                                          fontWeight: FontWeight.w700,
-                                          color: const Color(0xFF1D4ED8),
-                                        ),
-                                      ),
-                                    ],
+                                Text(
+                                  '${g.totalCount}',
+                                  style: GoogleFonts.poppins(
+                                    fontSize: isPhone ? 11 : 12,
+                                    fontWeight: FontWeight.w700,
                                   ),
                                 ),
                               ),
                             if (showVerified)
                               DataCell(
-                                Container(
-                                  padding: EdgeInsets.symmetric(
-                                      horizontal: isPhone ? 6 : 10,
-                                      vertical: isPhone ? 4 : 5),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFECFDF5),
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(
-                                        color: const Color(0xFFA7F3D0)),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(Icons.check_circle_rounded,
-                                          size: isPhone ? 12 : 14,
-                                          color: const Color(0xFF047857)),
-                                      SizedBox(width: isPhone ? 4 : 6),
-                                      Text(
-                                        '${g.verifiedCount}',
-                                        style: GoogleFonts.poppins(
-                                          fontSize: isPhone ? 11 : 12,
-                                          fontWeight: FontWeight.w700,
-                                          color: const Color(0xFF047857),
-                                        ),
-                                      ),
-                                    ],
+                                Text(
+                                  '${g.verifiedCount}',
+                                  style: GoogleFonts.poppins(
+                                    fontSize: isPhone ? 11 : 12,
+                                    fontWeight: FontWeight.w700,
                                   ),
                                 ),
                               ),
                             if (showPending)
                               DataCell(
-                                Container(
-                                  padding: EdgeInsets.symmetric(
-                                      horizontal: isPhone ? 6 : 10,
-                                      vertical: isPhone ? 4 : 5),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFFFFBEB),
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(
-                                        color: const Color(0xFFFDE68A)),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(Icons.hourglass_top_rounded,
-                                          size: isPhone ? 12 : 14,
-                                          color: const Color(0xFFD97706)),
-                                      SizedBox(width: isPhone ? 4 : 6),
-                                      Text(
-                                        '${g.pendingCount}',
-                                        style: GoogleFonts.poppins(
-                                          fontSize: isPhone ? 11 : 12,
-                                          fontWeight: FontWeight.w700,
-                                          color: const Color(0xFFD97706),
-                                        ),
-                                      ),
-                                    ],
+                                Text(
+                                  '${g.pendingCount}',
+                                  style: GoogleFonts.poppins(
+                                    fontSize: isPhone ? 11 : 12,
+                                    fontWeight: FontWeight.w700,
                                   ),
                                 ),
                               ),

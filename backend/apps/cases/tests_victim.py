@@ -22,7 +22,11 @@ class VictimCasesTests(TestCase):
         self.role, _ = Role.objects.get_or_create(id='officer', defaults={'name': 'Police Officer', 'level': 'station'})
         self.perm_view, _ = Permission.objects.get_or_create(id='case:view', defaults={'module': 'cases'})
         RolePermission.objects.get_or_create(role=self.role, permission=self.perm_view, defaults={'is_granted': True})
-        
+        # These cases have no police station: only a state-wide viewer sees
+        # them (an officer sees only their own station's cases).
+        perm_state, _ = Permission.objects.get_or_create(id='state:view_all', defaults={'module': 'state'})
+        RolePermission.objects.get_or_create(role=self.role, permission=perm_state, defaults={'is_granted': True})
+
         self.user.role = self.role
         self.user.save()
 
@@ -252,7 +256,9 @@ class VictimCasesTests(TestCase):
     def test_victim_station_filtering(self):
         """Test that station_name query parameter isolates cases by station."""
         from apps.public_master.models import Permission, RolePermission
-        perm_dist, _ = Permission.objects.get_or_create(id='district:view_data', defaults={'module': 'cases'})
+        # State-wide viewing, so both stations are in scope and only the
+        # station_name parameter separates them.
+        perm_dist, _ = Permission.objects.get_or_create(id='state:view_all', defaults={'module': 'state'})
         RolePermission.objects.get_or_create(role=self.role, permission=perm_dist, defaults={'is_granted': True})
 
         st_case_1 = CaseRecord.objects.create(

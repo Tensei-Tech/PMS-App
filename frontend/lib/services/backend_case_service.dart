@@ -417,6 +417,78 @@ class BackendCaseService {
     return null;
   }
 
+  /// Unread case reminders sent to the logged-in officer ("Remind to IO" etc.)
+  Future<Map<String, dynamic>> fetchMyCaseReminders() async {
+    try {
+      // Logged out (polling still running): nothing to fetch
+      final token = await _api.getAuthToken();
+      if (token == null || token.isEmpty) return {'count': 0, 'results': []};
+      final response = await _api.get(ApiConfig.caseReminders);
+      if (response.isSuccess && response.data is Map) {
+        return Map<String, dynamic>.from(response.data as Map);
+      }
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('[BackendCaseService] fetchMyCaseReminders error: $e');
+      }
+    }
+    return {'count': 0, 'results': []};
+  }
+
+  /// Send a supervisory reminder to the IO of a case. Throws with the
+  /// server's message when it is not saved.
+  Future<void> sendCaseReminder({
+    required String caseId,
+    required String reminderType,
+    String notes = '',
+    String caseNumber = '',
+    String stationName = '',
+    String ioUid = '',
+    String ioName = '',
+  }) async {
+    final res = await _api.post(ApiConfig.caseReminderSend, body: {
+      'case_id': caseId,
+      'reminder_type': reminderType,
+      'notes': notes,
+      'case_number': caseNumber,
+      'station_name': stationName,
+      'io_uid': ioUid,
+      'io_name': ioName,
+    });
+    if (!res.isSuccess) {
+      throw Exception(res.errorMessage ?? 'Reminder was not saved');
+    }
+  }
+
+  /// Dispatch Broadcast / Alert: [type] is 'Alert' or 'Reminder'. Reaches
+  /// every officer in the sender's state / district / division / station.
+  /// Returns the scope label; throws with the server's message on failure.
+  Future<String> sendBroadcast({
+    required String type,
+    required String message,
+  }) async {
+    final res = await _api.post(ApiConfig.broadcastSend, body: {
+      'type': type,
+      'message': message,
+    });
+    if (!res.isSuccess) {
+      throw Exception(res.errorMessage ?? 'Broadcast was not sent');
+    }
+    final data = res.data;
+    return data is Map ? '${data['scope'] ?? ''}' : '';
+  }
+
+  /// Mark the officer's case reminders as read
+  Future<void> markCaseRemindersSeen() async {
+    try {
+      await _api.post(ApiConfig.caseRemindersSeen);
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('[BackendCaseService] markCaseRemindersSeen error: $e');
+      }
+    }
+  }
+
   /// Fetch case-wise disposal records (Paginated)
   Future<Map<String, dynamic>?> fetchDisposalCases({
     String? ioUid,

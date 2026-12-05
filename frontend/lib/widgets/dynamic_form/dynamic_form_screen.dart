@@ -59,6 +59,41 @@ class DynamicFormScreen extends StatefulWidget {
   /// form unchanged.
   final bool showSectionNumbers;
 
+  /// Field keys (matched first) or label words to open the form at, e.g.
+  /// the field a case reminder asks the officer to fill.
+  final List<String>? focusFields;
+
+  /// Fields per line on a wide section card when [sectionsInDisplayOrder]
+  /// draws the cards (A.D. uses 4, like the Common Form). Default 2 keeps
+  /// every existing form unchanged.
+  final int sectionColumns;
+
+  /// Smaller boxes on those section cards, like the compact person cards
+  /// (A.D.). Default false keeps every existing form unchanged.
+  final bool compactSectionFields;
+
+  /// With [sectionsInDisplayOrder]: each card is a folder tab in one panel
+  /// with the Previous / Submit / Next bar, like the Common Form, instead of
+  /// stacked cards (A.D.). Default false keeps every existing form unchanged.
+  final bool sectionTabs;
+
+  /// With [sectionTabs]: how many of the first cards make up the
+  /// Registration Info step. A.D. has one registration card (default 1);
+  /// N.C. has three short ones (NC No., Act and Section, Registered Date).
+  final int registrationTabs;
+
+  /// With [sectionColumns] of 3 or more: each field keeps one column's
+  /// width, so a section with one or two short fields (NC No.) does not
+  /// stretch them across the card (N.C.). Default false keeps every
+  /// existing form unchanged.
+  final bool keepFieldColumnWidth;
+
+  /// Fields per line for one card, by its title, in place of
+  /// [sectionColumns] (N.C. Crime Spot: two per line, so Village / Town |
+  /// Area Name, then Address | Occurrence Date & Time). Default empty keeps
+  /// every existing form unchanged.
+  final Map<String, int> sectionColumnsFor;
+
   const DynamicFormScreen({
     super.key,
     this.categoryId,
@@ -75,6 +110,13 @@ class DynamicFormScreen extends StatefulWidget {
     this.sectionsInDisplayOrder = false,
     this.showLoadingSpinner = true,
     this.showSectionNumbers = true,
+    this.focusFields,
+    this.sectionColumns = 2,
+    this.compactSectionFields = false,
+    this.sectionTabs = false,
+    this.registrationTabs = 1,
+    this.keepFieldColumnWidth = false,
+    this.sectionColumnsFor = const {},
   });
 
   @override
@@ -123,11 +165,81 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
   /// Sub-steps from the last build, to jump to a section with an error.
   List<List<_SubStep>> _lastSteps = const [];
 
-  void _goTo(int step, int sub) => setState(() {
-        _untickBoxesWithoutDate();
-        _formStep = step;
-        _formSub = sub;
-      });
+  final Map<int, GlobalKey> _stepTabKeys = {};
+
+  /// [DynamicFormScreen.focusFields] is applied once, on the first build
+  /// that has the form's steps.
+  bool _focusApplied = false;
+
+  /// The first visible form field [DynamicFormScreen.focusFields] names:
+  /// by key (any case), else by a label containing one of the words.
+  DynamicFieldDef? _findFocusField() {
+    final terms = [
+      for (final t in widget.focusFields ?? const <String>[])
+        if (t.trim().isNotEmpty) t.trim().toLowerCase(),
+    ];
+    final fields = [
+      for (final f in _formDef?.fields ?? const <DynamicFieldDef>[])
+        if ((f.section ?? '').isNotEmpty && _isFieldVisible(f)) f,
+    ];
+    for (final t in terms) {
+      for (final f in fields) {
+        if (f.fieldKey.toLowerCase() == t) return f;
+      }
+    }
+    for (final t in terms) {
+      for (final f in fields) {
+        if (f.fieldLabel.toLowerCase().contains(t)) return f;
+      }
+    }
+    return null;
+  }
+
+  /// Open the step / sub-step holding the focus field and name it.
+  void _jumpToFocusField() {
+    if (!mounted) return;
+    final field = _findFocusField();
+    final sec = field?.section;
+    if (field == null || sec == null) return;
+    for (var i = 0; i < _lastSteps.length; i++) {
+      final j = _lastSteps[i].indexWhere((x) => x.keys.contains(sec));
+      if (j >= 0) {
+        _goTo(i, j);
+        break;
+      }
+    }
+    if (_collapsedReadOnlySections.remove(sec) || _readOnlyAllCollapsed) {
+      setState(() => _readOnlyAllCollapsed = false);
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Please fill: ${field.fieldLabel} ($sec)',
+          style: GoogleFonts.poppins(),
+        ),
+        backgroundColor: AppColors.navyMid,
+      ),
+    );
+  }
+
+  void _goTo(int step, int sub) {
+    setState(() {
+      _untickBoxesWithoutDate();
+      _formStep = step;
+      _formSub = sub;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _stepTabKeys[step]?.currentContext;
+      if (ctx != null && ctx.mounted) {
+        Scrollable.ensureVisible(
+          ctx,
+          alignment: 0.5,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeInOut,
+        );
+      }
+    });
+  }
 
   /// Checkboxes that need their date ("<key>_date", shown inside the
   /// box's card once ticked): Murder Post-Mortem & FSL.
@@ -161,7 +273,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
 
   /// Step layout shows one section at a time, so its sections are always
   /// open (closing one would only leave a blank page)
-  bool get _sectionsAlwaysOpen => !widget.sectionsInDisplayOrder;
+  bool get _sectionsAlwaysOpen =>
+      !widget.sectionsInDisplayOrder || widget.sectionTabs;
 
   bool _isSectionExpanded(String sectionKey) {
     if (_sectionsAlwaysOpen) return true;
@@ -283,11 +396,16 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
           .fetchOptions('/api/options/surety_relations/');
       final yesNo =
           await DynamicOptionsService().fetchOptions('/api/options/yes_no/');
+      final victimRelations = await DynamicOptionsService()
+          .fetchOptions('/api/options/victim_accused_relations/');
       if (mounted) {
         setState(() {
           if (opts.isNotEmpty) _genderOptions = opts;
           if (relations.isNotEmpty) _suretyRelationChoices = relations;
           if (yesNo.isNotEmpty) _yesNoOptions = yesNo;
+          if (victimRelations.isNotEmpty) {
+            _victimRelationOptions = victimRelations;
+          }
         });
       }
     } catch (_) {}
@@ -297,6 +415,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
 
   /// Yes / No answers from the database (/api/options/yes_no/), first = Yes
   List<String> _yesNoOptions = [];
+
+  /// Accused's relation to the victim (/api/options/victim_accused_relations/)
+  List<String> _victimRelationOptions = [];
 
   final bool _hideEmptyInViewMode = true;
   List<String> _designationOptions = [];
@@ -566,6 +687,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
               'address': item['address']?.toString() ?? '',
               'medical': item['medical']?.toString() ?? '',
               'medical_date': item['medical_date']?.toString() ?? '',
+              'relation': item['relation']?.toString() ?? '',
+              'relation_other': item['relation_other']?.toString() ?? '',
               'role': 'accused',
             });
           }
@@ -602,6 +725,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
               'address': p['address']?.toString() ?? '',
               'medical': p['medical']?.toString() ?? '',
               'medical_date': p['medical_date']?.toString() ?? '',
+              'relation': p['relation']?.toString() ?? '',
+              'relation_other': p['relation_other']?.toString() ?? '',
               'role': 'accused',
             });
           }
@@ -2867,80 +2992,42 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
           ],
         ),
         actions: [
-          if (widget.existingRecord != null) ...[
-            if (widget.readOnly)
-              FilledButton.icon(
-                onPressed: () {
-                  Navigator.pushReplacement(
-                    context,
-                    AppTheme.fadeSlideRoute(
-                      page: DynamicFormScreen(
-                        categoryId: widget.categoryId,
-                        moduleLabel: widget.moduleLabel,
-                        moduleKey: widget.moduleKey,
-                        subCategory: widget.subCategory,
-                        existingRecord: widget.existingRecord,
-                        readOnly: false,
-                      ),
+          if (widget.existingRecord != null && widget.readOnly) ...[
+            FilledButton.icon(
+              onPressed: () {
+                Navigator.pushReplacement(
+                  context,
+                  AppTheme.fadeSlideRoute(
+                    page: DynamicFormScreen(
+                      categoryId: widget.categoryId,
+                      moduleLabel: widget.moduleLabel,
+                      moduleKey: widget.moduleKey,
+                      subCategory: widget.subCategory,
+                      existingRecord: widget.existingRecord,
+                      readOnly: false,
                     ),
-                  );
-                },
-                icon: const Icon(Icons.edit_note_rounded,
-                    size: 16, color: Colors.white),
-                label: Text(
-                  'Edit',
-                  style: GoogleFonts.poppins(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white,
                   ),
-                ),
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.navyMid,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
-              )
-            else
-              OutlinedButton.icon(
-                onPressed: () {
-                  Navigator.pushReplacement(
-                    context,
-                    AppTheme.fadeSlideRoute(
-                      page: DynamicFormScreen(
-                        categoryId: widget.categoryId,
-                        moduleLabel: widget.moduleLabel,
-                        moduleKey: widget.moduleKey,
-                        subCategory: widget.subCategory,
-                        existingRecord: widget.existingRecord,
-                        readOnly: true,
-                      ),
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.visibility_outlined,
-                    size: 16, color: AppColors.navyMid),
-                label: Text(
-                  'View Entered Only',
-                  style: GoogleFonts.poppins(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.navyMid,
-                  ),
-                ),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.navyMid,
-                  side: const BorderSide(color: AppColors.navyMid),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
+                );
+              },
+              icon: const Icon(Icons.edit_note_rounded,
+                  size: 16, color: Colors.white),
+              label: Text(
+                'Edit',
+                style: GoogleFonts.poppins(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
                 ),
               ),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.navyMid,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+            ),
             const SizedBox(width: 8),
           ],
           Container(
@@ -3573,6 +3660,13 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
 
   bool _isDynamicSectionEmpty(List<DynamicFieldDef> secFields) {
     for (final f in secFields) {
+      // A view of a list (Post Mortem, FSL / CA) has no value of its own: it
+      // shows its source list's rows
+      if (f.fieldConfig?['layout'] == 'part_of') {
+        final rows = _values[f.fieldConfig?['source']];
+        if (rows is List && rows.isNotEmpty) return false;
+        continue;
+      }
       final ctrl = _controllers[f.fieldKey];
       if (ctrl != null) {
         final txt = ctrl.text.trim();
@@ -3745,6 +3839,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
         widget.existingRecord?.stationName ?? auth.stationName;
     int sectionCounter = 1;
     final sectionCards = <Widget>[];
+    // sectionTabs: the display-order cards as folder tabs of one step
+    final tabSubs = <_SubStep>[];
     final hasBaseline = _formDef?.hasCommonFormBaseline ?? false;
     // Fixed Common Form sections only on forms that have the Common Form or
     // that define fields in that section
@@ -3766,6 +3862,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
 
       final cards = <MapEntry<String, List<DynamicFieldDef>>>[];
       final sectionsInCard = <String, int>{};
+      // Section names in each card (a tab jumps here on an error in one)
+      final namesInCard = <String, List<String>>{};
       for (final e in sorted) {
         if (widget.readOnly &&
             _hideEmptyInViewMode &&
@@ -3777,14 +3875,18 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
         if (i >= 0) {
           cards[i].value.addAll(e.value);
           sectionsInCard[card] = (sectionsInCard[card] ?? 1) + 1;
+          namesInCard[card]!.add(e.key);
         } else {
-          cards.add(MapEntry(card.isEmpty ? e.key : card, [...e.value]));
+          final name = card.isEmpty ? e.key : card;
+          cards.add(MapEntry(name, [...e.value]));
+          namesInCard[name] = [e.key];
         }
       }
       for (final entry in cards) {
         final idx = sectionCounter++;
         sectionCards.add(
           DynamicSectionCard(
+            flat: widget.sectionTabs,
             showToggle: !_sectionsAlwaysOpen,
             key: ValueKey('sec_${entry.key}'),
             sectionIndex: widget.showSectionNumbers ? idx : null,
@@ -3805,8 +3907,17 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             copyOnTickRules: _copyOnTickRules,
             fieldMaxLengths: widget.fieldMaxLengths,
             allFormFields: fields,
+            columns:
+                widget.sectionColumnsFor[entry.key] ?? widget.sectionColumns,
+            dense: widget.compactSectionFields,
+            keepColumnWidth: widget.keepFieldColumnWidth,
           ),
         );
+        tabSubs.add(_SubStep(
+          title: _subStepNames[entry.key] ?? entry.key,
+          keys: namesInCard[entry.key]!,
+          card: sectionCards.last,
+        ));
       }
     }
 
@@ -3988,8 +4099,18 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             copyOnTickRules: _copyOnTickRules,
             fieldMaxLengths: widget.fieldMaxLengths,
             allFormFields: fields,
-            // Post-Mortem & FSL: two tick boxes (with their dates) per line
-            columns: entry.key.toLowerCase().contains('post-mortem') ? 2 : 4,
+            // Post-Mortem & FSL: two tick boxes (with their dates) per line;
+            // Vehicle Theft: three fields per line (nine in three rows);
+            // CAW Victims: five (Name, Age, Gender, Religion, Caste)
+            columns: lower.contains('post-mortem')
+                ? 2
+                : switch (lower) {
+                    'vehicle theft' => 3,
+                    'caw - victims' => 5,
+                    _ => 4,
+                  },
+            dense: lower == 'caw - victims' ||
+                lower == 'caw - medical & statements',
           ),
         ));
       }
@@ -3998,12 +4119,22 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     final screenWidth = MediaQuery.sizeOf(context).width;
     final isCompact = screenWidth < 600;
 
-    final useSteps = !widget.sectionsInDisplayOrder;
+    final useSteps = !widget.sectionsInDisplayOrder || widget.sectionTabs;
     final isWideLayout = screenWidth >= 1000;
-    final steps = useSteps
-        ? _commonFormSteps(byKey, extraCards, isWideLayout)
-        : const <List<_SubStep>>[];
+    final steps = !useSteps
+        ? const <List<_SubStep>>[]
+        : widget.sectionsInDisplayOrder
+            // sectionTabs: the cards as tabs under three steps
+            ? _sectionTabSteps(tabSubs)
+            : _commonFormSteps(byKey, extraCards, isWideLayout);
     _lastSteps = steps;
+    if (!_focusApplied &&
+        (widget.focusFields?.isNotEmpty ?? false) &&
+        _formDef != null &&
+        steps.any((s) => s.isNotEmpty)) {
+      _focusApplied = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToFocusField());
+    }
     final shownSteps = [
       for (var i = 0; i < steps.length; i++)
         if (steps[i].isNotEmpty) i,
@@ -4047,7 +4178,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
           if (shownSteps.length > 1)
             Padding(
               padding: EdgeInsets.symmetric(
-                  horizontal: steps[step].isEmpty ? 0 : _tabArrowGutter),
+                  horizontal:
+                      (steps[step].isEmpty || isCompact) ? 0 : _tabArrowGutter),
               child: _buildStepTabs(shownSteps, step, isCompact),
             ),
           // Box only as tall as its section, the bar right under it; a long
@@ -4067,7 +4199,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                   ),
                   Padding(
                     padding: EdgeInsets.symmetric(
-                        horizontal: steps[step].isEmpty ? 0 : _tabArrowGutter),
+                        horizontal: (steps[step].isEmpty || isCompact)
+                            ? 0
+                            : _tabArrowGutter),
                     child: nav,
                   ),
                 ],
@@ -4250,6 +4384,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     'Seizure Records': 'Seizure',
     'Special Section / Template Details': 'Special Section',
     'Court Filing and Final Summary': 'Court Filing & Summary',
+    'AD Registration Info and Year': 'Registration Info',
+    'Deceased & Inquiry Details': 'Deceased Details',
   };
 
   /// The three steps, each split into numbered sub-steps (1.1, 1.2, ...),
@@ -4284,11 +4420,39 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       ['Scrutiny', 'Court Filing and Final Summary'],
     ];
 
+    // Extra sections drawn right after Complainant (injured, deceased, post-
+    // mortem, FSL and Murder's panchnama), in this order; the other extra
+    // sections stay at the end of step 2
+    const afterComplainant = [
+      'Injured Details',
+      'Deceased Details',
+      'Post Mortem',
+      'FSL / CA',
+      'Post-Mortem & FSL',
+      'Inquest & Exhumation Panchnama',
+    ];
+    final early = [
+      for (final name in afterComplainant)
+        ...extraCards.where((e) => e.key == name),
+    ];
+    final late = [
+      for (final e in extraCards)
+        if (!afterComplainant.contains(e.key)) e,
+    ];
+
     final steps = <List<_SubStep>>[];
     for (var s = 0; s < plan.length; s++) {
       final subs = <_SubStep>[];
       String label() => '${s + 1}.${subs.length + 1}';
+      void addEarly() {
+        for (final e in early) {
+          subs.add(
+              _SubStep(title: e.key, keys: [e.key], card: e.value(label())));
+        }
+      }
+
       for (final key in plan[s]) {
+        if (key == 'Accused') addEarly();
         if (key == 'Arrest') {
           // Arrest and Remand & Custody share one sub-step, for the accused
           // picked in the bar above them
@@ -4312,7 +4476,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
         ));
       }
       if (s == 1) {
-        for (final e in extraCards) {
+        for (final e in late) {
           subs.add(
               _SubStep(title: e.key, keys: [e.key], card: e.value(label())));
         }
@@ -5275,6 +5439,115 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     const doneBg = Color(0xFFE8F5E9);
     final at = shown.indexOf(current);
 
+    if (isCompact) {
+      Widget compactTab(int n) {
+        final isOn = n == at;
+        final isDone = n < at;
+        final badge = Container(
+          width: 20,
+          height: 20,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: isOn ? AppColors.navyMid : (isDone ? doneBg : Colors.white),
+            border: Border.all(
+              color: isOn
+                  ? AppColors.navyMid
+                  : (isDone
+                      ? doneFg.withValues(alpha: 0.5)
+                      : AppColors.lightBorder),
+            ),
+          ),
+          child: isDone
+              ? const Icon(Icons.check_rounded, size: 12, color: doneFg)
+              : Text(
+                  '${n + 1}',
+                  style: GoogleFonts.poppins(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: isOn ? Colors.white : AppColors.lightSubText,
+                  ),
+                ),
+        );
+        return KeyedSubtree(
+          key: _stepTabKeys.putIfAbsent(shown[n], GlobalKey.new),
+          child: Material(
+            color: isOn ? Colors.white : Colors.transparent,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+              side: isOn
+                  ? const BorderSide(color: AppColors.lightBorder)
+                  : BorderSide.none,
+            ),
+            elevation: isOn ? 1 : 0,
+            shadowColor: AppColors.navyDark.withValues(alpha: 0.15),
+            child: InkWell(
+              onTap: () => _goTo(shown[n], 0),
+              borderRadius: BorderRadius.circular(8),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    badge,
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          _stepHints[shown[n]],
+                          maxLines: 1,
+                          softWrap: false,
+                          style: GoogleFonts.poppins(
+                            fontSize: 11.5,
+                            fontWeight:
+                                isOn ? FontWeight.w700 : FontWeight.w600,
+                            color: isOn
+                                ? AppColors.navyDark
+                                : (isDone ? doneFg : AppColors.lightSubText),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+
+      return Container(
+        margin: const EdgeInsets.only(bottom: 16),
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          border: Border.all(color: AppColors.lightBorder),
+        ),
+        child: Container(
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF1F5F9),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Row(
+            children: [
+              for (var n = 0; n < shown.length; n++) ...[
+                if (n > 0) const SizedBox(width: 4),
+                Expanded(
+                  flex: _stepHints[shown[n]].length <= 4 ? 3 : 5,
+                  child: compactTab(n),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
+
     Widget tab(int n) {
       final isOn = n == at;
       final isDone = n < at;
@@ -5328,7 +5601,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                   const SizedBox(width: 8),
                   Flexible(
                     child: Text(
-                      _stepHints[shown[n]],
+                      _stepLabel(shown[n]),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: GoogleFonts.poppins(
@@ -5483,7 +5756,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      subs[j].title,
+                      folderTabLabel(subs[j].title),
                       style: GoogleFonts.poppins(
                         fontSize: 12.5,
                         fontWeight:
@@ -5584,17 +5857,21 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     );
 
     // Arrows outside the panel, in gutters as wide as the indent of the
-    // step header and the bottom bar, so all three line up
+    // step header and the bottom bar, so all three line up.
+    // The left arrow is hidden on the very first sub-step (current == 0)
+    // so the user is not confused by a disabled back arrow on page 1.
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SizedBox(
           width: _tabArrowGutter,
-          child: Align(
-            alignment: Alignment.topLeft,
-            child: arrow(Icons.chevron_left_rounded, 'Previous section',
-                current > 0 ? () => _goTo(step, current - 1) : null),
-          ),
+          child: current > 0
+              ? Align(
+                  alignment: Alignment.topLeft,
+                  child: arrow(Icons.chevron_left_rounded, 'Previous section',
+                      () => _goTo(step, current - 1)),
+                )
+              : const SizedBox.shrink(),
         ),
         Expanded(child: panel),
         SizedBox(
@@ -5611,6 +5888,30 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
         ),
       ],
     );
+  }
+
+  /// Step header label: FIR / Investigation / Charge Sheet; with
+  /// sectionTabs (A.D.) the first step is Registration Info.
+  String _stepLabel(int step) => widget.sectionsInDisplayOrder && step == 0
+      ? 'Registration Info'
+      : _stepHints[step];
+
+  /// sectionTabs (A.D., N.C.): the cards as tabs under the three steps. The
+  /// first [DynamicFormScreen.registrationTabs] cards (registration) are
+  /// step 1, summary / scrutiny / court cards step 3, the rest (deceased,
+  /// inquiry) step 2.
+  List<List<_SubStep>> _sectionTabSteps(List<_SubStep> subs) {
+    final steps = [<_SubStep>[], <_SubStep>[], <_SubStep>[]];
+    final firstStep = widget.registrationTabs < 1 ? 1 : widget.registrationTabs;
+    for (var i = 0; i < subs.length; i++) {
+      final name = [subs[i].title, ...subs[i].keys].join(' ').toLowerCase();
+      final closing = name.contains('summary') ||
+          name.contains('scrutiny') ||
+          name.contains('court') ||
+          name.contains('disposal');
+      steps[i < firstStep ? 0 : (closing ? 2 : 1)].add(subs[i]);
+    }
+    return steps;
   }
 
   /// Side gutter for the ‹ › arrows beside the tab panel; the step header
@@ -5662,41 +5963,64 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     final btnShape = RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadius.md));
     final btnPad = EdgeInsets.symmetric(
-        horizontal: isPhone ? 12 : 18, vertical: isPhone ? 10 : 13);
-    final btnText =
-        GoogleFonts.poppins(fontSize: 13, fontWeight: FontWeight.w600);
+        horizontal: isPhone ? 6 : 18, vertical: isPhone ? 8 : 13);
+    final btnText = GoogleFonts.poppins(
+        fontSize: isPhone ? 12 : 13, fontWeight: FontWeight.w600);
 
     final prevBtn = prev == null
         ? null
-        : OutlinedButton.icon(
+        : OutlinedButton(
             onPressed: () => _goTo(prev!.$1, prev.$2),
-            icon: const Icon(Icons.arrow_back_rounded, size: 17),
-            label: Text(isPhone ? 'Back' : 'Previous', style: btnText),
             style: OutlinedButton.styleFrom(
               foregroundColor: AppColors.navyDark,
               side: const BorderSide(color: AppColors.lightBorder),
               shape: btnShape,
               padding: btnPad,
+              minimumSize: isPhone ? const Size(0, 38) : const Size(64, 44),
+              tapTargetSize: isPhone ? MaterialTapTargetSize.shrinkWrap : null,
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.arrow_back_rounded, size: isPhone ? 15 : 16),
+                SizedBox(width: isPhone ? 4 : 8),
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(isPhone ? 'Back' : 'Previous', style: btnText),
+                  ),
+                ),
+              ],
             ),
           );
 
     final nextBtn = next == null
         ? null
-        : ElevatedButton.icon(
+        : ElevatedButton(
             onPressed: () => _goTo(next!.$1, next.$2),
-            iconAlignment: IconAlignment.end,
-            icon: const Icon(Icons.arrow_forward_rounded, size: 17),
-            label: Text(
-              'Next',
-              overflow: TextOverflow.ellipsis,
-              style: btnText,
-            ),
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.navyMid,
               foregroundColor: Colors.white,
               elevation: 0,
               shape: btnShape,
               padding: btnPad,
+              minimumSize: isPhone ? const Size(0, 38) : const Size(64, 44),
+              tapTargetSize: isPhone ? MaterialTapTargetSize.shrinkWrap : null,
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text('Next', style: btnText),
+                  ),
+                ),
+                SizedBox(width: isPhone ? 4 : 8),
+                Icon(Icons.arrow_forward_rounded, size: isPhone ? 15 : 16),
+              ],
             ),
           );
 
@@ -5705,32 +6029,51 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             width: 16,
             height: 16,
             child: CircularProgressIndicator(strokeWidth: 2))
-        : const Icon(Icons.check_circle_outline_rounded, size: 17);
+        : Icon(Icons.check_circle_outline_rounded, size: isPhone ? 15 : 16);
+    final effectiveSubmitLabel = isPhone && isEdit ? 'Update' : _submitLabel;
+    final submitChild = Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        submitIcon,
+        SizedBox(width: isPhone ? 4 : 8),
+        Flexible(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(effectiveSubmitLabel, style: btnText),
+          ),
+        ),
+      ],
+    );
     final Widget? submitBtn = widget.readOnly
         ? null
         : isLast
-            ? ElevatedButton.icon(
+            ? ElevatedButton(
                 onPressed: _isSubmitting ? null : _submitForm,
-                icon: submitIcon,
-                label: Text(_submitLabel, style: btnText),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.navyMid,
                   foregroundColor: Colors.white,
                   elevation: 0,
                   shape: btnShape,
                   padding: btnPad,
+                  minimumSize: isPhone ? const Size(0, 38) : const Size(64, 44),
+                  tapTargetSize:
+                      isPhone ? MaterialTapTargetSize.shrinkWrap : null,
                 ),
+                child: submitChild,
               )
-            : OutlinedButton.icon(
+            : OutlinedButton(
                 onPressed: _isSubmitting ? null : _submitForm,
-                icon: submitIcon,
-                label: Text(_submitLabel, style: btnText),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: AppColors.navyMid,
                   side: const BorderSide(color: AppColors.navyMid),
                   shape: btnShape,
                   padding: btnPad,
+                  minimumSize: isPhone ? const Size(0, 38) : const Size(64, 44),
+                  tapTargetSize:
+                      isPhone ? MaterialTapTargetSize.shrinkWrap : null,
                 ),
+                child: submitChild,
               );
 
     final progress = Column(
@@ -5781,7 +6124,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
               border: Border.all(color: AppColors.lightBorder),
             ),
       child: isPhone
-          // Phone: progress on top, buttons on one line under it
+          // Phone: progress on top, buttons split evenly on one line without overflow
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -5789,9 +6132,16 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                 const SizedBox(height: 10),
                 Row(
                   children: [
-                    if (prevBtn != null) prevBtn,
-                    const Spacer(),
-                    ...rightButtons,
+                    if (prevBtn != null) ...[
+                      Expanded(child: prevBtn),
+                      const SizedBox(width: 6),
+                    ],
+                    if (submitBtn != null && !isLast) ...[
+                      Expanded(child: submitBtn),
+                      const SizedBox(width: 6),
+                    ],
+                    if (nextBtn != null) Expanded(child: nextBtn),
+                    if (isLast && submitBtn != null) Expanded(child: submitBtn),
                   ],
                 ),
               ],
@@ -6776,6 +7126,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
               genderOptions: _genderOptions,
               showMedical: true,
               yesNoOptions: _yesNoOptions,
+              relationOptions: _victimRelationOptions,
               key: ObjectKey(item),
               index: idx,
               roleTitle: 'Accused',
@@ -9849,6 +10200,10 @@ class _InlinePersonCard extends StatefulWidget {
   final bool showMedical;
   final List<String> yesNoOptions;
 
+  /// Relation to Victim choices (/api/options/victim_accused_relations/);
+  /// empty hides the box. "Other" asks for the relation in words.
+  final List<String> relationOptions;
+
   const _InlinePersonCard({
     super.key,
     required this.index,
@@ -9863,6 +10218,7 @@ class _InlinePersonCard extends StatefulWidget {
     this.genderOptions = const [],
     this.showMedical = false,
     this.yesNoOptions = const [],
+    this.relationOptions = const [],
   });
 
   @override
@@ -9880,8 +10236,10 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
   late final TextEditingController _casteCtrl;
   late final TextEditingController _addressCtrl;
   late final TextEditingController _medicalDateCtrl;
+  late final TextEditingController _relationOtherCtrl;
   String _selectedGender = '';
   String _medical = '';
+  String _relation = '';
   bool _isCollapsed = false;
   bool get _collapsed => widget.collapsed ?? _isCollapsed;
 
@@ -9911,6 +10269,11 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
     final g = widget.data['gender']?.toString();
     _selectedGender = g ?? '';
     _medical = widget.data['medical']?.toString() ?? '';
+    _relation = widget.data['relation']?.toString() ?? '';
+    _relationOtherCtrl = TextEditingController(
+        text: widget.data['relation_other']?.toString() ?? '');
+    _relationOtherCtrl
+        .addListener(() => _sync('relation_other', _relationOtherCtrl.text));
     _medicalDateCtrl = TextEditingController(
         text: _displayDate(widget.data['medical_date']?.toString() ?? ''));
 
@@ -9937,6 +10300,8 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
 
   bool get _medicalDone =>
       widget.yesNoOptions.isNotEmpty && _medical == widget.yesNoOptions.first;
+
+  bool get _relationIsOther => _relation.trim().toLowerCase() == 'other';
 
   void _sync(String key, String val) {
     widget.data[key] = val;
@@ -9977,6 +10342,7 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
     _casteCtrl.dispose();
     _addressCtrl.dispose();
     _medicalDateCtrl.dispose();
+    _relationOtherCtrl.dispose();
     super.dispose();
   }
 
@@ -10215,6 +10581,41 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
                 _sync('medical', val);
                 // The date belongs to a done medical only
                 if (!_medicalDone) _medicalDateCtrl.clear();
+              },
+        decoration: _inputDeco('Select'),
+        icon: const Icon(Icons.keyboard_arrow_down_rounded,
+            color: AppColors.navyMid, size: 20),
+        dropdownColor: Colors.white,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+      ),
+    );
+  }
+
+  Widget _buildRelationField() {
+    final options = widget.relationOptions;
+    return _labeled(
+      'Relation to Victim',
+      DropdownButtonFormField<String>(
+        key: ValueKey('relation_${options.length}'),
+        initialValue: options.contains(_relation) ? _relation : null,
+        isExpanded: true,
+        items: options
+            .map((o) => DropdownMenuItem(
+                  value: o,
+                  child: Text(o,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.poppins(
+                          fontSize: 13, color: AppColors.lightText)),
+                ))
+            .toList(),
+        onChanged: widget.readOnly
+            ? null
+            : (val) {
+                if (val == null) return;
+                setState(() => _relation = val);
+                _sync('relation', val);
+                // The words belong to "Other" only
+                if (!_relationIsOther) _relationOtherCtrl.clear();
               },
         decoration: _inputDeco('Select'),
         icon: const Icon(Icons.keyboard_arrow_down_rounded,
@@ -10522,12 +10923,26 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
                   maxLines: 3,
                   minLines: 1,
                 );
-                final medicalFlds = widget.showMedical
+                // Relation to Victim (and its Other box) come before
+                // Medical, on the last line with Address
+                final relationFlds = widget.relationOptions.isNotEmpty
                     ? [
-                        _buildMedicalField(),
-                        if (_medicalDone) _buildMedicalDateField(),
+                        _buildRelationField(),
+                        if (_relationIsOther)
+                          _buildField(
+                            label: 'Other Relation (type)',
+                            controller: _relationOtherCtrl,
+                            hint: 'Enter Relation',
+                          ),
                       ]
                     : const <Widget>[];
+                final medicalFlds = [
+                  ...relationFlds,
+                  if (widget.showMedical) ...[
+                    _buildMedicalField(),
+                    if (_medicalDone) _buildMedicalDateField(),
+                  ],
+                ];
 
                 final entries = <MapEntry<Widget, bool>>[
                   MapEntry(nameFld, _nameCtrl.text.trim().isNotEmpty),
@@ -10539,10 +10954,16 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
                   MapEntry(panFld, _panCtrl.text.trim().isNotEmpty),
                   MapEntry(relFld, _religionCtrl.text.trim().isNotEmpty),
                   MapEntry(casteFld, _casteCtrl.text.trim().isNotEmpty),
-                  if (medicalFlds.isNotEmpty)
-                    MapEntry(medicalFlds.first, _medical.trim().isNotEmpty),
-                  if (medicalFlds.length > 1)
-                    MapEntry(medicalFlds[1],
+                  if (relationFlds.isNotEmpty)
+                    MapEntry(relationFlds.first, _relation.trim().isNotEmpty),
+                  if (relationFlds.length > 1)
+                    MapEntry(relationFlds[1],
+                        _relationOtherCtrl.text.trim().isNotEmpty),
+                  if (widget.showMedical)
+                    MapEntry(medicalFlds[relationFlds.length],
+                        _medical.trim().isNotEmpty),
+                  if (widget.showMedical && _medicalDone)
+                    MapEntry(medicalFlds.last,
                         _medicalDateCtrl.text.trim().isNotEmpty),
                   MapEntry(addrFld, _addressCtrl.text.trim().isNotEmpty),
                 ];
@@ -12782,6 +13203,11 @@ class _CustodyAccusedCardState extends State<_CustodyAccusedCard> {
     );
   }
 }
+
+/// A section's folder-tab text: "CAW - Victim Details" shows as
+/// "Victim Details" (the section name itself is kept for saving and errors).
+String folderTabLabel(String title) =>
+    title.replaceFirst(RegExp(r'^\s*CAW\s*-\s*', caseSensitive: false), '');
 
 /// One numbered sub-step of the common form (e.g. 1.2 Acts & Sections).
 class _SubStep {

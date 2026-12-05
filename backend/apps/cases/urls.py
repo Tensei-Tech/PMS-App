@@ -1,6 +1,10 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from apps.cases.views import (
+    MyCaseRemindersView,
+    MyCaseRemindersSeenView,
+    SendCaseReminderView,
+    SendBroadcastView,
     DetectedCasesView,
     IOWiseDetectedView,
     TimeWiseDetectedView,
@@ -78,6 +82,10 @@ urlpatterns = [
     path('disposal/time-wise/', TimeWiseDisposalView.as_view(), name='disposal-time-wise'),
     path('disposal/designation-wise/', DesignationWiseDisposalView.as_view(), name='disposal-designation-wise'),
     path('disposal/crime-type-wise/', DisposalCrimeTypeWiseView.as_view(), name='disposal-crime-type-wise'),
+    path('reminders/inbox/', MyCaseRemindersView.as_view(), name='my-case-reminders'),
+    path('reminders/seen/', MyCaseRemindersSeenView.as_view(), name='my-case-reminders-seen'),
+    path('reminders/send/', SendCaseReminderView.as_view(), name='send-case-reminder'),
+    path('broadcasts/send/', SendBroadcastView.as_view(), name='send-broadcast'),
     path('disposal/<str:pk>/remind/', DisposalRemindIOView.as_view(), name='disposal-remind-io'),
     path('disposal/<str:pk>/action/', DisposalRemindIOView.as_view(), name='disposal-action'),
     

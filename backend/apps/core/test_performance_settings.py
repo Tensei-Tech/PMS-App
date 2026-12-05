@@ -25,6 +25,20 @@ class ConnMaxAgeTests(SimpleTestCase):
         with mock.patch('sys.stderr'):
             self.assertEqual(conn_max_age_for('5432', env={'DB_CONN_MAX_AGE': 'abc'}), 60)
 
+    def test_runserver_closes_connections_after_each_request(self):
+        # A new thread per request: a kept connection only holds a shared
+        # pooler slot (EMAXCONNSESSION)
+        runserver = ['manage.py', 'runserver', '127.0.0.1:8000']
+        self.assertEqual(conn_max_age_for('5432', env={}, argv=runserver), 0)
+        gunicorn = ['gunicorn', 'config.wsgi:application']
+        self.assertEqual(conn_max_age_for('5432', env={}, argv=gunicorn), 60)
+        self.assertEqual(conn_max_age_for('5432', env={}, argv=['manage.py', 'migrate']), 60)
+
+    def test_env_setting_wins_under_runserver(self):
+        runserver = ['manage.py', 'runserver']
+        self.assertEqual(
+            conn_max_age_for('5432', env={'DB_CONN_MAX_AGE': '60'}, argv=runserver), 60)
+
     def test_transaction_pooler_never_reuses_connections(self):
         # Reuse there could carry one tenant's search_path into another's queries.
         with mock.patch('sys.stderr'):

@@ -2,6 +2,8 @@
 // lib/widgets/dynamic_form/dynamic_control_factory.dart
 // Factory widget producing standard, pixel-perfect police inputs based on DynamicFieldDef.
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -12,6 +14,7 @@ import '../../theme/app_theme.dart';
 import '../person_select_or_custom_field.dart';
 import 'dynamic_dependent_dropdown.dart';
 import 'dynamic_field_model.dart';
+import 'dynamic_person_fields.dart';
 import 'dynamic_repeater_value.dart';
 import 'dynamic_repeating_group_widget.dart';
 import '../repeating_cascading_charges_selector.dart';
@@ -61,6 +64,16 @@ class DynamicControlFactory extends StatelessWidget {
   /// still grows up to three lines as the user types.
   final bool oneLineTextArea;
 
+  /// A step (field_config 'step') that is greyed out for now
+  final bool stepLocked;
+
+  /// A step followed by another one on its line
+  final bool stepLine;
+
+  /// Tighter field: a box about 38 px high and a small gap under its label
+  /// (compact person cards)
+  final bool dense;
+
   const DynamicControlFactory({
     super.key,
     required this.fieldDef,
@@ -76,6 +89,9 @@ class DynamicControlFactory extends StatelessWidget {
     this.onMultiFieldChanged,
     this.compact = false,
     this.oneLineTextArea = false,
+    this.stepLocked = false,
+    this.stepLine = false,
+    this.dense = false,
     this.formValues,
     this.maxLength,
     this.designationOptions,
@@ -146,6 +162,13 @@ class DynamicControlFactory extends StatelessWidget {
       if (twoTopics && rest.toLowerCase().startsWith(last)) {
         return label;
       }
+      // Keep the full name when the label starts with the whole of a
+      // several-word section name: in "Registered By", "Registered By Name"
+      // would become "By Name"
+      final whole = secWords.join(' ').toLowerCase();
+      if (secWords.length > 1 && label.toLowerCase().startsWith('$whole ')) {
+        return label;
+      }
       return rest[0].toUpperCase() + rest.substring(1);
     }
     return fieldDef.fieldLabel;
@@ -181,6 +204,8 @@ class DynamicControlFactory extends StatelessWidget {
                 fieldDef.section?.toLowerCase().contains('officer') == true))) {
       return _buildDesignationDropdownField(context);
     }
+
+    if (fieldDef.fieldConfig?['step'] != null) return _buildStep(context);
 
     switch (fieldDef.fieldType) {
       case 'textarea':
@@ -260,7 +285,7 @@ class DynamicControlFactory extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _buildLabel(context),
-          const SizedBox(height: 6),
+          SizedBox(height: dense ? 0 : 6),
           control,
         ],
       );
@@ -270,7 +295,7 @@ class DynamicControlFactory extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _buildLabel(context),
-          const SizedBox(height: 6),
+          SizedBox(height: dense ? 0 : 6),
           control,
         ],
       );
@@ -284,7 +309,7 @@ class DynamicControlFactory extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _buildLabel(context),
-              const SizedBox(height: 6),
+              SizedBox(height: dense ? 0 : 6),
               control,
             ],
           );
@@ -356,12 +381,12 @@ class DynamicControlFactory extends StatelessWidget {
   Widget _buildLabel(BuildContext context) {
     if (hideLabel) return const SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
+      padding: EdgeInsets.only(bottom: dense ? 3 : 6),
       child: Text.rich(
         TextSpan(
           text: _displayLabel,
           style: GoogleFonts.poppins(
-            fontSize: 12,
+            fontSize: dense ? 11.5 : 12,
             fontWeight: FontWeight.w600,
             color: AppColors.navyDark,
           ),
@@ -387,14 +412,17 @@ class DynamicControlFactory extends StatelessWidget {
       hintStyle:
           GoogleFonts.poppins(fontSize: 12, color: AppColors.lightSubText),
       isDense: true,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      contentPadding:
+          EdgeInsets.symmetric(horizontal: 12, vertical: dense ? 9 : 12),
       filled: true,
       fillColor: effectiveReadOnly ? const Color(0xFFF8FAFC) : Colors.white,
       prefixIcon: prefixIcon,
       suffixIcon: suffixIcon,
-      suffixIconConstraints: const BoxConstraints(
+      // Dense boxes: the end icon (clock, pin) no longer makes the box taller
+      // than a box without one
+      suffixIconConstraints: BoxConstraints(
         minWidth: 40,
-        minHeight: 40,
+        minHeight: dense ? 18 : 40,
       ),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(AppRadius.md),
@@ -412,6 +440,22 @@ class DynamicControlFactory extends StatelessWidget {
   }
 
   Widget _buildTextField(BuildContext context) {
+    // field_config 'choices': a dropdown that can also be typed in (Religion)
+    final choices = fieldDef.fieldConfig?['choices'];
+    if (choices is List && choices.isNotEmpty && controller != null) {
+      return _buildFieldLayout(
+        context,
+        PickOrTypeField(
+          controller: controller!,
+          label: _displayLabel,
+          choices: [for (final c in choices) c.toString()],
+          isRequired: fieldDef.isRequired,
+          readOnly: effectiveReadOnly,
+          decoration: _inputDecoration(),
+          onChanged: onChanged,
+        ),
+      );
+    }
     return _buildFieldLayout(
       context,
       TextFormField(
@@ -580,7 +624,9 @@ class DynamicControlFactory extends StatelessWidget {
                   size: 18,
                   color: AppColors.navyMid)
               : null,
-        ),
+          // The hint stays on one line (ends in "…" in a narrow box), so the
+          // empty box is as high as the fields beside it
+        ).copyWith(hintMaxLines: oneLineTextArea ? 1 : null),
         validator: (v) {
           if (fieldDef.isRequired && (v == null || v.trim().isEmpty)) {
             return '${fieldDef.fieldLabel} is required';
@@ -594,6 +640,27 @@ class DynamicControlFactory extends StatelessWidget {
   }
 
   Widget _buildNumberField(BuildContext context) {
+    // field_config 'adult_from': Major / Minor and the age in one box; Minor
+    // opens the form named by 'minor_form' (POCSO)
+    final adultFrom =
+        int.tryParse(fieldDef.fieldConfig?['adult_from']?.toString() ?? '');
+    if (adultFrom != null && controller != null) {
+      return _buildFieldLayout(
+        context,
+        MajorMinorAgeField(
+          controller: controller!,
+          label: _displayLabel,
+          adultFrom: adultFrom,
+          maxDigits: fieldDef.maxDigits ?? 3,
+          isRequired: fieldDef.isRequired,
+          readOnly: effectiveReadOnly,
+          decoration: _inputDecoration(),
+          onChanged: onChanged,
+          onMinor: () => openCategoryForm(context,
+              fieldDef.fieldConfig?['minor_form']?.toString() ?? 'POCSO'),
+        ),
+      );
+    }
     // A `sum:` total is calculated from other fields, never typed in
     final isTotal = fieldDef.sumOf.isNotEmpty;
     // A digit limit from the field definition (options source `digits:<n>`,
@@ -933,6 +1000,7 @@ class DynamicControlFactory extends StatelessWidget {
           stationId: stationId,
           decoration: _inputDecoration(hint: 'Select ${fieldDef.fieldLabel}'),
           labelWidget: const SizedBox.shrink(),
+          dense: dense,
         ),
       );
     }
@@ -951,6 +1019,7 @@ class DynamicControlFactory extends StatelessWidget {
           stationId: stationId,
           decoration: _inputDecoration(hint: 'Select ${fieldDef.fieldLabel}'),
           labelWidget: const SizedBox.shrink(),
+          dense: dense,
         ),
       );
     }
@@ -965,11 +1034,265 @@ class DynamicControlFactory extends StatelessWidget {
         stationId: stationId,
         decoration: _inputDecoration(hint: 'Select ${fieldDef.fieldLabel}'),
         labelWidget: const SizedBox.shrink(),
+        dense: dense,
       ),
     );
   }
 
+  /// A radio of just Yes / No ("Witness Examined", "ANPR Data Checked"):
+  /// listed in its options, or from the /api/options/yes_no/ source (which
+  /// gives exactly "Yes", "No")
+  bool get _isYesNo {
+    final src = fieldDef.optionsSource?.trim().toLowerCase() ?? '';
+    if (fieldDef.options.isEmpty) {
+      return RegExp(r'(^|/)options/yes_no/?$').hasMatch(src);
+    }
+    final opts = fieldDef.options.map((o) => o.trim().toLowerCase()).toSet();
+    return opts.length == 2 && opts.containsAll(const ['yes', 'no']);
+  }
+
+  String _yesNoOption(String want) => fieldDef.options.firstWhere(
+      (o) => o.trim().toLowerCase() == want.toLowerCase(),
+      orElse: () => want);
+
+  /// field_config 'with_date': a Yes / No tick with its date
+  /// (`<field key>_date`) in the same box; until it is ticked, "Click to add
+  /// date" is there instead and ticks it
+  Widget _buildTickWithDate(BuildContext context) {
+    final ticked =
+        (value?.toString() ?? controller?.text ?? '').trim().toLowerCase() ==
+            'yes';
+    void toggle() {
+      final v = _yesNoOption(ticked ? 'No' : 'Yes');
+      controller?.text = v;
+      onChanged?.call(v);
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color:
+            ticked ? AppColors.navyMid.withValues(alpha: 0.05) : Colors.white,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(
+            color: ticked ? AppColors.navyMid : AppColors.lightBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            onTap: effectiveReadOnly ? null : toggle,
+            child: SizedBox(
+              height: 24,
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: Checkbox(
+                      value: ticked,
+                      activeColor: AppColors.navyMid,
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      onChanged: effectiveReadOnly ? null : (_) => toggle(),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  // A long name shrinks a little instead of leaving the box
+                  Expanded(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        fieldDef.isRequired
+                            ? '$_displayLabel *'
+                            : _displayLabel,
+                        style: GoogleFonts.poppins(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.navyDark,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          _buildTickDate(context, ticked, toggle),
+        ],
+      ),
+    );
+  }
+
+  /// The date of a tick, or "Click to add date" (which ticks it)
+  Widget _buildTickDate(
+      BuildContext context, bool ticked, VoidCallback toggle) {
+    if (!ticked && !effectiveReadOnly) {
+      return InkWell(
+        onTap: toggle,
+        child: InputDecorator(
+          // As high as the date box that takes its place
+          decoration: _inputDecoration(hint: '').copyWith(
+            fillColor: AppColors.navyMid.withValues(alpha: 0.06),
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          ),
+          child: SizedBox(
+            height: 20,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                'Click to add date',
+                style: GoogleFonts.poppins(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.navyMid,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    return DynamicControlFactory(
+      fieldDef: fieldDef.copyWith(
+        fieldKey: '${fieldDef.fieldKey}_date',
+        fieldType: 'date',
+        isRequired: false,
+        fieldConfig: const {},
+      ),
+      controller: dateController,
+      onChanged: (v) => onDateChanged?.call(v?.toString() ?? ''),
+      readOnly: effectiveReadOnly,
+      dense: true,
+      hideLabel: true,
+    );
+  }
+
+  /// field_config 'step': one step of a line of steps (DNA sample taken, Sent
+  /// to FSL, Report received). Step 1 is a dropdown, the others a date;
+  /// clicking the number of a dated step ticks or unticks it. [stepLocked]
+  /// greys it out until step 1 is Yes.
+  Widget _buildStep(BuildContext context) {
+    final config = fieldDef.fieldConfig!;
+    final done =
+        (value?.toString() ?? controller?.text ?? '').trim().toLowerCase() ==
+            'yes';
+    final dated = config['with_date'] == true;
+    void toggle() {
+      final v = _yesNoOption(done ? 'No' : 'Yes');
+      controller?.text = v;
+      onChanged?.call(v);
+    }
+
+    final header = LayoutBuilder(
+        builder: (context, box) => Row(
+              children: [
+                Container(
+                  width: 22,
+                  height: 22,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: done ? AppColors.navyMid : Colors.white,
+                    border: Border.all(
+                        color:
+                            done ? AppColors.navyMid : const Color(0xFF90A4AE),
+                        width: 1.5),
+                  ),
+                  child: done
+                      ? const Icon(Icons.check, size: 14, color: Colors.white)
+                      : Text('${config['step']}',
+                          style: GoogleFonts.poppins(
+                              fontSize: 11, color: AppColors.lightSubText)),
+                ),
+                const SizedBox(width: 8),
+                ConstrainedBox(
+                  constraints:
+                      BoxConstraints(maxWidth: math.max(0, box.maxWidth - 30)),
+                  child: Text(
+                    config['step_label']?.toString() ?? _displayLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.poppins(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.navyDark),
+                  ),
+                ),
+                // Connects this step to the next one
+                if (stepLine)
+                  Expanded(
+                    child: Container(
+                      height: 2,
+                      margin: const EdgeInsets.only(left: 8),
+                      color: done ? AppColors.navyMid : AppColors.lightBorder,
+                    ),
+                  ),
+              ],
+            ));
+    final step = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        dated && !effectiveReadOnly
+            ? InkWell(onTap: toggle, child: header)
+            : header,
+        const SizedBox(height: 5),
+        if (dated)
+          _buildTickDate(context, done, toggle)
+        else
+          _DynamicDropdownWidget(
+            fieldDef: fieldDef,
+            controller: controller,
+            value: value,
+            onChanged: onChanged,
+            readOnly: effectiveReadOnly,
+            stationId: stationId,
+            decoration: _inputDecoration(hint: 'Select'),
+            labelWidget: const SizedBox.shrink(),
+            dense: true,
+          ),
+      ],
+    );
+    return stepLocked
+        ? IgnorePointer(
+            child: ExcludeFocus(child: Opacity(opacity: 0.45, child: step)))
+        : step;
+  }
+
   Widget _buildRadioGroup(BuildContext context) {
+    // Yes / No: one checkbox tile with the question beside the box
+    if (_isYesNo) {
+      if (fieldDef.fieldConfig?['with_date'] == true) {
+        return _buildTickWithDate(context);
+      }
+      if (_checkText.isNotEmpty) {
+        final ticked = (value?.toString() ?? controller?.text ?? '')
+                .trim()
+                .toLowerCase() ==
+            'yes';
+        return _buildLabelledTick(context, ticked, () {
+          final v = _yesNoOption(ticked ? 'No' : 'Yes');
+          controller?.text = v;
+          onChanged?.call(v);
+        });
+      }
+      return _YesNoCheckTile(
+        key: ValueKey('yes_no_${fieldDef.fieldKey}'),
+        label: _displayLabel.replaceFirst(RegExp(r'^\s*\d+\.\s*'), ''),
+        isRequired: fieldDef.isRequired,
+        yes: _yesNoOption('Yes'),
+        no: _yesNoOption('No'),
+        value: value?.toString() ?? controller?.text,
+        readOnly: effectiveReadOnly,
+        onChanged: (v) {
+          controller?.text = v;
+          onChanged?.call(v);
+        },
+      );
+    }
     return _buildFieldLayout(
       context,
       _DynamicRadioWidget(
@@ -994,7 +1317,12 @@ class DynamicControlFactory extends StatelessWidget {
         onChanged: onChanged,
         readOnly: readOnly,
         labelWidget: const SizedBox.shrink(),
-        decoration: _inputDecoration(hint: 'Select ${fieldDef.fieldLabel}'),
+        // One line of hint: the box keeps room for it even once something
+        // is picked, so a hint wrapping in a narrow column made the box
+        // taller than the ones beside it (Post Mortem: Preserve)
+        decoration: _inputDecoration(hint: 'Select ${fieldDef.fieldLabel}')
+            .copyWith(hintMaxLines: 1),
+        dense: dense,
       ),
     );
   }
@@ -1011,6 +1339,7 @@ class DynamicControlFactory extends StatelessWidget {
         stationId: stationId,
         labelWidget: const SizedBox.shrink(),
         onMultiFieldChanged: onMultiFieldChanged,
+        dense: dense,
       ),
     );
   }
@@ -1114,8 +1443,59 @@ class DynamicControlFactory extends StatelessWidget {
   }
 
   Widget _buildRepeatingGroup(BuildContext context) {
+    // field_config {"layout": "recovery_of", "source": "<stolen list key>"}:
+    // the source list's Recovered Property, in this field's own section; the
+    // answers stay on the source list's rows
+    if (fieldDef.fieldConfig?['layout']?.toString() == 'recovery_of') {
+      final src = fieldDef.fieldConfig?['source']?.toString() ?? '';
+      final all = allFields ?? const <DynamicFieldDef>[];
+      final srcDef = all.where((f) => f.fieldKey == src).firstOrNull;
+      if (srcDef == null) return const SizedBox.shrink();
+      return DynamicRepeatingGroupWidget(
+        fieldDef: srcDef,
+        childFields: all.where((f) => f.parentFieldKey == src).toList(),
+        value: formValues?[src],
+        readOnly: readOnly,
+        formValues: formValues,
+        recoveryOnly: true,
+        onChanged: (rows) => onMultiFieldChanged?.call({src: rows}),
+      );
+    }
+    // field_config {"layout": "part_of", "source": "<list key>", "part":
+    // "<tab>", "title_field": "<child key>"}: the source list's cards with
+    // only the fields whose field_config 'tab' is that part, in this field's
+    // own section (tab); the answers stay on the source list's rows. Its
+    // own "card_columns" sets the fields per line (else the list's).
+    if (fieldDef.fieldConfig?['layout']?.toString() == 'part_of') {
+      final src = fieldDef.fieldConfig?['source']?.toString() ?? '';
+      final part = fieldDef.fieldConfig?['part']?.toString() ?? '';
+      final all = allFields ?? const <DynamicFieldDef>[];
+      final srcDef = all.where((f) => f.fieldKey == src).firstOrNull;
+      if (srcDef == null) return const SizedBox.shrink();
+      return DynamicRepeatingGroupWidget(
+        fieldDef: srcDef,
+        childFields: all
+            .where((f) =>
+                f.parentFieldKey == src &&
+                f.fieldConfig?['tab']?.toString() == part)
+            .toList(),
+        value: formValues?[src],
+        readOnly: readOnly,
+        formValues: formValues,
+        partOnly: true,
+        titleFieldKey: fieldDef.fieldConfig?['title_field']?.toString(),
+        cardColumns: switch (fieldDef.fieldConfig?['card_columns']) {
+          final num n => n.toInt(),
+          _ => null,
+        },
+        onChanged: (rows) => onMultiFieldChanged?.call({src: rows}),
+      );
+    }
     var children = (allFields ?? [])
         .where((f) => f.parentFieldKey == fieldDef.fieldKey)
+        // Fields shown in a tab of their own (field_config 'tab', drawn by a
+        // 'part_of' view) are left out of the list's own cards
+        .where((f) => (f.fieldConfig?['tab']?.toString() ?? '').isEmpty)
         .toList();
     final isMpdaCrime = fieldDef.fieldKey == 'mpda_crime_chart';
     final isMpdaGang = fieldDef.fieldKey == 'mpda_gang_members';
@@ -1324,12 +1704,66 @@ class DynamicControlFactory extends StatelessWidget {
         l.contains('panchanama');
   }
 
+  /// field_config 'check_text': the label above, like the fields beside it,
+  /// and this text ("Taken") next to the tick
+  String get _checkText =>
+      fieldDef.fieldConfig?['check_text']?.toString() ?? '';
+
+  Widget _buildLabelledTick(
+      BuildContext context, bool isChecked, VoidCallback onToggle) {
+    return _buildFieldLayout(
+      context,
+      InkWell(
+        onTap: effectiveReadOnly ? null : onToggle,
+        child: InputDecorator(
+          decoration: _inputDecoration(hint: ''),
+          // As high as a line of text in the boxes beside it
+          child: SizedBox(
+            height: 20,
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: Checkbox(
+                    value: isChecked,
+                    activeColor: AppColors.navyMid,
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    onChanged: effectiveReadOnly ? null : (_) => onToggle(),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    _checkText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.poppins(
+                        fontSize: 13, color: AppColors.lightText),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildCheckbox(BuildContext context) {
     final isChecked = (value is bool)
         ? value as bool
         : (controller?.text.toLowerCase() == 'true' ||
             controller?.text.toLowerCase() == 'yes');
     final isPanch = _isPanchanamaField;
+
+    if (_checkText.isNotEmpty) {
+      return _buildLabelledTick(context, isChecked, () {
+        controller?.text = (!isChecked).toString();
+        onChanged?.call(!isChecked);
+      });
+    }
 
     if (compact) {
       return InkWell(
@@ -1531,7 +1965,11 @@ class DynamicControlFactory extends StatelessWidget {
       if (dateController != null) {
         dateController!.text = dtText;
       }
-      onDateChanged?.call(dtText);
+      // This runs while the box is drawn: tell the form after the frame, or
+      // its setState lands mid-build ("setState() called during build")
+      final filled = dtText;
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => onDateChanged?.call(filled));
     }
 
     return InkWell(
@@ -1753,6 +2191,9 @@ class _DynamicDropdownWidget extends StatefulWidget {
   final InputDecoration decoration;
   final Widget labelWidget;
 
+  /// Compact box: a smaller arrow, so the box is as high as a text box
+  final bool dense;
+
   const _DynamicDropdownWidget({
     super.key,
     required this.fieldDef,
@@ -1763,6 +2204,7 @@ class _DynamicDropdownWidget extends StatefulWidget {
     this.stationId,
     required this.decoration,
     required this.labelWidget,
+    this.dense = false,
   });
 
   @override
@@ -1845,10 +2287,11 @@ class _DynamicDropdownWidgetState extends State<_DynamicDropdownWidget> {
     if (_isLoading) {
       final loadingDecorator = InputDecorator(
         decoration: widget.decoration.copyWith(
-          suffixIconConstraints: const BoxConstraints.tightFor(
-            width: 40,
-            height: 40,
-          ),
+          // Compact: the icon no longer makes the box taller than a text
+          // box beside it
+          suffixIconConstraints: widget.dense
+              ? const BoxConstraints(minWidth: 40, minHeight: 18)
+              : const BoxConstraints.tightFor(width: 40, height: 40),
           suffixIcon: const Center(
             child: SizedBox(
               width: 16,
@@ -1966,9 +2409,22 @@ class _DynamicDropdownWidgetState extends State<_DynamicDropdownWidget> {
       );
     }
 
+    // Hint and chosen value in the same small text as the other boxes (the
+    // default 16 made dropdowns taller than the text boxes beside them)
+    final hintText = widget.decoration.hintText;
     final dropdownControl = DropdownButtonFormField<String>(
       isExpanded: true,
+      isDense: true,
+      iconSize: widget.dense ? 18 : 24,
       initialValue: validVal,
+      style: GoogleFonts.poppins(fontSize: 13, color: AppColors.lightText),
+      hint: hintText == null
+          ? null
+          : Text(hintText,
+              overflow: TextOverflow.ellipsis,
+              style: widget.decoration.hintStyle ??
+                  GoogleFonts.poppins(
+                      fontSize: 12, color: AppColors.lightSubText)),
       items: _options.map((opt) {
         return DropdownMenuItem<String>(
           value: opt,
@@ -1988,7 +2444,13 @@ class _DynamicDropdownWidgetState extends State<_DynamicDropdownWidget> {
               }
               widget.onChanged?.call(newVal);
             },
-      decoration: widget.decoration,
+      // Compact: a dense dropdown is at least 24 high (a line of text is
+      // about 19), so 2 less above and below keeps it level with a text box
+      decoration: widget.dense
+          ? widget.decoration.copyWith(
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 7))
+          : widget.decoration,
       validator: (v) {
         if (widget.fieldDef.isRequired && (v == null || v.isEmpty)) {
           return '${widget.fieldDef.fieldLabel} is required';
@@ -2007,6 +2469,122 @@ class _DynamicDropdownWidgetState extends State<_DynamicDropdownWidget> {
         widget.labelWidget,
         dropdownControl,
       ],
+    );
+  }
+}
+
+/// A Yes / No question as one checkbox tile: ticked saves [yes], unticking
+/// saves [no]; never touched stays empty (not answered)
+class _YesNoCheckTile extends StatefulWidget {
+  final String label;
+  final bool isRequired;
+  final String yes;
+  final String no;
+  final String? value;
+  final bool readOnly;
+  final ValueChanged<String> onChanged;
+
+  const _YesNoCheckTile({
+    super.key,
+    required this.label,
+    required this.isRequired,
+    required this.yes,
+    required this.no,
+    required this.value,
+    required this.readOnly,
+    required this.onChanged,
+  });
+
+  @override
+  State<_YesNoCheckTile> createState() => _YesNoCheckTileState();
+}
+
+class _YesNoCheckTileState extends State<_YesNoCheckTile> {
+  late bool _ticked = _isYes(widget.value);
+
+  bool _isYes(String? v) =>
+      v != null && v.trim().toLowerCase() == widget.yes.trim().toLowerCase();
+
+  @override
+  void didUpdateWidget(covariant _YesNoCheckTile old) {
+    super.didUpdateWidget(old);
+    if (old.value != widget.value) _ticked = _isYes(widget.value);
+  }
+
+  void _toggle() {
+    setState(() => _ticked = !_ticked);
+    widget.onChanged(_ticked ? widget.yes : widget.no);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final on = _ticked;
+    return Semantics(
+      checked: on,
+      label: widget.label,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: widget.readOnly ? null : _toggle,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          constraints: const BoxConstraints(minHeight: 42),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: on
+                ? const Color(0xFFF5F7FF)
+                : widget.readOnly
+                    ? const Color(0xFFF8FAFC)
+                    : Colors.white,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+                color: on ? AppColors.navyAccent : AppColors.lightBorder),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 18,
+                height: 18,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: on ? AppColors.navyMid : Colors.white,
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(
+                      color: on ? AppColors.navyMid : const Color(0xFF90A4AE),
+                      width: 1.5),
+                ),
+                child: on
+                    ? const Icon(Icons.check, size: 13, color: Colors.white)
+                    : null,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text.rich(
+                  TextSpan(
+                    text: widget.label,
+                    children: [
+                      if (widget.isRequired)
+                        const TextSpan(
+                          text: ' *',
+                          style: TextStyle(
+                              color: AppColors.dangerRed,
+                              fontWeight: FontWeight.bold),
+                        ),
+                    ],
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.poppins(
+                    fontSize: 12.5,
+                    height: 1.25,
+                    fontWeight: on ? FontWeight.w600 : FontWeight.w500,
+                    color: on ? AppColors.navyMid : AppColors.navyDark,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -2289,6 +2867,9 @@ class _DynamicMultiSelectWidget extends StatefulWidget {
   final Widget labelWidget;
   final InputDecoration decoration;
 
+  /// Compact box, as high as a text box beside it
+  final bool dense;
+
   const _DynamicMultiSelectWidget({
     required this.fieldDef,
     this.controller,
@@ -2297,6 +2878,7 @@ class _DynamicMultiSelectWidget extends StatefulWidget {
     this.readOnly = false,
     required this.labelWidget,
     required this.decoration,
+    this.dense = false,
   });
 
   @override
@@ -2462,10 +3044,11 @@ class _DynamicMultiSelectWidgetState extends State<_DynamicMultiSelectWidget> {
       child: InputDecorator(
         isEmpty: !hasValue,
         decoration: widget.decoration.copyWith(
-          suffixIconConstraints: const BoxConstraints.tightFor(
-            width: 40,
-            height: 40,
-          ),
+          // Compact: the icon no longer makes the box taller than a text
+          // box beside it
+          suffixIconConstraints: widget.dense
+              ? const BoxConstraints(minWidth: 40, minHeight: 18)
+              : const BoxConstraints.tightFor(width: 40, height: 40),
           suffixIcon: _isLoading
               ? const Center(
                   child: SizedBox(
@@ -2477,18 +3060,19 @@ class _DynamicMultiSelectWidgetState extends State<_DynamicMultiSelectWidget> {
                     ),
                   ),
                 )
-              : const Icon(
+              : Icon(
                   Icons.arrow_drop_down_rounded,
+                  size: widget.dense ? 20 : 24,
                   color: AppColors.navyMid,
                 ),
         ),
-        child: hasValue
-            ? Text(
-                _selected.join(', '),
-                style: GoogleFonts.poppins(
-                    fontSize: 13, color: AppColors.lightText),
-              )
-            : null,
+        // Empty: a blank line of typed-text size under the hint, so the
+        // box is as high as the text boxes beside it (the 12 hint alone
+        // made it lower)
+        child: Text(
+          hasValue ? _selected.join(', ') : ' ',
+          style: GoogleFonts.poppins(fontSize: 13, color: AppColors.lightText),
+        ),
       ),
     );
 
@@ -2516,6 +3100,9 @@ class _DynamicOfficerPickerWidget extends StatefulWidget {
   final Widget labelWidget;
   final ValueChanged<Map<String, dynamic>>? onMultiFieldChanged;
 
+  /// Compact box, as high as a text box beside it
+  final bool dense;
+
   const _DynamicOfficerPickerWidget({
     required this.fieldDef,
     this.controller,
@@ -2525,6 +3112,7 @@ class _DynamicOfficerPickerWidget extends StatefulWidget {
     this.stationId,
     required this.labelWidget,
     this.onMultiFieldChanged,
+    this.dense = false,
   });
 
   @override
@@ -2620,8 +3208,9 @@ class _DynamicOfficerPickerWidgetState
             isDense: true,
             filled: true,
             fillColor: widget.readOnly ? const Color(0xFFF8FAFC) : Colors.white,
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            contentPadding: EdgeInsets.symmetric(
+                horizontal: widget.dense ? 12 : 14,
+                vertical: widget.dense ? 9 : 12),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(AppRadius.md),
               borderSide: const BorderSide(color: AppColors.lightBorder),
@@ -2635,13 +3224,14 @@ class _DynamicOfficerPickerWidgetState
               borderSide:
                   const BorderSide(color: AppColors.navyMid, width: 1.5),
             ),
-            hintText: 'Enter ${widget.fieldDef.fieldLabel}',
+            hintText: _officerHint(widget.fieldDef.fieldLabel),
             hintStyle: GoogleFonts.poppins(
                 fontSize: 12, color: AppColors.lightSubText),
-            suffixIconConstraints: const BoxConstraints.tightFor(
-              width: 40,
-              height: 40,
-            ),
+            // Compact: the icon no longer makes the box taller than a
+            // text box beside it
+            suffixIconConstraints: widget.dense
+                ? const BoxConstraints(minWidth: 40, minHeight: 18)
+                : const BoxConstraints.tightFor(width: 40, height: 40),
             suffixIcon: _isLoading
                 ? const Center(
                     child: SizedBox(
@@ -3117,4 +3707,15 @@ class _YearPickerFieldState extends State<YearPickerField> {
       ),
     );
   }
+}
+
+/// Hint of an officer name box: "Enter IO Name", but a long label
+/// ("Registered By Name") reads "Enter name" so it is not cut short
+String _officerHint(String label) {
+  final l = label.trim();
+  final words = l.split(RegExp(r'\s+'));
+  if (words.length > 2 && words.last.toLowerCase() == 'name') {
+    return 'Enter name';
+  }
+  return 'Enter $l';
 }

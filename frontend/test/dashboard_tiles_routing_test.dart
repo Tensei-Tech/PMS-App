@@ -362,6 +362,7 @@ void main() {
 
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump(const Duration(milliseconds: 300));
 
         // Verify the expected screen is displayed
         final screenAfter = expectedScreen.toString();

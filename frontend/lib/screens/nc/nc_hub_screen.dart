@@ -5,6 +5,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import 'package:provider/provider.dart';
+import '../../providers/auth_provider.dart';
+import '../../utils/police_rbac_helper.dart';
 import '../../services/nc_service.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/translation_helper.dart';
@@ -37,6 +40,12 @@ class NcHubScreen extends StatefulWidget {
 
 class _NcHubScreenState extends State<NcHubScreen>
     with SingleTickerProviderStateMixin {
+  /// Edit shows only on records the signed-in officer created.
+  bool _isOwn(Map<String, dynamic> item) => PoliceRbacHelper.isCreatedBy(
+        item['created_by']?.toString(),
+        Provider.of<AuthProvider>(context, listen: false),
+      );
+
   static const List<String> _tabKeys = ['total', 'pending', 'disposal'];
 
   final NcService _service = NcService();
@@ -64,6 +73,7 @@ class _NcHubScreenState extends State<NcHubScreen>
           setState(() {});
         }
       });
+    _loading[_tab] = true;
     _scrollCtrl.addListener(_onScroll);
     _init();
   }
@@ -78,10 +88,13 @@ class _NcHubScreenState extends State<NcHubScreen>
   }
 
   Future<void> _init() async {
-    final cfg = await _service.fetchConfig(forceRefresh: true);
-    if (!mounted) return;
-    setState(() => _config = cfg);
-    await Future.wait([_refreshCounts(), _loadFirstPage(_tab)]);
+    final cfgFuture = _service.fetchConfig(forceRefresh: true);
+    final countsFuture = _refreshCounts();
+    final firstPageFuture = _loadFirstPage(_tab);
+
+    final cfg = await cfgFuture;
+    if (mounted) setState(() => _config = cfg);
+    await Future.wait([countsFuture, firstPageFuture]);
   }
 
   String _cfg(String group, String key) {
@@ -189,6 +202,27 @@ class _NcHubScreenState extends State<NcHubScreen>
           readOnly: readOnly,
           fieldMaxLengths: _maxLengths,
           sectionsInDisplayOrder: true,
+          // Looks like the A.D. form: section icons instead of numbers, four
+          // fields per line, sections as folder tabs with Previous / Submit /
+          // Next; NC No., Act and Section and Registered Date are the
+          // Registration Info step
+          showSectionNumbers: false,
+          sectionColumns: 4,
+          compactSectionFields: true,
+          sectionTabs: true,
+          registrationTabs: 3,
+          // Short boxes: NC No. and the other fields stay one column wide
+          // instead of stretching across the card
+          keepFieldColumnWidth: true,
+          // Crime Spot two per line: Village / Town | Area Name, then
+          // Address | Occurrence Date & Time (no box left stretched alone);
+          // the officer tabs three per line: Name | Designation | Mobile
+          // across the whole card, no empty quarter on the right
+          sectionColumnsFor: const {
+            'Crime Spot': 2,
+            'Investigation Officer': 3,
+            'Registered By': 3,
+          },
           onSubmitCustom: readOnly
               ? null
               : (payload, isEdit) async {
@@ -327,9 +361,10 @@ class _NcHubScreenState extends State<NcHubScreen>
   }
 
   Widget _buildList() {
+    final hasLoaded = _items.containsKey(_tab);
     final items = _items[_tab] ?? const [];
     final loading = _loading[_tab] == true;
-    if (items.isEmpty && loading) {
+    if (!hasLoaded || (items.isEmpty && loading)) {
       return const Center(child: CircularProgressIndicator());
     }
     if (items.isEmpty) {
@@ -754,13 +789,15 @@ class _NcHubScreenState extends State<NcHubScreen>
                 label: viewLabel,
                 onTap: () => _openView(item),
               ),
-              const SizedBox(width: 6),
-              _buildCompactActionButton(
-                context: context,
-                icon: Icons.edit_outlined,
-                label: editLabel,
-                onTap: () => _openForm(id: item['id']),
-              ),
+              if (_isOwn(item)) ...[
+                const SizedBox(width: 6),
+                _buildCompactActionButton(
+                  context: context,
+                  icon: Icons.edit_outlined,
+                  label: editLabel,
+                  onTap: () => _openForm(id: item['id']),
+                ),
+              ],
               const SizedBox(width: 6),
               _buildCompactActionButton(
                 context: context,

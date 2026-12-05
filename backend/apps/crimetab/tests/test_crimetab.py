@@ -246,6 +246,7 @@ class CommonFormE2ETests(TestCase):
         enforced if bypassed at the model/database constraint level.
         """
         case = CaseRecord.objects.create(
+            created_by='test-district-officer',
             id='test-case-remand-1',
             module_key='crime',
             title='Test Remand Constraints',
@@ -358,6 +359,7 @@ class CommonFormE2ETests(TestCase):
         - Trying to add 107 CrPC/126 BNSS a second time to same case is rejected (duplicate).
         """
         case = CaseRecord.objects.create(
+            created_by='test-district-officer',
             id='test-case-prev-1',
             module_key='crime',
             title='Test Preventive Actions',
@@ -414,6 +416,7 @@ class CommonFormE2ETests(TestCase):
         - Check Memorandum Panchanama with independent Date & Time -> both rows exist without conflict.
         """
         case = CaseRecord.objects.create(
+            created_by='test-district-officer',
             id='test-case-proc-1',
             module_key='crime',
             title='Test Procedural Checklist',
@@ -607,6 +610,7 @@ class CommonFormE2ETests(TestCase):
         """
         now = timezone.now()
         case = CaseRecord.objects.create(
+            created_by='test-district-officer',
             id='test-case-arrest-1',
             module_key='crime',
             title='Test Arrest Person Resolution',
@@ -667,6 +671,7 @@ class CommonFormE2ETests(TestCase):
         2. Pick an existing accused -> reuses existing person_id without duplication.
         """
         case = CaseRecord.objects.create(
+            created_by='test-district-officer',
             id='test-case-discharge-1',
             module_key='crime',
             title='Test Discharge Person Resolution',
@@ -719,6 +724,7 @@ class CommonFormE2ETests(TestCase):
            correctly returns items seized from that exact accused.
         """
         case = CaseRecord.objects.create(
+            created_by='test-district-officer',
             id='test-case-seizure-1',
             module_key='crime',
             title='Test Seizure Person Resolution',

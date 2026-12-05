@@ -695,7 +695,7 @@ class MpdaBackendTestCase(TestCase):
         self.assertEqual(res.data['max_gang_members'], 5)
 
     def test_detail_view_and_patch(self):
-        prop = MpdaProposal.objects.create(station_name=self.user.station_name, proposal_no_and_year="Initial/01")
+        prop = MpdaProposal.objects.create(station_name=self.user.station_name, proposal_no_and_year="Initial/01", created_by=self.user.uid)
         req_get = self.factory.get(f'/api/mpda/{prop.id}/')
         force_authenticate(req_get, user=self.user)
         res_get = MpdaDetailView.as_view()(req_get, pk=prop.id)

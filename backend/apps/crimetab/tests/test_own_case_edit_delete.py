@@ -1,7 +1,6 @@
 """
-Officers edit only their own cases (created by them, or assigned to them as IO)
-and delete only cases they created. Station heads and above edit any case of
-their stations but, like everyone, delete only their own.
+Every role edits and deletes only the cases they created. The IO, colleagues
+and the station head can open the case but not change it.
 """
 import jwt
 
@@ -63,18 +62,19 @@ class OwnCaseEditDeleteTests(TestCase):
         with TenantContext('maharashtra'):
             return model.objects.filter(**lookup).exists()
 
-    def test_creator_and_io_edit(self):
+    def test_only_the_creator_edits(self):
         self.assertEqual(self._edit(self.owner, 'BY OWNER').status_code, 200)
-        self.assertEqual(self._edit(self.io, 'BY IO').status_code, 200)
-        self.assertEqual(self._title(), 'BY IO')
+        self.assertEqual(self._edit(self.io, 'BY IO').status_code, 403)
+        self.assertEqual(self._title(), 'BY OWNER')
 
     def test_colleague_cannot_edit(self):
         response = self._edit(self.colleague, 'BY COLLEAGUE')
         self.assertEqual(response.status_code, 403)
         self.assertEqual(self._title(), 'OWNER CASE')
 
-    def test_station_head_edits_any_station_case(self):
-        self.assertEqual(self._edit(self.head, 'BY HEAD').status_code, 200)
+    def test_station_head_cannot_edit_a_case_they_did_not_create(self):
+        self.assertEqual(self._edit(self.head, 'BY HEAD').status_code, 403)
+        self.assertEqual(self._title(), 'OWNER CASE')
 
     def test_other_station_sees_nothing(self):
         self.assertEqual(self._edit(self.outsider, 'X').status_code, 404)

@@ -51,7 +51,26 @@ class CaseVisibility {
     return CaseVisibilityMode.ownCasesOnly;
   }
 
+  /// Admin roles supervise every case of their area. The server already
+  /// sends them only their area's cases, so their designation text
+  /// (e.g. 'SP/Addl. SP') must not narrow it to their own cases.
+  static const Set<String> adminRoles = {
+    'master_admin',
+    'admin',
+    'super_admin',
+    'state_super_admin',
+    'state_admin',
+    'district_admin',
+    'city_admin',
+    'division_admin',
+    'station_head',
+    'station_admin',
+  };
+
   static CaseVisibilityMode resolveFor(AuthProvider auth) {
+    if (adminRoles.contains(auth.role.trim().toLowerCase())) {
+      return CaseVisibilityMode.stationWide;
+    }
     return resolveMode(
       designation: auth.designation,
       stationCaseViewGranted: auth.stationCaseViewGranted,
@@ -65,7 +84,19 @@ class CaseVisibility {
     required String uid,
     String? officerName,
     required CaseVisibilityMode mode,
+    String? stationName,
   }) {
+    // If user is bound to a specific station (not ALL / state-level),
+    // records from a different station are not visible
+    if (stationName != null &&
+        stationName.trim().isNotEmpty &&
+        stationName.trim().toUpperCase() != 'ALL' &&
+        record.stationName.trim().isNotEmpty &&
+        record.stationName.trim().toLowerCase() !=
+            stationName.trim().toLowerCase()) {
+      return false;
+    }
+
     if (mode == CaseVisibilityMode.stationWide) return true;
 
     final creator = record.createdBy.trim();
@@ -90,8 +121,8 @@ class CaseVisibility {
     required String uid,
     String? officerName,
     required CaseVisibilityMode mode,
+    String? stationName,
   }) {
-    if (mode == CaseVisibilityMode.stationWide) return records;
     return records
         .where(
           (r) => isRecordVisible(
@@ -99,6 +130,7 @@ class CaseVisibility {
             uid: uid,
             officerName: officerName,
             mode: mode,
+            stationName: stationName,
           ),
         )
         .toList();
@@ -114,6 +146,7 @@ class CaseVisibility {
       uid: auth.uid,
       officerName: auth.displayName,
       mode: resolveFor(auth),
+      stationName: auth.activeStation,
     );
   }
 
@@ -127,6 +160,7 @@ class CaseVisibility {
       uid: auth.uid,
       officerName: auth.displayName,
       mode: resolveFor(auth),
+      stationName: auth.activeStation,
     );
   }
 

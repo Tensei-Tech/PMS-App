@@ -28,6 +28,11 @@ class _StateAuditLogScreenState extends State<StateAuditLogScreen> {
   String _searchQuery = '';
   String _selectedCategory = 'all';
   final TextEditingController _searchController = TextEditingController();
+  ScrollController? _filterScrollCtrl;
+  bool _canScrollFilterRight = false;
+
+  ScrollController get _filterCtrl => _filterScrollCtrl ??= ScrollController()
+    ..addListener(_updateFilterScrollCue);
 
   final List<Map<String, String>> _categories = [
     {'id': 'all', 'label': 'All Events'},
@@ -40,11 +45,25 @@ class _StateAuditLogScreenState extends State<StateAuditLogScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => _updateFilterScrollCue());
     _fetchAuditLogs();
+  }
+
+  void _updateFilterScrollCue() {
+    final ctrl = _filterScrollCtrl;
+    if (!mounted || ctrl == null || !ctrl.hasClients) return;
+    final pos = ctrl.position;
+    final canRight =
+        pos.maxScrollExtent > 4 && pos.pixels < pos.maxScrollExtent - 4;
+    if (canRight != _canScrollFilterRight) {
+      setState(() => _canScrollFilterRight = canRight);
+    }
   }
 
   @override
   void dispose() {
+    _filterScrollCtrl?.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -121,171 +140,449 @@ class _StateAuditLogScreenState extends State<StateAuditLogScreen> {
                 ? 'District security stream (${auth.district.isNotEmpty ? auth.district : 'District Range'})'
                 : 'Station security stream (${auth.stationName.isNotEmpty ? auth.stationName : 'Police Station'})';
 
+    final isWide = MediaQuery.of(context).size.width >= 760;
+
     return Scaffold(
-      backgroundColor: const Color(0xFFF4F6F9),
+      backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        leading: IconButton(
+          icon: const Icon(
+            Icons.arrow_back_ios_new_rounded,
+            color: AppColors.navyDark,
+            size: 19,
+          ),
+          onPressed: () => Navigator.pop(context),
+        ),
+        titleSpacing: 0,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
               screenTitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: GoogleFonts.poppins(
-                fontSize: 15.5,
+                fontSize: isWide ? 17 : 15.5,
                 fontWeight: FontWeight.w700,
-                color: Colors.white,
+                color: AppColors.navyDark,
               ),
             ),
             Text(
               screenSubtitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: GoogleFonts.poppins(
-                fontSize: 10.5,
-                color: AppColors.goldLight,
+                fontSize: 11,
+                color: const Color(0xFF64748B),
                 fontWeight: FontWeight.w500,
               ),
             ),
           ],
         ),
-        backgroundColor: AppColors.navyDark,
-        elevation: 0,
-        toolbarHeight: 52,
-        leading: IconButton(
-          icon: const Icon(
-            Icons.arrow_back_ios_new_rounded,
-            color: Colors.white,
-            size: 18,
-          ),
-          onPressed: () => Navigator.pop(context),
-        ),
         actions: [
-          IconButton(
-            icon: const Icon(
-              Icons.refresh_rounded,
-              color: AppColors.goldLight,
-              size: 20,
+          if (isWide) ...[
+            OutlinedButton.icon(
+              onPressed: _fetchAuditLogs,
+              icon: const Icon(Icons.refresh_rounded,
+                  size: 15, color: AppColors.navyDark),
+              label: Text(
+                'Refresh',
+                style: GoogleFonts.poppins(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.navyDark,
+                ),
+              ),
+              style: OutlinedButton.styleFrom(
+                backgroundColor: Colors.white,
+                side: const BorderSide(color: Color(0xFFE2E8F0)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              ),
             ),
-            onPressed: _fetchAuditLogs,
-            tooltip: 'Refresh Logs',
-          ),
+            const SizedBox(width: 16),
+          ] else ...[
+            IconButton(
+              icon: const Icon(
+                Icons.refresh_rounded,
+                color: AppColors.navyDark,
+                size: 20,
+              ),
+              onPressed: _fetchAuditLogs,
+              tooltip: 'Refresh Logs',
+            ),
+            const SizedBox(width: 4),
+          ],
         ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(height: 1, color: const Color(0xFFE2E8F0)),
+        ),
       ),
-      body: Column(
-        children: [
-          // Search & Filter Header
-          Container(
-            color: Colors.white,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Column(
-              children: [
-                TextField(
-                  controller: _searchController,
-                  onSubmitted: (val) {
-                    _searchQuery = val;
-                    _fetchAuditLogs();
-                  },
-                  style: GoogleFonts.poppins(
-                    fontSize: 12.5,
-                    color: AppColors.navyDark,
-                  ),
-                  decoration: InputDecoration(
-                    hintText:
-                        'Search event, officer name, email, IP or action...',
-                    hintStyle: GoogleFonts.poppins(
-                      fontSize: 12,
-                      color: Colors.grey.shade500,
-                    ),
-                    prefixIcon: const Icon(
-                      Icons.search_rounded,
-                      size: 18,
-                      color: AppColors.navyDark,
-                    ),
-                    suffixIcon: _searchController.text.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(Icons.clear_rounded, size: 16),
-                            onPressed: () {
-                              _searchController.clear();
-                              _searchQuery = '';
-                              _fetchAuditLogs();
-                            },
-                          )
-                        : null,
-                    contentPadding: const EdgeInsets.symmetric(
-                      vertical: 8,
-                      horizontal: 12,
-                    ),
-                    filled: true,
-                    fillColor: const Color(0xFFF8FAFC),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                    ),
-                  ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1120),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Search & Filter Bar
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  isWide ? 16 : 12,
+                  14,
+                  isWide ? 16 : 12,
+                  8,
                 ),
-                const SizedBox(height: 8),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: _categories.map((cat) {
-                      final isSelected = _selectedCategory == cat['id'];
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: FilterChip(
-                          label: Text(cat['label']!),
-                          selected: isSelected,
-                          labelStyle: GoogleFonts.poppins(
-                            fontSize: 10.5,
-                            fontWeight:
-                                isSelected ? FontWeight.w700 : FontWeight.w500,
-                            color:
-                                isSelected ? Colors.white : AppColors.navyDark,
-                          ),
-                          selectedColor: AppColors.navyDark,
-                          backgroundColor: const Color(0xFFF1F5F9),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          onSelected: (val) {
-                            setState(() => _selectedCategory = cat['id']!);
-                            _fetchAuditLogs();
-                          },
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: _searchQuery.isNotEmpty
+                              ? AppColors.navyMid
+                              : const Color(0xFFE2E8F0),
+                          width: _searchQuery.isNotEmpty ? 1.5 : 1,
                         ),
-                      );
-                    }).toList(),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          Expanded(
-            child: _isLoading
-                ? const Center(
-                    child: CircularProgressIndicator(color: AppColors.navyDark),
-                  )
-                : _errorMessage != null
-                    ? _buildErrorView()
-                    : _logs.isEmpty
-                        ? _buildEmptyState(
-                            'No audit log records match your current filters.',
-                          )
-                        : ListView.builder(
-                            padding: const EdgeInsets.all(12),
-                            itemCount: _logs.length,
-                            itemBuilder: (ctx, idx) =>
-                                _buildAuditCard(_logs[idx]),
+                        boxShadow: [
+                          BoxShadow(
+                            color:
+                                const Color(0xFF0F172A).withValues(alpha: 0.04),
+                            blurRadius: 6,
+                            offset: const Offset(0, 2),
                           ),
+                        ],
+                      ),
+                      child: TextField(
+                        controller: _searchController,
+                        textAlignVertical: TextAlignVertical.center,
+                        onChanged: (_) => setState(() {}),
+                        onSubmitted: (val) {
+                          _searchQuery = val;
+                          _fetchAuditLogs();
+                        },
+                        style: GoogleFonts.poppins(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.navyDark,
+                        ),
+                        decoration: InputDecoration(
+                          hintText: isWide
+                              ? 'Search event, officer name, email, IP or action...'
+                              : 'Search events, officers, IP...',
+                          hintStyle: GoogleFonts.poppins(
+                            fontSize: 13,
+                            color: const Color(0xFF94A3B8),
+                          ),
+                          prefixIcon: Icon(
+                            Icons.search_rounded,
+                            size: 18,
+                            color: _searchQuery.isNotEmpty
+                                ? AppColors.navyMid
+                                : const Color(0xFF64748B),
+                          ),
+                          prefixIconConstraints: const BoxConstraints(
+                            minWidth: 40,
+                            minHeight: 42,
+                          ),
+                          suffixIcon: _searchController.text.isNotEmpty
+                              ? Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: Material(
+                                    color: const Color(0xFFF1F5F9),
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(8),
+                                      onTap: () {
+                                        _searchController.clear();
+                                        _searchQuery = '';
+                                        _fetchAuditLogs();
+                                      },
+                                      child: const SizedBox(
+                                        width: 28,
+                                        height: 28,
+                                        child: Icon(
+                                          Icons.close_rounded,
+                                          size: 16,
+                                          color: Color(0xFF64748B),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              : null,
+                          suffixIconConstraints: const BoxConstraints(
+                            minWidth: 34,
+                            minHeight: 28,
+                          ),
+                          filled: false,
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          disabledBorder: InputBorder.none,
+                          isDense: true,
+                          contentPadding:
+                              const EdgeInsets.symmetric(vertical: 11),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    NotificationListener<ScrollMetricsNotification>(
+                      onNotification: (_) {
+                        WidgetsBinding.instance.addPostFrameCallback(
+                            (_) => _updateFilterScrollCue());
+                        return false;
+                      },
+                      child: Stack(
+                        alignment: Alignment.centerRight,
+                        children: [
+                          SingleChildScrollView(
+                            controller: _filterCtrl,
+                            scrollDirection: Axis.horizontal,
+                            physics: const BouncingScrollPhysics(),
+                            padding: EdgeInsets.only(
+                              right: _canScrollFilterRight ? 36 : 0,
+                            ),
+                            child: Row(
+                              children: _categories.map((cat) {
+                                final isSelected =
+                                    _selectedCategory == cat['id'];
+                                return Padding(
+                                  padding: const EdgeInsets.only(right: 8),
+                                  child: Material(
+                                    color: isSelected
+                                        ? AppColors.navyMid
+                                        : Colors.white,
+                                    borderRadius: BorderRadius.circular(999),
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(999),
+                                      onTap: () {
+                                        setState(() =>
+                                            _selectedCategory = cat['id']!);
+                                        _fetchAuditLogs();
+                                      },
+                                      child: AnimatedContainer(
+                                        duration:
+                                            const Duration(milliseconds: 140),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 13,
+                                          vertical: 7,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          borderRadius:
+                                              BorderRadius.circular(999),
+                                          border: Border.all(
+                                            color: isSelected
+                                                ? AppColors.navyMid
+                                                : const Color(0xFFE2E8F0),
+                                          ),
+                                        ),
+                                        child: Text(
+                                          cat['label']!,
+                                          style: GoogleFonts.poppins(
+                                            fontSize: 12,
+                                            fontWeight: isSelected
+                                                ? FontWeight.w600
+                                                : FontWeight.w500,
+                                            color: isSelected
+                                                ? Colors.white
+                                                : const Color(0xFF475569),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ),
+                          if (_canScrollFilterRight)
+                            Positioned(
+                              right: 0,
+                              top: 0,
+                              bottom: 0,
+                              child: Container(
+                                padding: const EdgeInsets.only(left: 16),
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.centerLeft,
+                                    end: Alignment.centerRight,
+                                    colors: [
+                                      const Color(0xFFF8FAFC)
+                                          .withValues(alpha: 0),
+                                      const Color(0xFFF8FAFC),
+                                      const Color(0xFFF8FAFC),
+                                    ],
+                                  ),
+                                ),
+                                child: Center(
+                                  child: Tooltip(
+                                    message: 'More event filters',
+                                    child: Material(
+                                      color: Colors.white,
+                                      shape: const CircleBorder(),
+                                      child: InkWell(
+                                        customBorder: const CircleBorder(),
+                                        onTap: () {
+                                          if (!_filterCtrl.hasClients) {
+                                            return;
+                                          }
+                                          final target =
+                                              (_filterCtrl.offset + 160).clamp(
+                                            0.0,
+                                            _filterCtrl
+                                                .position.maxScrollExtent,
+                                          );
+                                          _filterCtrl.animateTo(
+                                            target,
+                                            duration: const Duration(
+                                                milliseconds: 240),
+                                            curve: Curves.easeOut,
+                                          );
+                                        },
+                                        child: Container(
+                                          width: 28,
+                                          height: 28,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            border: Border.all(
+                                              color: const Color(0xFFE2E8F0),
+                                            ),
+                                            boxShadow: [
+                                              BoxShadow(
+                                                color: const Color(0xFF0F172A)
+                                                    .withValues(alpha: 0.06),
+                                                blurRadius: 4,
+                                              ),
+                                            ],
+                                          ),
+                                          child: const Icon(
+                                            Icons.chevron_right_rounded,
+                                            size: 18,
+                                            color: AppColors.navyMid,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              Expanded(
+                child: _isLoading
+                    ? _buildLoadingSkeleton()
+                    : _errorMessage != null
+                        ? _buildErrorView()
+                        : _logs.isEmpty
+                            ? _buildEmptyState(
+                                'No audit log records match your current filters.',
+                              )
+                            : ListView.builder(
+                                padding: EdgeInsets.fromLTRB(
+                                  isWide ? 16 : 12,
+                                  6,
+                                  isWide ? 16 : 12,
+                                  16,
+                                ),
+                                itemCount: _logs.length,
+                                itemBuilder: (ctx, idx) =>
+                                    _buildAuditCard(_logs[idx], isWide: isWide),
+                              ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
 
-  Widget _buildAuditCard(Map<String, dynamic> log) {
-    final event = log['event']?.toString() ?? 'Security Event';
+  Widget _buildLoadingSkeleton() {
+    return ListView.builder(
+      padding: const EdgeInsets.all(16),
+      itemCount: 6,
+      itemBuilder: (_, __) => Container(
+        height: 76,
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: const Color(0xFFE2E8F0),
+                borderRadius: BorderRadius.circular(11),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 180,
+                    height: 13,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE2E8F0),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Container(
+                    width: 240,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF1F5F9),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _formatEventLabel(String raw) {
+    if (!raw.contains('_')) return raw;
+    return raw
+        .split('_')
+        .where((w) => w.isNotEmpty)
+        .map((w) => w.toUpperCase() == 'IRAD'
+            ? 'IRAD'
+            : '${w[0].toUpperCase()}${w.substring(1)}')
+        .join(' ');
+  }
+
+  Widget _buildAuditCard(Map<String, dynamic> log, {required bool isWide}) {
+    final event = _formatEventLabel(
+      log['event']?.toString() ?? 'Security Event',
+    );
     final userName =
         log['user_name']?.toString() ?? log['uid']?.toString() ?? 'System User';
     final role = log['user_role']?.toString() ?? 'Officer';
@@ -314,98 +611,155 @@ class _StateAuditLogScreenState extends State<StateAuditLogScreen> {
       locationLabel = 'District: $district';
     }
 
-    Color catColor = AppColors.navyDark;
+    Color catColor = AppColors.navyMid;
     IconData catIcon = Icons.security_rounded;
     if (category == 'auth') {
-      catColor = Colors.blue.shade700;
+      catColor = AppColors.navyMid;
       catIcon = Icons.lock_clock_rounded;
     } else if (category == 'admin') {
-      catColor = Colors.purple.shade700;
+      catColor = const Color(0xFF6D28D9);
       catIcon = Icons.admin_panel_settings_rounded;
     } else if (category == 'case') {
-      catColor = Colors.teal.shade700;
+      catColor = const Color(0xFF0F766E);
       catIcon = Icons.folder_shared_rounded;
     } else if (category == 'security') {
-      catColor = Colors.red.shade700;
+      catColor = const Color(0xFFDC2626);
       catIcon = Icons.warning_amber_rounded;
     }
 
-    return Card(
-      elevation: 1,
-      margin: const EdgeInsets.only(bottom: 8),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
-        side: const BorderSide(color: Color(0xFFE2E8F0)),
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF0F172A).withValues(alpha: 0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
-      child: InkWell(
-        onTap: () => _showAuditDetails(log),
-        borderRadius: BorderRadius.circular(10),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              CircleAvatar(
-                radius: 16,
-                backgroundColor: catColor.withValues(alpha: 0.1),
-                child: Icon(catIcon, color: catColor, size: 18),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            event,
-                            style: GoogleFonts.poppins(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.navyDark,
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          onTap: () => _showAuditDetails(log),
+          borderRadius: BorderRadius.circular(14),
+          hoverColor: const Color(0xFFF8FAFC),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: catColor.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: Icon(catIcon, color: catColor, size: 20),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (isWide)
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                event,
+                                style: GoogleFonts.poppins(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.navyDark,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
+                            if (formattedDate.isNotEmpty) ...[
+                              const SizedBox(width: 8),
+                              _timestampPill(formattedDate),
+                            ],
+                          ],
+                        )
+                      else
                         Text(
-                          formattedDate,
+                          event,
                           style: GoogleFonts.poppins(
-                            fontSize: 10,
-                            color: Colors.grey.shade600,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.navyDark,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '$userName ($role) • $locationLabel',
+                        style: GoogleFonts.poppins(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: const Color(0xFF475569),
+                        ),
+                        maxLines: isWide ? 1 : 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (details.isNotEmpty) ...[
+                        const SizedBox(height: 3),
+                        Text(
+                          details,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.poppins(
+                            fontSize: 11.5,
+                            color: const Color(0xFF64748B),
                           ),
                         ),
                       ],
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '$userName ($role) • $locationLabel',
-                      style: GoogleFonts.poppins(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.grey.shade700,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (details.isNotEmpty) ...[
-                      const SizedBox(height: 3),
-                      Text(
-                        details,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.poppins(
-                          fontSize: 10.5,
-                          color: Colors.grey.shade600,
+                      if (!isWide && formattedDate.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            _timestampPill(formattedDate),
+                            const Spacer(),
+                            const Icon(
+                              Icons.chevron_right_rounded,
+                              size: 16,
+                              color: Color(0xFF94A3B8),
+                            ),
+                          ],
                         ),
-                      ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _timestampPill(String formattedDate) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF1F5F9),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        formattedDate,
+        style: GoogleFonts.poppins(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w500,
+          color: const Color(0xFF64748B),
         ),
       ),
     );

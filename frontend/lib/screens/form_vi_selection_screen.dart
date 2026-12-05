@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import '../utils/police_rbac_helper.dart';
+import '../providers/auth_provider.dart';
 
 import '../modules/core/models/base_record.dart';
 import '../modules/form_vi/providers/form_vi_provider.dart';
@@ -20,6 +22,7 @@ import '../utils/category_icon_helper.dart';
 import '../utils/dynamic_map_pdf.dart';
 import '../utils/pdf_unicode_fonts.dart';
 import '../widgets/modern_date_filter_calendar.dart';
+import '../widgets/modern_date_sort_button.dart';
 import '../widgets/custom_pdf_preview_dialog.dart';
 
 /// Controls where a Form VI category tap navigates.
@@ -533,7 +536,7 @@ class _FormVISelectionScreenState extends State<FormVISelectionScreen> {
                                       'Filter cases by date and change sort order',
                                     ),
                                     style: GoogleFonts.poppins(
-                                      fontSize: 11.5,
+                                      fontSize: 12.0,
                                       color: AppColors.lightSubText,
                                     ),
                                   ),
@@ -870,7 +873,7 @@ class _FormVISelectionScreenState extends State<FormVISelectionScreen> {
                                     'Clear Filter',
                                   ),
                                   style: GoogleFonts.poppins(
-                                    fontSize: 12.5,
+                                    fontSize: 12.0,
                                     fontWeight: FontWeight.w600,
                                     color: Colors.red.shade700,
                                   ),
@@ -934,7 +937,7 @@ class _FormVISelectionScreenState extends State<FormVISelectionScreen> {
         child: Text(
           TranslationHelper.translate(context, label),
           style: GoogleFonts.poppins(
-            fontSize: 11.5,
+            fontSize: 12.0,
             fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
             color: isSelected ? Colors.white : AppColors.navyDark,
           ),
@@ -985,7 +988,7 @@ class _FormVISelectionScreenState extends State<FormVISelectionScreen> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.poppins(
-                      fontSize: 11.5,
+                      fontSize: 12.0,
                       fontWeight:
                           isSelected ? FontWeight.w700 : FontWeight.w500,
                       color: isSelected
@@ -1255,12 +1258,14 @@ class _FormVISelectionScreenState extends State<FormVISelectionScreen> {
       ],
     );
 
+    final bool isNdps = catLabel.trim().toUpperCase() == 'NDPS';
     await CustomPdfPreviewDialog.show(
       context: context,
       title: '$catLabel Cases Report',
       fileName:
           '${catLabel.replaceAll(RegExp(r'[^A-Za-z0-9]+'), '_')}_Cases_${DateTime.now().millisecondsSinceEpoch}.pdf',
       buildPdf: (_) async => doc.save(),
+      showPrint: !isNdps,
     );
   }
 
@@ -1272,6 +1277,7 @@ class _FormVISelectionScreenState extends State<FormVISelectionScreen> {
         ModernDateFilterCalendar(
           selectedDateRange: _selectedDateRange,
           datePresetLabel: _datePresetLabel,
+          activeDates: visibleRecords?.map(_recordTargetDate).toSet(),
           onDateRangeChanged: (range) {
             setState(() {
               _selectedDateRange = range;
@@ -1294,9 +1300,13 @@ class _FormVISelectionScreenState extends State<FormVISelectionScreen> {
         ),
         const SizedBox(width: 8),
 
-        // Sort by Date Toggle & Menu Button
-        PopupMenuButton<String>(
-          tooltip: TranslationHelper.translate(context, 'Sort by Date'),
+        // Modern Date Sort Button
+        ModernDateSortButton(
+          selectedKey: _dateField == FormVIDateField.createdAt
+              ? 'newest_created'
+              : (_dateSortOrder == FormVIDateSortOrder.newestFirst
+                  ? 'newest_incident'
+                  : 'oldest_incident'),
           onSelected: (val) {
             setState(() {
               switch (val) {
@@ -1312,140 +1322,9 @@ class _FormVISelectionScreenState extends State<FormVISelectionScreen> {
                   _dateField = FormVIDateField.createdAt;
                   _dateSortOrder = FormVIDateSortOrder.newestFirst;
                   break;
-                case 'oldest_created':
-                  _dateField = FormVIDateField.createdAt;
-                  _dateSortOrder = FormVIDateSortOrder.oldestFirst;
-                  break;
               }
             });
           },
-          itemBuilder: (context) => [
-            PopupMenuItem(
-              value: 'newest_incident',
-              child: Row(
-                children: [
-                  Icon(
-                    _dateField == FormVIDateField.incidentDate &&
-                            _dateSortOrder == FormVIDateSortOrder.newestFirst
-                        ? Icons.check_circle_rounded
-                        : Icons.radio_button_unchecked_rounded,
-                    size: 16,
-                    color: const Color(0xFF1976D2),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Incident Date (Newest first)',
-                    style: GoogleFonts.poppins(fontSize: 12),
-                  ),
-                ],
-              ),
-            ),
-            PopupMenuItem(
-              value: 'oldest_incident',
-              child: Row(
-                children: [
-                  Icon(
-                    _dateField == FormVIDateField.incidentDate &&
-                            _dateSortOrder == FormVIDateSortOrder.oldestFirst
-                        ? Icons.check_circle_rounded
-                        : Icons.radio_button_unchecked_rounded,
-                    size: 16,
-                    color: const Color(0xFF1976D2),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Incident Date (Oldest first)',
-                    style: GoogleFonts.poppins(fontSize: 12),
-                  ),
-                ],
-              ),
-            ),
-            const PopupMenuDivider(),
-            PopupMenuItem(
-              value: 'newest_created',
-              child: Row(
-                children: [
-                  Icon(
-                    _dateField == FormVIDateField.createdAt &&
-                            _dateSortOrder == FormVIDateSortOrder.newestFirst
-                        ? Icons.check_circle_rounded
-                        : Icons.radio_button_unchecked_rounded,
-                    size: 16,
-                    color: const Color(0xFF1976D2),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Filing Date (Newest first)',
-                    style: GoogleFonts.poppins(fontSize: 12),
-                  ),
-                ],
-              ),
-            ),
-            PopupMenuItem(
-              value: 'oldest_created',
-              child: Row(
-                children: [
-                  Icon(
-                    _dateField == FormVIDateField.createdAt &&
-                            _dateSortOrder == FormVIDateSortOrder.oldestFirst
-                        ? Icons.check_circle_rounded
-                        : Icons.radio_button_unchecked_rounded,
-                    size: 16,
-                    color: const Color(0xFF1976D2),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Filing Date (Oldest first)',
-                    style: GoogleFonts.poppins(fontSize: 12),
-                  ),
-                ],
-              ),
-            ),
-          ],
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: const Color(0xFFCBD5E1)),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.02),
-                  blurRadius: 4,
-                  offset: const Offset(0, 1),
-                ),
-              ],
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  _dateSortOrder == FormVIDateSortOrder.newestFirst
-                      ? Icons.arrow_downward_rounded
-                      : Icons.arrow_upward_rounded,
-                  size: 14,
-                  color: AppColors.navyMid,
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  _dateSortOrder == FormVIDateSortOrder.newestFirst
-                      ? TranslationHelper.translate(context, 'Newest')
-                      : TranslationHelper.translate(context, 'Oldest'),
-                  style: GoogleFonts.poppins(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.navyDark,
-                  ),
-                ),
-                const SizedBox(width: 2),
-                const Icon(
-                  Icons.arrow_drop_down_rounded,
-                  size: 16,
-                  color: AppColors.lightSubText,
-                ),
-              ],
-            ),
-          ),
         ),
         if (visibleRecords != null) ...[
           const SizedBox(width: 8),
@@ -1530,7 +1409,7 @@ class _FormVISelectionScreenState extends State<FormVISelectionScreen> {
             child: Text(
               'Filtered by date: $label ($count cases found)',
               style: GoogleFonts.poppins(
-                fontSize: 11.5,
+                fontSize: 12.0,
                 fontWeight: FontWeight.w500,
                 color: const Color(0xFF1E40AF),
               ),
@@ -1774,56 +1653,81 @@ class _FormVISelectionScreenState extends State<FormVISelectionScreen> {
                   alignment: Alignment.center,
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 1600),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Row(
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  TranslationHelper.translate(
-                                    context,
-                                    _selectedCategory!,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: GoogleFonts.poppins(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.navyDark,
-                                  ),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final isCompact = constraints.maxWidth < 600;
+                        final categoryTitle = Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                TranslationHelper.translate(
+                                  context,
+                                  _selectedCategory!,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.poppins(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.navyDark,
                                 ),
                               ),
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 2,
+                            ),
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFE8F1FC),
+                                borderRadius: BorderRadius.circular(
+                                  AppRadius.full,
                                 ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFE8F1FC),
-                                  borderRadius: BorderRadius.circular(
-                                    AppRadius.full,
-                                  ),
+                              ),
+                              child: Text(
+                                '${visibleRecords.length}',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: const Color(0xFF1976D2),
                                 ),
-                                child: Text(
-                                  '${visibleRecords.length}',
-                                  style: GoogleFonts.poppins(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: const Color(0xFF1976D2),
-                                  ),
+                              ),
+                            ),
+                          ],
+                        );
+
+                        if (isCompact) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              categoryTitle,
+                              const SizedBox(height: 6),
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child:
+                                      _buildDateAndSortControls(visibleRecords),
                                 ),
                               ),
                             ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: _buildDateAndSortControls(visibleRecords),
-                        ),
-                      ],
+                          );
+                        }
+
+                        return Row(
+                          children: [
+                            Expanded(child: categoryTitle),
+                            const SizedBox(width: 8),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: _buildDateAndSortControls(visibleRecords),
+                            ),
+                          ],
+                        );
+                      },
                     ),
                   ),
                 ),
@@ -2243,7 +2147,7 @@ class _CategoryGridCardState extends State<_CategoryGridCard> {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.poppins(
-                            fontSize: 12.5,
+                            fontSize: 12.0,
                             fontWeight: FontWeight.w600,
                             color: AppColors.navyDark,
                             height: 1.15,
@@ -2308,6 +2212,15 @@ class FormIVCaseCard extends StatefulWidget {
 }
 
 class _FormIVCaseCardState extends State<FormIVCaseCard> {
+  /// Read-only when the screen is, or when the signed-in officer did not
+  /// create this case: only the creator may edit, dispose or delete it.
+  bool get _readOnly =>
+      widget.readOnly ||
+      !PoliceRbacHelper.canEditRecord(
+        widget.record,
+        Provider.of<AuthProvider>(context, listen: false),
+      );
+
   Color _statusColor(String status) {
     switch (status) {
       case 'Open':
@@ -2549,7 +2462,7 @@ class _FormIVCaseCardState extends State<FormIVCaseCard> {
                               'Mark case as disposed with court details',
                             ),
                             style: GoogleFonts.poppins(
-                              fontSize: 11.5,
+                              fontSize: 12.0,
                               color: AppColors.lightSubText,
                             ),
                           ),
@@ -2572,7 +2485,7 @@ class _FormIVCaseCardState extends State<FormIVCaseCard> {
                     'CC / ST Number (Optional)',
                   ),
                   style: GoogleFonts.poppins(
-                    fontSize: 12.5,
+                    fontSize: 12.0,
                     fontWeight: FontWeight.w600,
                     color: AppColors.navyDark,
                   ),
@@ -2581,13 +2494,13 @@ class _FormIVCaseCardState extends State<FormIVCaseCard> {
                 TextField(
                   controller: ccCtrl,
                   style: GoogleFonts.poppins(
-                    fontSize: 13.5,
+                    fontSize: 13.0,
                     color: AppColors.navyDark,
                   ),
                   decoration: InputDecoration(
                     hintText: 'e.g. CC/104/2026',
                     hintStyle: GoogleFonts.poppins(
-                      fontSize: 12.5,
+                      fontSize: 12.0,
                       color: AppColors.lightSubText.withValues(alpha: 0.6),
                     ),
                     filled: true,
@@ -2831,7 +2744,7 @@ class _FormIVCaseCardState extends State<FormIVCaseCard> {
             record.firestoreCategoryDisplayName,
           );
 
-    final double actionsWidth = widget.readOnly ? 76.0 : 160.0;
+    final double actionsWidth = _readOnly ? 76.0 : 160.0;
 
     Widget buildActionButtons() {
       return SizedBox(
@@ -2841,7 +2754,7 @@ class _FormIVCaseCardState extends State<FormIVCaseCard> {
           mainAxisSize: MainAxisSize.max,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            if (!widget.readOnly && !isDisposal) ...[
+            if (!_readOnly && !isDisposal) ...[
               _buildCompactActionButton(
                 icon: Icons.fact_check_outlined,
                 label: 'Dispose',
@@ -2851,7 +2764,7 @@ class _FormIVCaseCardState extends State<FormIVCaseCard> {
               ),
               const SizedBox(width: 4),
             ],
-            if (!widget.readOnly) ...[
+            if (!_readOnly) ...[
               _buildCompactActionButton(
                 icon: Icons.edit_outlined,
                 label: 'Edit',
@@ -2908,7 +2821,7 @@ class _FormIVCaseCardState extends State<FormIVCaseCard> {
                 Text(
                   TranslationHelper.translate(context, 'CR No.'),
                   style: GoogleFonts.poppins(
-                    fontSize: 8.5,
+                    fontSize: 9.0,
                     fontWeight: FontWeight.w600,
                     color: const Color(0xFF64748B),
                     height: 1.0,
@@ -3209,7 +3122,7 @@ class _FormIVCaseCardState extends State<FormIVCaseCard> {
                                       'Close',
                                     ),
                                     style: GoogleFonts.poppins(
-                                      fontSize: 11.5,
+                                      fontSize: 12.0,
                                       fontWeight: FontWeight.w600,
                                       color: const Color(0xFF64748B),
                                     ),
@@ -3349,7 +3262,7 @@ class _FormIVCaseCardState extends State<FormIVCaseCard> {
                                 commonMap: commonFormMap,
                                 extraMap: extraSansCommon,
                                 record: record,
-                                readOnly: widget.readOnly,
+                                readOnly: _readOnly,
                                 onChargeSheetSubmitted:
                                     widget.onChargeSheetSubmitted,
                               )
@@ -3364,7 +3277,7 @@ class _FormIVCaseCardState extends State<FormIVCaseCard> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.end,
                         children: [
-                          if (!widget.readOnly) ...[
+                          if (!_readOnly) ...[
                             FilledButton.icon(
                               onPressed: widget.onEdit,
                               style: FilledButton.styleFrom(
@@ -3497,7 +3410,7 @@ class _FormIVCaseCardState extends State<FormIVCaseCard> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: GoogleFonts.poppins(
-                  fontSize: 9.5,
+                  fontSize: 10.0,
                   fontWeight: FontWeight.w500,
                   color: const Color(0xFF64748B),
                   height: 1.1,
@@ -3619,7 +3532,7 @@ class _FormIVCaseCardState extends State<FormIVCaseCard> {
                   Text(
                     'CR ',
                     style: GoogleFonts.poppins(
-                      fontSize: 9.5,
+                      fontSize: 10.0,
                       fontWeight: FontWeight.w600,
                       color: const Color(0xFF64748B),
                     ),
@@ -3627,7 +3540,7 @@ class _FormIVCaseCardState extends State<FormIVCaseCard> {
                   Text(
                     crNo,
                     style: GoogleFonts.poppins(
-                      fontSize: 11.5,
+                      fontSize: 12.0,
                       fontWeight: FontWeight.w700,
                       color: const Color(0xFF0F172A),
                     ),
@@ -3721,7 +3634,7 @@ class _FormIVCaseCardState extends State<FormIVCaseCard> {
         Row(
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
-            if (!widget.readOnly) ...[
+            if (!_readOnly) ...[
               _buildCompactActionButton(
                 icon: Icons.edit_outlined,
                 label: 'Edit',

@@ -415,3 +415,75 @@ class ADCaseDisposalTests(APITestCase):
         self.assertEqual(notif.target_user_uid, 'io_uid_123')
         self.assertIn('CC/ST No. Pending', notif.title)
 
+
+
+class CaseReminderInboxTests(APITestCase):
+    """Case reminders stay 7 days, or until the action they ask for is done."""
+
+    def _remind(self, case_number, title, days_ago=0, is_read=True):
+        import datetime as dt
+        from django.utils import timezone
+        from apps.users.models import NotificationRecord
+        n = NotificationRecord.objects.create(
+            target_user_uid='io_7d', target_station_name='Central', title=title, body='b',
+            category='reminder', registration_uid=case_number, status='pending', is_read=is_read)
+        NotificationRecord.objects.filter(pk=n.pk).update(
+            created_at=timezone.now() - dt.timedelta(days=days_ago))
+        return n
+
+    def test_reminder_kept_seven_days_until_action_taken(self):
+        from apps.cases.views import _active_case_reminders
+        case = CaseRecord.objects.create(case_number='CR_7D', station_name='Central', extra_fields={})
+        seen = self._remind('CR_7D', 'Action Required: CC/ST No. Pending for Case CR_7D', days_ago=2)
+        old = self._remind('CR_7D', 'Action Required: CC/ST No. Pending for Case CR_7D', days_ago=8)
+
+        active = dict((n.id, d) for n, d, _ in _active_case_reminders('io_7d'))
+        self.assertIn(seen.id, active)          # read, but still within 7 days
+        self.assertEqual(active[seen.id], 5)
+        self.assertNotIn(old.id, active)        # older than 7 days
+
+        case.extra_fields = {'cc_st_number': 'CC/123/2026'}
+        case.save()
+        self.assertEqual(_active_case_reminders('io_7d'), [])  # action taken
+
+    def test_nafis_reminder_cleared_when_nafis_done(self):
+        from apps.cases.views import _active_case_reminders
+        case = CaseRecord.objects.create(case_number='CR_7E', station_name='Central',
+                                         extra_fields={'cc_st_number': 'CC1'})
+        n = self._remind('CR_7E', 'Action Required: NAFIS Pending for CR_7E', days_ago=1)
+        self.assertEqual([r.id for r, _, _ in _active_case_reminders('io_7d')], [n.id])
+
+        case.extra_fields = {'fingerprintVal': 'yes', 'fingerprintDate': '01/12/2026',
+                             'nafisFingerprint': 'yes', 'nafisDate': '01/12/2026'}
+        case.save()
+        self.assertEqual(_active_case_reminders('io_7d'), [])
+
+    def test_manual_reminder_only_expires(self):
+        from apps.cases.views import _active_case_reminders
+        CaseRecord.objects.create(case_number='CR_7F', station_name='Central',
+                                  extra_fields={'cc_st_number': 'CC1'})
+        n = self._remind('CR_7F', 'Charge Sheet Due: Case CR_7F', days_ago=6)
+        self.assertEqual([(r.id, d) for r, d, _ in _active_case_reminders('io_7d')], [(n.id, 1)])
+
+
+class StationParamFilterTests(APITestCase):
+    """?station_name= from the app: a station, a district, or 'ALL'."""
+
+    def test_station_district_and_all(self):
+        from apps.crimetab.case_access import filter_by_station_param as _filter_by_station_param
+        from apps.stations.models import District, PoliceStation
+        d = District.objects.create(district_id='D_SP', name='SP District')
+        PoliceStation.objects.create(station_id='SP_A', station_name='SP Station A', district=d, district_name='SP District')
+        PoliceStation.objects.create(station_id='SP_E', station_name='SP Station Empty', district=d, district_name='SP District')
+        a = CaseRecord.objects.create(case_number='SP1', station_name='SP Station A', extra_fields={})
+        hq = CaseRecord.objects.create(case_number='SP2', station_name='SP HQ', extra_fields={})
+        base = CaseRecord.objects.filter(id__in=[a.id, hq.id])
+        ids = lambda st: {str(i) for i in _filter_by_station_param(base, st).values_list('id', flat=True)}
+        a_id, hq_id = str(a.id), str(hq.id)
+
+        self.assertEqual(ids('SP Station A'), {a_id})
+        self.assertEqual(ids('sp hq'), {hq_id})              # station known only from cases
+        self.assertEqual(ids('SP Station Empty'), set())     # real station, no cases
+        self.assertEqual(ids('SP District'), {a_id})         # district -> its stations
+        self.assertEqual(ids('ALL'), {a_id, hq_id})
+        self.assertEqual(ids('Somewhere HQ'), {a_id, hq_id})  # not a station or district

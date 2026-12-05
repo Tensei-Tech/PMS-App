@@ -73,11 +73,16 @@ class OfficerDetailsDialog extends StatelessWidget {
         : accountStatus.startsWith('pending')
             ? 'PENDING APPROVAL'
             : accountStatus.replaceAll('_', ' ').toUpperCase();
-    final MaterialColor statusColor = isActive
-        ? Colors.green
+    final Color statusColor = isActive
+        ? const Color(0xFF15803D)
         : accountStatus.startsWith('pending')
-            ? Colors.orange
-            : Colors.red;
+            ? AppColors.navyMid
+            : const Color(0xFFDC2626);
+    final Color statusBg = isActive
+        ? const Color(0xFFECFDF5)
+        : accountStatus.startsWith('pending')
+            ? const Color(0xFFEEF2FF)
+            : const Color(0xFFFEF2F2);
     const roleLabels = {
       'master_admin': 'Master Admin',
       'state_admin': 'State Admin',
@@ -108,28 +113,41 @@ class OfficerDetailsDialog extends StatelessWidget {
         const {'district_admin', 'city_admin', 'sp', 'cp', 'dcp'}
             .contains(roleId);
 
+    final maxDialogHeight = MediaQuery.of(context).size.height * 0.86;
+
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       backgroundColor: Colors.white,
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 480, maxHeight: 620),
+        constraints: BoxConstraints(
+          maxWidth: 500,
+          maxHeight: maxDialogHeight < 660 ? maxDialogHeight : 660,
+        ),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
             // ── DIALOG HEADER ──
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              color: AppColors.navyDark,
+              padding: const EdgeInsets.fromLTRB(18, 14, 14, 14),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                border: Border(
+                  bottom: BorderSide(color: Color(0xFFE2E8F0)),
+                ),
+              ),
               child: Row(
                 children: [
-                  CircleAvatar(
-                    radius: 18,
-                    backgroundColor: AppColors.goldPrimary.withValues(
-                      alpha: 0.2,
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEEF2FF),
+                      borderRadius: BorderRadius.circular(10),
                     ),
                     child: const Icon(
-                      Icons.badge_rounded,
-                      color: AppColors.goldLight,
+                      Icons.badge_outlined,
+                      color: AppColors.navyMid,
                       size: 20,
                     ),
                   ),
@@ -143,9 +161,9 @@ class OfficerDetailsDialog extends StatelessWidget {
                               ? 'Officer Registration Details'
                               : 'Officer Details',
                           style: GoogleFonts.poppins(
-                            fontSize: 14,
+                            fontSize: 15,
                             fontWeight: FontWeight.w700,
-                            color: Colors.white,
+                            color: AppColors.navyDark,
                           ),
                         ),
                         Text(
@@ -153,35 +171,44 @@ class OfficerDetailsDialog extends StatelessWidget {
                               ? 'Full registration submission review'
                               : 'Profile and assignment',
                           style: GoogleFonts.poppins(
-                            fontSize: 10.5,
-                            color: Colors.white.withValues(alpha: 0.8),
+                            fontSize: 11.5,
+                            color: const Color(0xFF64748B),
                           ),
                         ),
                       ],
                     ),
                   ),
-                  IconButton(
-                    icon: const Icon(
-                      Icons.close_rounded,
-                      color: Colors.white,
-                      size: 20,
+                  Material(
+                    color: const Color(0xFFF1F5F9),
+                    borderRadius: BorderRadius.circular(8),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => Navigator.pop(context),
+                      child: const SizedBox(
+                        width: 32,
+                        height: 32,
+                        child: Icon(
+                          Icons.close_rounded,
+                          color: Color(0xFF64748B),
+                          size: 18,
+                        ),
+                      ),
                     ),
-                    onPressed: () => Navigator.pop(context),
                   ),
                 ],
               ),
             ),
 
             // ── BODY CONTENT ──
-            Expanded(
+            Flexible(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.fromLTRB(18, 16, 18, 20),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     // Profile Header Card
                     Container(
-                      padding: const EdgeInsets.all(12),
+                      padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
                         color: const Color(0xFFF8FAFC),
                         borderRadius: BorderRadius.circular(12),
@@ -189,21 +216,29 @@ class OfficerDetailsDialog extends StatelessWidget {
                       ),
                       child: Row(
                         children: [
-                          CircleAvatar(
-                            radius: 24,
-                            backgroundColor: AppColors.navyDark.withValues(
-                              alpha: 0.1,
+                          Container(
+                            width: 46,
+                            height: 46,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFEEF2FF),
+                              borderRadius: BorderRadius.circular(12),
                             ),
-                            backgroundImage: photoUrl.isNotEmpty
-                                ? NetworkImage(photoUrl)
-                                : null,
-                            child: photoUrl.isEmpty
-                                ? const Icon(
-                                    Icons.person_rounded,
-                                    size: 28,
-                                    color: AppColors.navyDark,
+                            clipBehavior: Clip.antiAlias,
+                            child: photoUrl.isNotEmpty
+                                ? Image.network(
+                                    photoUrl,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) => const Icon(
+                                      Icons.person_rounded,
+                                      size: 24,
+                                      color: AppColors.navyMid,
+                                    ),
                                   )
-                                : null,
+                                : const Icon(
+                                    Icons.person_rounded,
+                                    size: 24,
+                                    color: AppColors.navyMid,
+                                  ),
                           ),
                           const SizedBox(width: 12),
                           Expanded(
@@ -214,8 +249,10 @@ class OfficerDetailsDialog extends StatelessWidget {
                                   name.isNotEmpty
                                       ? name
                                       : 'Officer Registration Request',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: GoogleFonts.poppins(
-                                    fontSize: 14,
+                                    fontSize: 14.5,
                                     fontWeight: FontWeight.w700,
                                     color: AppColors.navyDark,
                                   ),
@@ -224,31 +261,45 @@ class OfficerDetailsDialog extends StatelessWidget {
                                   Text(
                                     desig,
                                     style: GoogleFonts.poppins(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: Colors.black54,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                      color: const Color(0xFF64748B),
                                     ),
                                   ),
-                                const SizedBox(height: 4),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: statusBg,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: statusColor.withValues(alpha: 0.25),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
                                 Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 2,
-                                  ),
+                                  width: 6,
+                                  height: 6,
                                   decoration: BoxDecoration(
-                                    color: statusColor.shade50,
-                                    borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(
-                                      color: statusColor.shade300,
-                                    ),
+                                    color: statusColor,
+                                    shape: BoxShape.circle,
                                   ),
-                                  child: Text(
-                                    'STATUS: $statusLabel',
-                                    style: GoogleFonts.poppins(
-                                      fontSize: 9.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: statusColor.shade900,
-                                    ),
+                                ),
+                                const SizedBox(width: 5),
+                                Text(
+                                  statusLabel,
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: statusColor,
                                   ),
                                 ),
                               ],
@@ -261,47 +312,50 @@ class OfficerDetailsDialog extends StatelessWidget {
 
                     _sectionTitle('PERSONAL & CONTACT INFORMATION'),
                     const SizedBox(height: 8),
-
-                    _detailRow('Full Name', name),
-                    _detailRow('Government Email', email),
-                    _detailRow('Phone Number', phone),
-                    _detailRow('Role', roleLabel),
-                    _detailRow('Rank / Designation', desig),
-                    _detailRow('Badge No. / Govt ID', badge),
+                    _sectionCard([
+                      _detailRow('Full Name', name),
+                      _detailRow('Government Email', email),
+                      _detailRow('Phone Number', phone),
+                      _detailRow('Role', roleLabel),
+                      _detailRow('Rank / Designation', desig),
+                      _detailRow('Badge No. / Govt ID', badge, isLast: true),
+                    ]),
 
                     const SizedBox(height: 16),
                     _sectionTitle('JURISDICTION & ASSIGNMENT'),
                     const SizedBox(height: 8),
-
-                    _detailRow('State Jurisdiction', 'Maharashtra (MH)'),
-                    _detailRow(
-                      'Police Division',
-                      divName.isNotEmpty
-                          ? divName
-                          : (isStateLevel
-                              ? 'Not Applicable (State Admin)'
-                              : ''),
-                    ),
-                    _detailRow(
-                      'District Range',
-                      district.isNotEmpty
-                          ? district
-                          : (isStateLevel
-                              ? 'Not Applicable (State Admin)'
-                              : ''),
-                    ),
-                    _detailRow(
-                      divisionStations.isNotEmpty
-                          ? 'Division Stations'
-                          : 'Police Station',
-                      divisionStations.isNotEmpty
-                          ? divisionStations.join(', ')
-                          : station.isNotEmpty
-                              ? station
-                              : ((isStateLevel || isDivLevel)
-                                  ? 'Not Applicable (High Rank / Command)'
-                                  : ''),
-                    ),
+                    _sectionCard([
+                      _detailRow('State Jurisdiction', 'Maharashtra (MH)'),
+                      _detailRow(
+                        'Police Division',
+                        divName.isNotEmpty
+                            ? divName
+                            : (isStateLevel
+                                ? 'Not Applicable (State Admin)'
+                                : ''),
+                      ),
+                      _detailRow(
+                        'District Range',
+                        district.isNotEmpty
+                            ? district
+                            : (isStateLevel
+                                ? 'Not Applicable (State Admin)'
+                                : ''),
+                      ),
+                      _detailRow(
+                        divisionStations.isNotEmpty
+                            ? 'Division Stations'
+                            : 'Police Station',
+                        divisionStations.isNotEmpty
+                            ? divisionStations.join(', ')
+                            : station.isNotEmpty
+                                ? station
+                                : ((isStateLevel || isDivLevel)
+                                    ? 'Not Applicable (High Rank / Command)'
+                                    : ''),
+                        isLast: true,
+                      ),
+                    ]),
 
                     const SizedBox(height: 16),
                     _sectionTitle('VERIFICATION DOCUMENTS'),
@@ -347,7 +401,7 @@ class OfficerDetailsDialog extends StatelessWidget {
                     if (onReject != null)
                       Expanded(
                         child: SizedBox(
-                          height: 36,
+                          height: 44,
                           child: OutlinedButton.icon(
                             onPressed: isBusy
                                 ? null
@@ -382,7 +436,7 @@ class OfficerDetailsDialog extends StatelessWidget {
                     if (onApprove != null)
                       Expanded(
                         child: SizedBox(
-                          height: 36,
+                          height: 44,
                           child: FilledButton.icon(
                             onPressed: isBusy
                                 ? null
@@ -431,82 +485,68 @@ class OfficerDetailsDialog extends StatelessWidget {
       title,
       style: GoogleFonts.poppins(
         fontSize: 10.5,
-        fontWeight: FontWeight.w800,
-        color: AppColors.navyDark,
-        letterSpacing: 0.6,
+        fontWeight: FontWeight.w600,
+        color: const Color(0xFF64748B),
+        letterSpacing: 0.7,
       ),
     );
   }
 
-  Widget _detailRow(String label, String value) {
+  Widget _sectionCard(List<Widget> rows) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(children: rows),
+    );
+  }
+
+  Widget _detailRow(String label, String value, {bool isLast = false}) {
     final isEmpty = value.trim().isEmpty;
     final isNotApplicable = value.contains('Not Applicable');
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        border: isLast
+            ? null
+            : const Border(bottom: BorderSide(color: Color(0xFFF1F5F9))),
+      ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 130,
+            width: 140,
             child: Text(
               label,
               style: GoogleFonts.poppins(
-                fontSize: 11.5,
-                color: Colors.grey.shade700,
+                fontSize: 12,
+                color: const Color(0xFF64748B),
                 fontWeight: FontWeight.w500,
               ),
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 10),
           Expanded(
-            child: isNotApplicable
-                ? Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 1.5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.grey.shade100,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text(
-                      'Not Applicable',
-                      style: GoogleFonts.poppins(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.black54,
-                      ),
+            child: isNotApplicable || isEmpty
+                ? Text(
+                    isNotApplicable ? 'Not Applicable' : 'Not Submitted',
+                    style: GoogleFonts.poppins(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: const Color(0xFF94A3B8),
                     ),
                   )
-                : isEmpty
-                    ? Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 1.5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.grey.shade100,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          'Not Submitted',
-                          style: GoogleFonts.poppins(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.grey.shade600,
-                            fontStyle: FontStyle.italic,
-                          ),
-                        ),
-                      )
-                    : Text(
-                        value,
-                        style: GoogleFonts.poppins(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.navyDark,
-                        ),
-                      ),
+                : Text(
+                    value,
+                    style: GoogleFonts.poppins(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.navyDark,
+                    ),
+                  ),
           ),
         ],
       ),

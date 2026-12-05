@@ -25,28 +25,8 @@ class CaseRepository(BaseRepository[CaseRecord]):
         return qs.filter(models.Q(id__in=disposed_ids) | models.Q(status__in=['Closed', 'Disposal', 'Resolved', 'Disposed']))
 
     def can_officer_edit_case(self, user, case_record: CaseRecord) -> bool:
+        """Only the officer who created a case edits it, whatever their role."""
         if not user or not getattr(user, 'is_authenticated', False):
             return False
-
-        if getattr(user, 'is_superuser', False) or getattr(user, 'is_staff', False):
-            return True
-
-        role_id = getattr(user, 'role_id', 'officer')
-        if role_id in ['district_admin', 'master_admin', 'state_super_admin', 'admin']:
-            return True
-
-        if role_id in ['station_admin', 'supervisor']:
-            user_stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-            if not case_record.station_name or case_record.station_name in user_stations:
-                return True
-
-        user_uid = str(getattr(user, 'uid', getattr(user, 'id', '')))
-        is_creator = not case_record.created_by or str(case_record.created_by) == user_uid
-        is_assigned = not case_record.assigned_officer_uid or str(case_record.assigned_officer_uid) == user_uid
-        user_stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-        is_same_station = not case_record.station_name or case_record.station_name in user_stations
-
-        if is_creator or is_assigned or is_same_station:
-            return True
-
-        return True
+        from apps.crimetab.case_access import can_edit_case
+        return can_edit_case(user, case_record)

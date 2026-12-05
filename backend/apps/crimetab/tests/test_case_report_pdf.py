@@ -20,6 +20,7 @@ from apps.public_master.models import Role, StateRegistry
 from apps.users.models import OfficerProfile
 
 murder = importlib.import_module('apps.crimetab.migrations.0114_murder_extra_fields')
+murder_persons = importlib.import_module('apps.crimetab.migrations.0219_murder_deceased_persons_known_unknown')
 
 
 class CaseReportPdfTests(TestCase):
@@ -35,6 +36,12 @@ class CaseReportPdfTests(TestCase):
             CaseCategory.objects.create(category_name='Murder', category_code='QC_MURDER')
         if not FieldTemplate.objects.filter(template_name='Murder Section Extra Fields').exists():
             murder.forwards(django_apps, None)
+        # A migrated database already moved the deceased fields into a list of
+        # person cards (0219); the case below saves them flat, as 0114 made them
+        murder_persons.backwards(django_apps, None)
+        # 0265 later hid these cards on the tab; they are checked as they were
+        importlib.import_module(
+            'apps.crimetab.migrations.0265_person_cards_from_ad').backwards(django_apps, None)
         tmpl = FieldTemplate.objects.get(template_name='Murder Section Extra Fields')
         CategoryFieldTemplate.objects.get_or_create(category=self.cat, template=tmpl)
         with TenantContext('maharashtra'):
