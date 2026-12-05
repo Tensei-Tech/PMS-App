@@ -17,7 +17,8 @@ String _safeTrim(dynamic val, [String fallback = '']) {
   return s.isEmpty ? fallback : s;
 }
 
-void _openCaseDetail(BuildContext context, ModuleRecord record) {
+/// Opens a case's view page (My Cases, dashboard Recent Cases).
+void openCaseDetail(BuildContext context, ModuleRecord record) {
   Navigator.push(
     context,
     MaterialPageRoute(
@@ -297,7 +298,7 @@ class ViewCaseTable extends StatelessWidget {
 
     return _HoverableTableRow(
       isLast: isLast,
-      onTap: () => _openCaseDetail(context, record),
+      onTap: () => openCaseDetail(context, record),
       child: Container(
         height: 48,
         padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -458,7 +459,7 @@ class ViewCaseTable extends StatelessWidget {
                     context: context,
                     icon: Icons.visibility_outlined,
                     tooltip: 'View',
-                    onTap: () => _openCaseDetail(context, record),
+                    onTap: () => openCaseDetail(context, record),
                   ),
                   const SizedBox(width: 6),
                   _buildActionButton(
