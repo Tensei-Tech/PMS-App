@@ -113,7 +113,6 @@ import 'add_members_screen.dart';
 import 'admin_panel_screen.dart';
 import 'analytics_performance_screen.dart';
 import 'app_settings_screen.dart';
-import 'case_detail_screen.dart';
 import 'case_form_screen.dart';
 import 'common_form_screen.dart';
 import 'feedback_form_screen.dart';
@@ -4380,12 +4379,7 @@ class _HomeTabState extends State<_HomeTab> {
       date: c['date'] as String,
       status: status,
       statusColor: _statusBadgeColor(status),
-      onTap: () => Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-            page:
-                CaseDetailScreen(caseData: record, showFloatingActions: false)),
-      ),
+      onTap: () => openCaseDetail(context, record),
     );
   }
 
