@@ -36,6 +36,11 @@ class DynamicRepeatingGroupWidget extends StatefulWidget {
   final bool partOnly;
   final String? titleFieldKey;
 
+  /// Fields per line for a 'part_of' view, from the view's own field_config
+  /// card_columns, in place of the list's (A.D. Post Mortem: all five fields
+  /// on one line). Null keeps the list's.
+  final int? cardColumns;
+
   const DynamicRepeatingGroupWidget({
     super.key,
     required this.fieldDef,
@@ -50,6 +55,7 @@ class DynamicRepeatingGroupWidget extends StatefulWidget {
     this.recoveryOnly = false,
     this.partOnly = false,
     this.titleFieldKey,
+    this.cardColumns,
   });
 
   @override
@@ -1024,6 +1030,9 @@ class _DynamicRepeatingGroupWidgetState
   /// field_config {"card_columns": 4}: each row is a compact card with that
   /// many fields per line (two on a phone), the Add button in the heading
   int? get _cardColumns {
+    if (widget.cardColumns != null && widget.cardColumns! > 0) {
+      return widget.cardColumns;
+    }
     final c = widget.fieldDef.fieldConfig?['card_columns'];
     return (c is num && c > 0) ? c.toInt() : null;
   }
@@ -1468,15 +1477,20 @@ class _DynamicRepeatingGroupWidgetState
                     : null,
               ),
               const SizedBox(width: 7),
+              // A long name (PM Report Received) shrinks to fit its column
+              // rather than being cut
               Expanded(
-                child: Text(
-                  _shortLabel(tick.fieldLabel),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.poppins(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: on ? AppColors.navyMid : AppColors.navyDark),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    _shortLabel(tick.fieldLabel),
+                    maxLines: 1,
+                    style: GoogleFonts.poppins(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: on ? AppColors.navyMid : AppColors.navyDark),
+                  ),
                 ),
               ),
               if (more > 0)
