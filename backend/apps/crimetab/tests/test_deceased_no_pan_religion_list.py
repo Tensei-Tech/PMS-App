@@ -30,7 +30,9 @@ class DeceasedNoPanReligionListTests(TestCase):
                 field_type='textarea', section='Deceased Details', display_order=2)
 
     def _keys(self):
-        return set(FieldTemplateField.objects.values_list('field_key', flat=True))
+        # Only this test's cards: on CI the migrations have filled the table
+        return set(FieldTemplateField.objects.filter(template__template_name__in=M.CARDS)
+                   .values_list('field_key', flat=True))
 
     def test_pan_removed_and_religion_is_a_list(self):
         M.forwards(apps, None)
