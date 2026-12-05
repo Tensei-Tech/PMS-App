@@ -243,9 +243,10 @@ class AdPersonListTests(TestCase):
         self.assertEqual((group.field_type, group.section), ('repeating_group', 'Deceased Details'))
         self.assertEqual(group.field_config.get('card'), mig_card.CARD_TITLE)
         self.assertTrue(group.field_config.get('start_with_one_row'))
-        for key in mig_persons.CHILD_KEYS:
+        # PAN was removed later (0266)
+        for key in set(mig_persons.CHILD_KEYS) - {'ad_deceased_pan'}:
             self.assertEqual(f[key].parent_field_key, mig_persons.GROUP_KEY, key)
-        for gone in ('ad_deceased', 'ad_unknown_deceased', 'ad_seized_item_name'):
+        for gone in ('ad_deceased', 'ad_unknown_deceased', 'ad_seized_item_name', 'ad_deceased_pan'):
             self.assertNotIn(gone, f)
         self.assertEqual((f['ad_deceased_name'].depends_on_field_key, f['ad_deceased_name'].depends_on_value),
                          ('ad_deceased_identity', 'Known'))
