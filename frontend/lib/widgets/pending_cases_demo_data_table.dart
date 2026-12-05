@@ -58,7 +58,7 @@ class PendingCasesDemoDataTable extends StatelessWidget {
 
           if (isVictim) {
             final otherColW = math.max(colUnitW * 1.15, 120.0);
-            tableWidth = srWidth + (colUnitW * 3) + (otherColW * 4);
+            tableWidth = srWidth + (colUnitW * 3) + (otherColW * 3);
             columnWidths = <int, TableColumnWidth>{
               0: const FixedColumnWidth(srWidth),
               1: FixedColumnWidth(colUnitW),
@@ -67,7 +67,6 @@ class PendingCasesDemoDataTable extends StatelessWidget {
               4: FixedColumnWidth(otherColW),
               5: FixedColumnWidth(otherColW),
               6: FixedColumnWidth(otherColW),
-              7: FixedColumnWidth(otherColW),
             };
           } else if (isAbsconded) {
             final otherColW = math.max(colUnitW * 1.25, 130.0);
@@ -113,7 +112,6 @@ class PendingCasesDemoDataTable extends StatelessWidget {
                   4: FlexColumnWidth(1.2),
                   5: FlexColumnWidth(1.0),
                   6: FlexColumnWidth(1.2),
-                  7: FlexColumnWidth(1.2),
                 }
               : isAbsconded
                   ? const <int, TableColumnWidth>{
@@ -240,7 +238,7 @@ class PendingCasesDemoDataTable extends StatelessWidget {
           if (isVictim)
             headerCell('Injured/Deceased', align: Alignment.centerLeft),
           headerCell('IO Name', align: Alignment.centerLeft),
-          if (!isUndetected && !isAbsconded)
+          if (!isUndetected && !isAbsconded && !isVictim)
             headerCell('Police Station', align: Alignment.centerLeft),
         ];
 
@@ -284,7 +282,7 @@ class PendingCasesDemoDataTable extends StatelessWidget {
                         : '—',
                     align: Alignment.centerLeft),
               dataCell(r['io'] ?? '—', align: Alignment.centerLeft),
-              if (!isUndetected && !isAbsconded)
+              if (!isUndetected && !isAbsconded && !isVictim)
                 dataCell(r['station'] ?? '—', align: Alignment.centerLeft),
             ],
           );

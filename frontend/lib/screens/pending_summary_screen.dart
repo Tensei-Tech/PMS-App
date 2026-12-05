@@ -120,7 +120,7 @@ class _PendingSummaryScreenState extends State<PendingSummaryScreen> {
       }
       rowMap['IO Name'] =
           r['io']?.trim().isNotEmpty == true ? r['io']!.trim() : '—';
-      if (!widget.isUndetected && !widget.isAbsconded) {
+      if (!widget.isUndetected && !widget.isAbsconded && !widget.isVictim) {
         rowMap['Police Station'] = r['station']?.trim().isNotEmpty == true
             ? r['station']!.trim()
             : '—';
@@ -137,7 +137,8 @@ class _PendingSummaryScreenState extends State<PendingSummaryScreen> {
       if (widget.isVictim) 'Name',
       if (widget.isVictim) 'Injured/Deceased',
       'IO Name',
-      if (!widget.isUndetected && !widget.isAbsconded) 'Police Station',
+      if (!widget.isUndetected && !widget.isAbsconded && !widget.isVictim)
+        'Police Station',
     ];
 
     final theme = await PdfUnicodeFonts.openSansTheme();
