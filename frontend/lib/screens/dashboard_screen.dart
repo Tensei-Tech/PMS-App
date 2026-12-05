@@ -1594,29 +1594,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void _showLanguageSheet() {
     final activeLang = context.read<SettingsProvider>().locale.languageCode;
     final langs = [
-      ('English', 'Nagaland, Arunachal Pradesh, Meghalaya', 'en'),
-      (
-        'Hindi (हिंदी)',
-        'Uttar Pradesh, Bihar, Madhya Pradesh, Rajasthan, Haryana, Himachal, Jharkhand, Chhattisgarh, Uttarakhand',
-        'hi'
-      ),
-      ('Marathi (मराठी)', 'Maharashtra', 'mr'),
-      ('Gujarati (ગુજરાતી)', 'Gujarat', 'gu'),
-      ('Bengali (বাংলা)', 'West Bengal, Tripura', 'bn'),
-      ('Telugu (తెలుగు)', 'Andhra Pradesh, Telangana', 'te'),
-      ('Tamil (தமிழ்)', 'Tamil Nadu, Puducherry', 'ta'),
-      ('Kannada (ಕನ್ನಡ)', 'Karnataka', 'kn'),
-      ('Malayalam (മലയാളം)', 'Kerala, Lakshadweep', 'ml'),
-      ('Punjabi (ਪੰਜਾਬੀ)', 'Punjab', 'pa'),
+      ('English', 'en'),
+      ('Hindi (हिंदी)', 'hi'),
+      ('Marathi (मराठी)', 'mr'),
+      ('Gujarati (ગુજરાતી)', 'gu'),
+      ('Bengali (বাংলা)', 'bn'),
+      ('Telugu (తెలుగు)', 'te'),
+      ('Tamil (தமிழ்)', 'ta'),
+      ('Kannada (ಕನ್ನಡ)', 'kn'),
+      ('Malayalam (മലയാളം)', 'ml'),
+      ('Punjabi (ਪੰਜਾਬੀ)', 'pa'),
     ];
 
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
+      constraints: const BoxConstraints(maxWidth: 560),
       builder: (_) => Container(
         constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(context).size.height * 0.7,
+          maxHeight: MediaQuery.of(context).size.height * 0.72,
         ),
         decoration: const BoxDecoration(
           color: Colors.white,
@@ -1625,85 +1622,119 @@ class _DashboardScreenState extends State<DashboardScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             Container(
                 width: 40,
                 height: 4,
                 decoration: BoxDecoration(
-                    color: Colors.grey.shade300,
+                    color: const Color(0xFFE2E8F0),
                     borderRadius: BorderRadius.circular(2))),
             Padding(
-              padding: const EdgeInsets.all(20),
+              padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
               child: Row(children: [
                 Container(
-                  padding: const EdgeInsets.all(8),
+                  width: 40,
+                  height: 40,
                   decoration: BoxDecoration(
-                      color: AppColors.infoBlue.withValues(alpha: 0.12),
-                      shape: BoxShape.circle),
+                      color: AppColors.navyMid.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(12)),
                   child: const Icon(Icons.language_rounded,
-                      color: AppColors.infoBlue, size: 20),
+                      color: AppColors.navyMid, size: 20),
                 ),
                 const SizedBox(width: 12),
-                Text(
-                  TranslationHelper.translate(context, 'Select Language'),
-                  style: GoogleFonts.poppins(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.navyDark),
+                Expanded(
+                  child: Text(
+                    TranslationHelper.translate(context, 'Select Language'),
+                    style: GoogleFonts.poppins(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.navyDark),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Close',
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(
+                    Icons.close_rounded,
+                    color: AppColors.lightSubText,
+                    size: 20,
+                  ),
                 ),
               ]),
             ),
-            const Divider(height: 1),
+            const Divider(height: 1, color: Color(0xFFE2E8F0)),
             Expanded(
               child: ListView.builder(
-                padding: const EdgeInsets.only(bottom: 16),
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
                 itemCount: langs.length,
                 itemBuilder: (ctx, i) {
                   final l = langs[i];
-                  final isSelected = activeLang == l.$3;
-                  return Material(
-                    color: Colors.transparent,
-                    child: ListTile(
-                      contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 20, vertical: 2),
-                      title: Text(
-                        l.$1,
-                        style: GoogleFonts.poppins(
-                          fontSize: 15,
-                          fontWeight:
-                              isSelected ? FontWeight.w700 : FontWeight.w500,
-                          color: isSelected
-                              ? AppColors.infoBlue
-                              : AppColors.navyDark,
+                  final isSelected = activeLang == l.$2;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Material(
+                      color: isSelected
+                          ? AppColors.navyMid.withValues(alpha: 0.06)
+                          : Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () {
+                          context.read<SettingsProvider>().setLanguage(l.$2);
+                          Navigator.pop(context);
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                            content: Text(
+                              'Language set to ${l.$1}',
+                              style: GoogleFonts.poppins(color: Colors.white),
+                            ),
+                            backgroundColor: AppColors.navyMid,
+                            behavior: SnackBarBehavior.floating,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ));
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 11),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: isSelected
+                                  ? AppColors.navyMid.withValues(alpha: 0.35)
+                                  : const Color(0xFFE2E8F0),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  l.$1,
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 14,
+                                    fontWeight: isSelected
+                                        ? FontWeight.w700
+                                        : FontWeight.w600,
+                                    color: isSelected
+                                        ? AppColors.navyMid
+                                        : AppColors.navyDark,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Icon(
+                                isSelected
+                                    ? Icons.check_circle_rounded
+                                    : Icons.chevron_right_rounded,
+                                color: isSelected
+                                    ? AppColors.navyMid
+                                    : AppColors.lightSubText,
+                                size: 20,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                      subtitle: Text(
-                        l.$2,
-                        style: GoogleFonts.poppins(
-                          fontSize: 11,
-                          color: AppColors.lightSubText,
-                        ),
-                      ),
-                      trailing: isSelected
-                          ? const Icon(Icons.check_circle_rounded,
-                              color: AppColors.infoBlue, size: 22)
-                          : const Icon(Icons.chevron_right_rounded,
-                              color: AppColors.goldPrimary, size: 22),
-                      onTap: () {
-                        context.read<SettingsProvider>().setLanguage(l.$3);
-                        Navigator.pop(context);
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                          content: Text(
-                            'Language set to ${l.$1}',
-                            style: GoogleFonts.poppins(color: Colors.white),
-                          ),
-                          backgroundColor: AppColors.infoBlue,
-                          behavior: SnackBarBehavior.floating,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(AppRadius.md),
-                          ),
-                        ));
-                      },
                     ),
                   );
                 },
@@ -2125,6 +2156,9 @@ class _HomeTab extends StatefulWidget {
 
 class _HomeTabState extends State<_HomeTab> {
   List<ModuleRecord> _recentRecords = [];
+  bool _isLoadingRecent = false;
+  bool _recentLoadFailed = false;
+  int _recentLoadEpoch = 0;
   late final List<StreamSubscription> _caseChangeSubs;
   bool _isTileListView = false;
 
@@ -2404,7 +2438,9 @@ class _HomeTabState extends State<_HomeTab> {
     _clearSearchStateOnStationSwitch();
     _subscribedStationName = activeStation;
     _ensureFreshCaches(widget.auth);
+    _recentLoadEpoch++;
     _recentRecords = [];
+    _recentLoadFailed = false;
     _loadRecentCases();
   }
 
@@ -2597,21 +2633,50 @@ class _HomeTabState extends State<_HomeTab> {
     return results;
   }
 
-  Future<void> _loadRecentCases() async {
+  Future<void> _loadRecentCases({int attempt = 1}) async {
+    final epoch = _recentLoadEpoch;
     final station = widget.auth.stationName;
+    if (attempt == 1 && mounted) {
+      setState(() {
+        _isLoadingRecent = _recentRecords.isEmpty;
+        _recentLoadFailed = false;
+      });
+    }
     final records =
         await CaseService().fetchRecentCases(station.isEmpty ? 'ALL' : station);
-    // Not loaded: keep what is shown. The officer may also have switched
-    // station while this was loading
-    if (!mounted || records == null || station != widget.auth.stationName) {
+    // Discard stale responses if the officer switched station while loading.
+    if (!mounted ||
+        epoch != _recentLoadEpoch ||
+        station != widget.auth.stationName) {
+      return;
+    }
+    if (records == null) {
+      if (attempt < 3) {
+        await Future.delayed(Duration(seconds: attempt * 2));
+        if (!mounted ||
+            epoch != _recentLoadEpoch ||
+            station != widget.auth.stationName) {
+          return;
+        }
+        return _loadRecentCases(attempt: attempt + 1);
+      }
+      setState(() {
+        _isLoadingRecent = false;
+        _recentLoadFailed = _recentRecords.isEmpty;
+      });
       return;
     }
     final visible = CaseVisibility.filterRecords(
       records,
       uid: widget.auth.uid,
+      officerName: widget.auth.displayName,
       mode: CaseVisibility.resolveFor(widget.auth),
     );
-    setState(() => _recentRecords = visible.take(40).toList());
+    setState(() {
+      _recentRecords = visible.take(40).toList();
+      _isLoadingRecent = false;
+      _recentLoadFailed = false;
+    });
   }
 
   @override
@@ -2716,7 +2781,20 @@ class _HomeTabState extends State<_HomeTab> {
             sliver: SliverToBoxAdapter(
               child: Column(
                 children: [
-                  _sectionHeader('Recent Cases', 'Latest record'),
+                  _sectionHeader(
+                    'Recent Cases',
+                    'Latest record',
+                    trailing: IconButton(
+                      tooltip: 'Refresh Recent Cases',
+                      onPressed:
+                          _isLoadingRecent ? null : () => _loadRecentCases(),
+                      icon: const Icon(
+                        Icons.refresh_rounded,
+                        size: 18,
+                        color: AppColors.navyMid,
+                      ),
+                    ),
+                  ),
                   const SizedBox(height: AppSpacing.md),
                   if (shownCases.isEmpty)
                     _buildNoRecentCases()
@@ -4340,7 +4418,7 @@ class _HomeTabState extends State<_HomeTab> {
   }
 
   Widget _sectionHeader(String title, String subtitle,
-      {VoidCallback? onViewAll}) {
+      {VoidCallback? onViewAll, Widget? trailing}) {
     return GestureDetector(
       onTap: onViewAll,
       child: Row(
@@ -4359,6 +4437,7 @@ class _HomeTabState extends State<_HomeTab> {
             ],
           ),
           const Spacer(),
+          if (trailing != null) trailing,
           if (onViewAll != null)
             const Icon(Icons.arrow_forward_ios_rounded,
                 size: 18, color: AppColors.navyMid),
@@ -4415,6 +4494,59 @@ class _HomeTabState extends State<_HomeTab> {
   }
 
   Widget _buildNoRecentCases() {
+    if (_isLoadingRecent) {
+      return Container(
+        padding: const EdgeInsets.symmetric(vertical: 36),
+        width: double.infinity,
+        child: Column(
+          children: [
+            const SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.5,
+                color: AppColors.navyMid,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text('Loading recent cases...',
+                style: GoogleFonts.poppins(
+                    fontSize: 13, color: AppColors.lightSubText)),
+          ],
+        ),
+      );
+    }
+
+    if (_recentLoadFailed) {
+      return Container(
+        padding: const EdgeInsets.symmetric(vertical: 32),
+        width: double.infinity,
+        child: Column(
+          children: [
+            Icon(Icons.cloud_off_rounded,
+                size: 40, color: AppColors.lightSubText.withValues(alpha: 0.6)),
+            const SizedBox(height: 12),
+            Text('Could not load recent cases',
+                style: GoogleFonts.poppins(
+                    fontSize: 14, color: AppColors.lightSubText)),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: () => _loadRecentCases(),
+              icon: const Icon(Icons.refresh_rounded, size: 17),
+              label: Text('Retry',
+                  style: GoogleFonts.poppins(
+                      fontSize: 13, fontWeight: FontWeight.w600)),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.navyDark,
+                side: const BorderSide(color: AppColors.navyDark),
+                shape: const StadiumBorder(),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 40),
       width: double.infinity,

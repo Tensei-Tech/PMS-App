@@ -102,44 +102,18 @@ class ProfileScreen extends StatelessWidget {
         ),
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 960),
+            constraints: const BoxConstraints(maxWidth: 760),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _buildHeroHeader(context, auth, isWide: isWide),
-                const SizedBox(height: 20),
-                if (isWide)
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        flex: 3,
-                        child: _buildPersonalInformationSection(auth),
-                      ),
-                      const SizedBox(width: 20),
-                      Expanded(
-                        flex: 2,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            _buildStationInformationSection(auth),
-                            if (_hasActions(auth)) ...[
-                              const SizedBox(height: 20),
-                              _buildActionsSection(context, auth),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ],
-                  )
-                else ...[
-                  _buildPersonalInformationSection(auth),
-                  const SizedBox(height: AppSpacing.lg),
-                  _buildStationInformationSection(auth),
-                  if (_hasActions(auth)) ...[
-                    const SizedBox(height: AppSpacing.xl),
-                    _buildActionsSection(context, auth),
-                  ],
+                const SizedBox(height: 18),
+                _buildPersonalInformationSection(auth),
+                const SizedBox(height: 18),
+                _buildStationInformationSection(auth),
+                if (_hasActions(auth)) ...[
+                  const SizedBox(height: 18),
+                  _buildActionsSection(context, auth),
                 ],
                 const SizedBox(height: 24),
               ],
@@ -353,180 +327,182 @@ class ProfileScreen extends StatelessWidget {
   }
 
   Widget _buildPersonalInformationSection(AuthProvider auth) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _buildSectionTitle('Personal Information', Icons.person_rounded),
-        const SizedBox(height: AppSpacing.sm),
-        Container(
-          decoration: _cardDecoration(),
-          padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
-          child: Column(
-            children: [
-              _buildTileItem(
-                icon: Icons.person_outline_rounded,
-                label: 'FULL NAME',
-                value: auth.fullName,
-              ),
-              _buildDivider(),
-              _buildTileItem(
-                icon: Icons.military_tech_outlined,
-                label: 'DESIGNATION',
-                value: auth.designation,
-              ),
-              _buildDivider(),
-              _buildTileItem(
-                icon: Icons.phone_android_rounded,
-                label: 'PHONE NO.',
-                value: auth.phone,
-              ),
-              _buildDivider(),
-              _buildTileItem(
-                icon: Icons.mail_outline_rounded,
-                label: 'GOV EMAIL',
-                value: auth.email,
-              ),
-              _buildDivider(),
-              _buildTileItem(
-                icon: Icons.account_circle_outlined,
-                label: 'USERNAME',
-                value: auth.username.isNotEmpty
-                    ? auth.username
-                    : (auth.email.contains('@')
-                        ? auth.email.split('@')[0]
-                        : auth.fullName),
-              ),
-            ],
+    return Container(
+      decoration: _cardDecoration(),
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+            child: _buildSectionTitle(
+                'Personal Information', Icons.person_rounded),
           ),
-        ),
-      ],
+          _buildDivider(fullBleed: true),
+          _buildTileItem(
+            icon: Icons.person_outline_rounded,
+            label: 'FULL NAME',
+            value: auth.fullName,
+          ),
+          _buildDivider(),
+          _buildTileItem(
+            icon: Icons.military_tech_outlined,
+            label: 'DESIGNATION',
+            value: auth.designation,
+          ),
+          _buildDivider(),
+          _buildTileItem(
+            icon: Icons.phone_android_rounded,
+            label: 'PHONE NO.',
+            value: auth.phone,
+          ),
+          _buildDivider(),
+          _buildTileItem(
+            icon: Icons.mail_outline_rounded,
+            label: 'GOV EMAIL',
+            value: auth.email,
+          ),
+          _buildDivider(),
+          _buildTileItem(
+            icon: Icons.account_circle_outlined,
+            label: 'USERNAME',
+            value: auth.username.isNotEmpty
+                ? auth.username
+                : (auth.email.contains('@')
+                    ? auth.email.split('@')[0]
+                    : auth.fullName),
+          ),
+        ],
+      ),
     );
   }
 
   Widget _buildStationInformationSection(AuthProvider auth) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _buildSectionTitle('Office Information', Icons.business_rounded),
-        const SizedBox(height: AppSpacing.sm),
-        Container(
-          decoration: _cardDecoration(),
-          padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
-          child: Column(
-            children: [
-              _buildTileItem(
-                icon: Icons.business_outlined,
-                label: 'OFFICE NAME',
-                value: auth.stationName,
-              ),
-              _buildDivider(),
-              _buildTileItem(
-                icon: Icons.location_on_outlined,
-                label: 'ADDRESS',
-                value: auth.stationAddress,
-              ),
-              _buildDivider(),
-              _buildTileItem(
-                icon: Icons.phone_in_talk_outlined,
-                label: 'LANDLINE',
-                value: auth.stationLandline,
-              ),
-            ],
+    return Container(
+      decoration: _cardDecoration(),
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+            child: _buildSectionTitle(
+                'Office Information', Icons.business_rounded),
           ),
-        ),
-      ],
+          _buildDivider(fullBleed: true),
+          _buildTileItem(
+            icon: Icons.business_outlined,
+            label: 'OFFICE NAME',
+            value: auth.stationName,
+          ),
+          _buildDivider(),
+          _buildTileItem(
+            icon: Icons.location_on_outlined,
+            label: 'ADDRESS',
+            value: auth.stationAddress,
+          ),
+          _buildDivider(),
+          _buildTileItem(
+            icon: Icons.phone_in_talk_outlined,
+            label: 'LANDLINE',
+            value: auth.stationLandline,
+          ),
+        ],
+      ),
     );
   }
 
   Widget _buildActionsSection(BuildContext context, AuthProvider auth) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _buildSectionTitle('Officer Actions', Icons.manage_accounts_rounded),
-        const SizedBox(height: AppSpacing.sm),
-        Container(
-          decoration: _cardDecoration(),
-          padding: const EdgeInsets.all(AppSpacing.sm),
-          child: Column(
-            children: [
-              if (TransferRequestRoles.canSubmitTransferRequest(
-                auth.designation,
-              )) ...[
-                _buildActionTile(
-                  context,
-                  title: 'Request Transfer',
-                  subtitle: 'Submit transfer request to senior authority',
-                  icon: Icons.swap_horiz_rounded,
-                  iconColor: AppColors.cyanDark,
-                  iconBg: AppColors.cyanPrimary.withValues(alpha: 0.12),
-                  onTap: () => Navigator.push(
-                    context,
-                    AppTheme.fadeSlideRoute(
-                      page: const TransferRequestScreen(),
-                    ),
-                  ),
-                ),
-              ],
-              if (TransferRequestRoles.canApproveTransfers(
-                auth.designation,
-              )) ...[
-                if (TransferRequestRoles.canSubmitTransferRequest(
-                  auth.designation,
-                ))
-                  _buildDivider(),
-                _buildActionTile(
-                  context,
-                  title: SeniorOfficerRoles.canSwitchLocation(auth.designation)
-                      ? 'Pending PI Transfers'
-                      : 'Pending Transfers',
-                  subtitle: 'Review and approve subordinate transfers',
-                  icon: Icons.pending_actions_rounded,
-                  iconColor: AppColors.warningOrange,
-                  iconBg: AppColors.warningOrange.withValues(alpha: 0.12),
-                  onTap: () => Navigator.push(
-                    context,
-                    AppTheme.fadeSlideRoute(
-                      page: const PendingTransfersScreen(),
-                    ),
-                  ),
-                ),
-              ],
-              if (TransferRequestRoles.isPiOrApi(auth.designation)) ...[
-                _buildDivider(),
-                _buildActionTile(
-                  context,
-                  title: 'Dashboard Access Grants',
-                  subtitle: 'Manage station dashboard permissions',
-                  icon: Icons.dashboard_customize_rounded,
-                  iconColor: AppColors.navyMid,
-                  iconBg: AppColors.navyMid.withValues(alpha: 0.1),
-                  onTap: () => Navigator.push(
-                    context,
-                    AppTheme.fadeSlideRoute(
-                      page: const StationAccessGrantsScreen(),
-                    ),
-                  ),
-                ),
-              ],
-              if (TransferRequestRoles.canAssignOfficers(auth.designation)) ...[
-                _buildDivider(),
-                _buildActionTile(
-                  context,
-                  title: 'Assign Officer',
-                  subtitle: 'Assign floating officers to station',
-                  icon: Icons.person_add_alt_1_rounded,
-                  iconColor: AppColors.successGreen,
-                  iconBg: AppColors.successGreen.withValues(alpha: 0.12),
-                  onTap: () => Navigator.push(
-                    context,
-                    AppTheme.fadeSlideRoute(page: const AssignOfficerScreen()),
-                  ),
-                ),
-              ],
-            ],
+    return Container(
+      decoration: _cardDecoration(),
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+            child: _buildSectionTitle(
+              'Officer Actions',
+              Icons.manage_accounts_rounded,
+            ),
           ),
-        ),
-      ],
+          _buildDivider(fullBleed: true),
+          if (TransferRequestRoles.canSubmitTransferRequest(
+            auth.designation,
+          )) ...[
+            _buildActionTile(
+              context,
+              title: 'Request Transfer',
+              subtitle: 'Submit transfer request to senior authority',
+              icon: Icons.swap_horiz_rounded,
+              iconColor: AppColors.cyanDark,
+              iconBg: AppColors.cyanPrimary.withValues(alpha: 0.12),
+              onTap: () => Navigator.push(
+                context,
+                AppTheme.fadeSlideRoute(
+                  page: const TransferRequestScreen(),
+                ),
+              ),
+            ),
+          ],
+          if (TransferRequestRoles.canApproveTransfers(
+            auth.designation,
+          )) ...[
+            if (TransferRequestRoles.canSubmitTransferRequest(
+              auth.designation,
+            ))
+              _buildDivider(),
+            _buildActionTile(
+              context,
+              title: SeniorOfficerRoles.canSwitchLocation(auth.designation)
+                  ? 'Pending PI Transfers'
+                  : 'Pending Transfers',
+              subtitle: 'Review and approve subordinate transfers',
+              icon: Icons.pending_actions_rounded,
+              iconColor: AppColors.warningOrange,
+              iconBg: AppColors.warningOrange.withValues(alpha: 0.12),
+              onTap: () => Navigator.push(
+                context,
+                AppTheme.fadeSlideRoute(
+                  page: const PendingTransfersScreen(),
+                ),
+              ),
+            ),
+          ],
+          if (TransferRequestRoles.isPiOrApi(auth.designation)) ...[
+            _buildDivider(),
+            _buildActionTile(
+              context,
+              title: 'Dashboard Access Grants',
+              subtitle: 'Manage station dashboard permissions',
+              icon: Icons.dashboard_customize_rounded,
+              iconColor: AppColors.navyMid,
+              iconBg: AppColors.navyMid.withValues(alpha: 0.1),
+              onTap: () => Navigator.push(
+                context,
+                AppTheme.fadeSlideRoute(
+                  page: const StationAccessGrantsScreen(),
+                ),
+              ),
+            ),
+          ],
+          if (TransferRequestRoles.canAssignOfficers(auth.designation)) ...[
+            _buildDivider(),
+            _buildActionTile(
+              context,
+              title: 'Assign Officer',
+              subtitle: 'Assign floating officers to station',
+              icon: Icons.person_add_alt_1_rounded,
+              iconColor: AppColors.successGreen,
+              iconBg: AppColors.successGreen.withValues(alpha: 0.12),
+              onTap: () => Navigator.push(
+                context,
+                AppTheme.fadeSlideRoute(page: const AssignOfficerScreen()),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 
@@ -534,21 +510,24 @@ class ProfileScreen extends StatelessWidget {
     return Row(
       children: [
         Container(
-          padding: const EdgeInsets.all(6),
+          width: 36,
+          height: 36,
           decoration: BoxDecoration(
             color: AppColors.navyMid.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(AppRadius.sm),
+            borderRadius: BorderRadius.circular(10),
           ),
-          child: Icon(icon, size: 18, color: AppColors.navyMid),
+          child: Icon(icon, size: 19, color: AppColors.navyMid),
         ),
-        const SizedBox(width: 10),
-        Text(
-          title,
-          style: GoogleFonts.poppins(
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-            color: AppColors.navyDark,
-            letterSpacing: 0.2,
+        const SizedBox(width: 14),
+        Expanded(
+          child: Text(
+            title,
+            style: GoogleFonts.poppins(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: AppColors.navyDark,
+              letterSpacing: 0.2,
+            ),
           ),
         ),
       ],
@@ -565,22 +544,22 @@ class ProfileScreen extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
+        horizontal: 20,
         vertical: 12,
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Container(
-            width: 40,
-            height: 40,
+            width: 36,
+            height: 36,
             decoration: BoxDecoration(
               color: AppColors.navyMid.withValues(alpha: 0.06),
-              borderRadius: BorderRadius.circular(AppRadius.md),
+              borderRadius: BorderRadius.circular(10),
             ),
-            child: Icon(icon, color: AppColors.navyMid, size: 20),
+            child: Icon(icon, color: AppColors.navyMid, size: 19),
           ),
-          const SizedBox(width: AppSpacing.md),
+          const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -631,21 +610,21 @@ class ProfileScreen extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadius.md),
         child: Padding(
           padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.md,
+            horizontal: 20,
             vertical: 12,
           ),
           child: Row(
             children: [
               Container(
-                width: 44,
-                height: 44,
+                width: 36,
+                height: 36,
                 decoration: BoxDecoration(
                   color: iconBg,
-                  borderRadius: BorderRadius.circular(AppRadius.md),
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                child: Icon(icon, color: iconColor, size: 22),
+                child: Icon(icon, color: iconColor, size: 19),
               ),
-              const SizedBox(width: AppSpacing.md),
+              const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -681,9 +660,9 @@ class ProfileScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildDivider() {
+  Widget _buildDivider({bool fullBleed = false}) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+      padding: EdgeInsets.symmetric(horizontal: fullBleed ? 0 : 20),
       child: Divider(
         height: 1,
         thickness: 1,
