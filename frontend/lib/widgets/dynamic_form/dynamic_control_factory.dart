@@ -1069,7 +1069,7 @@ class DynamicControlFactory extends StatelessWidget {
     }
 
     return Container(
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
         color:
             ticked ? AppColors.navyMid.withValues(alpha: 0.05) : Colors.white,
@@ -1119,7 +1119,7 @@ class DynamicControlFactory extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           _buildTickDate(context, ticked, toggle),
         ],
       ),
@@ -1239,7 +1239,7 @@ class DynamicControlFactory extends StatelessWidget {
         dated && !effectiveReadOnly
             ? InkWell(onTap: toggle, child: header)
             : header,
-        const SizedBox(height: 8),
+        const SizedBox(height: 5),
         if (dated)
           _buildTickDate(context, done, toggle)
         else

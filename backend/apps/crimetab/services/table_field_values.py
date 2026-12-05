@@ -53,6 +53,8 @@ def _text(value):
         return ''
     if isinstance(value, bool):
         return 'Yes' if value else 'No'
+    if isinstance(value, (list, tuple)):
+        return ', '.join(t for t in map(_text, value) if t)  # multi-select in a list row
     return str(value).strip()
 
 

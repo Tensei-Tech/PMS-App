@@ -24,6 +24,9 @@ class MurderExtraFieldsTests(TestCase):
         self.other = CaseCategory.objects.create(group=group, category_name='TEST Other',
                                                  category_code='TEST_OTHER', display_order=2)
         mig.forwards(django_apps, None)
+        # 0265 later hid these cards on the tab; they are checked as they were
+        importlib.import_module(
+            'apps.crimetab.migrations.0265_person_cards_from_ad').backwards(django_apps, None)
 
     def _fields(self, category):
         return {f['field_key']: f for f in get_form_definition(category.pk)['fields']}
