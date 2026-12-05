@@ -2156,6 +2156,9 @@ class _HomeTab extends StatefulWidget {
 
 class _HomeTabState extends State<_HomeTab> {
   List<ModuleRecord> _recentRecords = [];
+  bool _isLoadingRecent = false;
+  bool _recentLoadFailed = false;
+  int _recentLoadEpoch = 0;
   late final List<StreamSubscription> _caseChangeSubs;
   bool _isTileListView = false;
 
@@ -2435,7 +2438,9 @@ class _HomeTabState extends State<_HomeTab> {
     _clearSearchStateOnStationSwitch();
     _subscribedStationName = activeStation;
     _ensureFreshCaches(widget.auth);
+    _recentLoadEpoch++;
     _recentRecords = [];
+    _recentLoadFailed = false;
     _loadRecentCases();
   }
 
@@ -2628,21 +2633,50 @@ class _HomeTabState extends State<_HomeTab> {
     return results;
   }
 
-  Future<void> _loadRecentCases() async {
+  Future<void> _loadRecentCases({int attempt = 1}) async {
+    final epoch = _recentLoadEpoch;
     final station = widget.auth.stationName;
+    if (attempt == 1 && mounted) {
+      setState(() {
+        _isLoadingRecent = _recentRecords.isEmpty;
+        _recentLoadFailed = false;
+      });
+    }
     final records =
         await CaseService().fetchRecentCases(station.isEmpty ? 'ALL' : station);
-    // Not loaded: keep what is shown. The officer may also have switched
-    // station while this was loading
-    if (!mounted || records == null || station != widget.auth.stationName) {
+    // Discard stale responses if the officer switched station while loading.
+    if (!mounted ||
+        epoch != _recentLoadEpoch ||
+        station != widget.auth.stationName) {
+      return;
+    }
+    if (records == null) {
+      if (attempt < 3) {
+        await Future.delayed(Duration(seconds: attempt * 2));
+        if (!mounted ||
+            epoch != _recentLoadEpoch ||
+            station != widget.auth.stationName) {
+          return;
+        }
+        return _loadRecentCases(attempt: attempt + 1);
+      }
+      setState(() {
+        _isLoadingRecent = false;
+        _recentLoadFailed = _recentRecords.isEmpty;
+      });
       return;
     }
     final visible = CaseVisibility.filterRecords(
       records,
       uid: widget.auth.uid,
+      officerName: widget.auth.displayName,
       mode: CaseVisibility.resolveFor(widget.auth),
     );
-    setState(() => _recentRecords = visible.take(40).toList());
+    setState(() {
+      _recentRecords = visible.take(40).toList();
+      _isLoadingRecent = false;
+      _recentLoadFailed = false;
+    });
   }
 
   @override
@@ -2747,7 +2781,20 @@ class _HomeTabState extends State<_HomeTab> {
             sliver: SliverToBoxAdapter(
               child: Column(
                 children: [
-                  _sectionHeader('Recent Cases', 'Latest record'),
+                  _sectionHeader(
+                    'Recent Cases',
+                    'Latest record',
+                    trailing: IconButton(
+                      tooltip: 'Refresh Recent Cases',
+                      onPressed:
+                          _isLoadingRecent ? null : () => _loadRecentCases(),
+                      icon: const Icon(
+                        Icons.refresh_rounded,
+                        size: 18,
+                        color: AppColors.navyMid,
+                      ),
+                    ),
+                  ),
                   const SizedBox(height: AppSpacing.md),
                   if (shownCases.isEmpty)
                     _buildNoRecentCases()
@@ -4371,7 +4418,7 @@ class _HomeTabState extends State<_HomeTab> {
   }
 
   Widget _sectionHeader(String title, String subtitle,
-      {VoidCallback? onViewAll}) {
+      {VoidCallback? onViewAll, Widget? trailing}) {
     return GestureDetector(
       onTap: onViewAll,
       child: Row(
@@ -4390,6 +4437,7 @@ class _HomeTabState extends State<_HomeTab> {
             ],
           ),
           const Spacer(),
+          if (trailing != null) trailing,
           if (onViewAll != null)
             const Icon(Icons.arrow_forward_ios_rounded,
                 size: 18, color: AppColors.navyMid),
@@ -4446,6 +4494,59 @@ class _HomeTabState extends State<_HomeTab> {
   }
 
   Widget _buildNoRecentCases() {
+    if (_isLoadingRecent) {
+      return Container(
+        padding: const EdgeInsets.symmetric(vertical: 36),
+        width: double.infinity,
+        child: Column(
+          children: [
+            const SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.5,
+                color: AppColors.navyMid,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text('Loading recent cases...',
+                style: GoogleFonts.poppins(
+                    fontSize: 13, color: AppColors.lightSubText)),
+          ],
+        ),
+      );
+    }
+
+    if (_recentLoadFailed) {
+      return Container(
+        padding: const EdgeInsets.symmetric(vertical: 32),
+        width: double.infinity,
+        child: Column(
+          children: [
+            Icon(Icons.cloud_off_rounded,
+                size: 40, color: AppColors.lightSubText.withValues(alpha: 0.6)),
+            const SizedBox(height: 12),
+            Text('Could not load recent cases',
+                style: GoogleFonts.poppins(
+                    fontSize: 14, color: AppColors.lightSubText)),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: () => _loadRecentCases(),
+              icon: const Icon(Icons.refresh_rounded, size: 17),
+              label: Text('Retry',
+                  style: GoogleFonts.poppins(
+                      fontSize: 13, fontWeight: FontWeight.w600)),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.navyDark,
+                side: const BorderSide(color: AppColors.navyDark),
+                shape: const StadiumBorder(),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 40),
       width: double.infinity,

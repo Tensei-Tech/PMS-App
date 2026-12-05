@@ -579,6 +579,42 @@ class _StateAuditLogScreenState extends State<StateAuditLogScreen> {
         .join(' ');
   }
 
+  String _formatTimestamp(String raw) {
+    if (raw.trim().isEmpty) return '';
+    try {
+      final dt = DateTime.parse(raw).toLocal();
+      return DateFormat('dd MMM yyyy, hh:mm a').format(dt);
+    } catch (_) {
+      return raw;
+    }
+  }
+
+  String _formatLocation(Map<String, dynamic> log) {
+    final station = (log['station_name']?.toString() ?? '').trim();
+    final district = (log['district_name']?.toString() ?? '').trim();
+    if (station.isNotEmpty && district.isNotEmpty) {
+      return '$station • $district';
+    }
+    if (station.isNotEmpty) return station;
+    if (district.isNotEmpty) return 'District: $district';
+    return 'State Jurisdiction';
+  }
+
+  (Color, IconData) _categoryStyle(String category) {
+    switch (category) {
+      case 'auth':
+        return (AppColors.navyMid, Icons.lock_clock_rounded);
+      case 'admin':
+        return (const Color(0xFF6D28D9), Icons.admin_panel_settings_rounded);
+      case 'case':
+        return (const Color(0xFF0F766E), Icons.folder_shared_rounded);
+      case 'security':
+        return (const Color(0xFFDC2626), Icons.warning_amber_rounded);
+      default:
+        return (AppColors.navyMid, Icons.security_rounded);
+    }
+  }
+
   Widget _buildAuditCard(Map<String, dynamic> log, {required bool isWide}) {
     final event = _formatEventLabel(
       log['event']?.toString() ?? 'Security Event',
@@ -588,44 +624,9 @@ class _StateAuditLogScreenState extends State<StateAuditLogScreen> {
     final role = log['user_role']?.toString() ?? 'Officer';
     final details = log['action_details']?.toString() ?? '';
     final category = log['category']?.toString() ?? 'general';
-    final station = log['station_name']?.toString() ?? '';
-    final district = log['district_name']?.toString() ?? '';
-    final createdAt = log['created_at']?.toString() ?? '';
-
-    String formattedDate = '';
-    if (createdAt.isNotEmpty) {
-      try {
-        final dt = DateTime.parse(createdAt).toLocal();
-        formattedDate = DateFormat('dd MMM yyyy, hh:mm a').format(dt);
-      } catch (_) {
-        formattedDate = createdAt;
-      }
-    }
-
-    String locationLabel = 'State Jurisdiction';
-    if (station.isNotEmpty && district.isNotEmpty) {
-      locationLabel = '$station • $district';
-    } else if (station.isNotEmpty) {
-      locationLabel = station;
-    } else if (district.isNotEmpty) {
-      locationLabel = 'District: $district';
-    }
-
-    Color catColor = AppColors.navyMid;
-    IconData catIcon = Icons.security_rounded;
-    if (category == 'auth') {
-      catColor = AppColors.navyMid;
-      catIcon = Icons.lock_clock_rounded;
-    } else if (category == 'admin') {
-      catColor = const Color(0xFF6D28D9);
-      catIcon = Icons.admin_panel_settings_rounded;
-    } else if (category == 'case') {
-      catColor = const Color(0xFF0F766E);
-      catIcon = Icons.folder_shared_rounded;
-    } else if (category == 'security') {
-      catColor = const Color(0xFFDC2626);
-      catIcon = Icons.warning_amber_rounded;
-    }
+    final formattedDate = _formatTimestamp(log['created_at']?.toString() ?? '');
+    final locationLabel = _formatLocation(log);
+    final (catColor, catIcon) = _categoryStyle(category);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -726,7 +727,8 @@ class _StateAuditLogScreenState extends State<StateAuditLogScreen> {
                         const SizedBox(height: 8),
                         Row(
                           children: [
-                            _timestampPill(formattedDate),
+                            Flexible(child: _timestampPill(formattedDate)),
+                            const SizedBox(width: 8),
                             const Spacer(),
                             const Icon(
                               Icons.chevron_right_rounded,
@@ -756,6 +758,8 @@ class _StateAuditLogScreenState extends State<StateAuditLogScreen> {
       ),
       child: Text(
         formattedDate,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: GoogleFonts.poppins(
           fontSize: 10.5,
           fontWeight: FontWeight.w500,
@@ -766,65 +770,132 @@ class _StateAuditLogScreenState extends State<StateAuditLogScreen> {
   }
 
   void _showAuditDetails(Map<String, dynamic> log) {
+    final category = (log['category']?.toString() ?? 'general').trim();
+    final (catColor, catIcon) = _categoryStyle(category);
+    final eventLabel = _formatEventLabel(
+      log['event']?.toString() ?? 'Security Event',
+    );
+    final userName = (log['user_name']?.toString() ?? '').trim();
+    final userRole = (log['user_role']?.toString() ?? '').trim();
+    final userDisplay = userName.isNotEmpty && userRole.isNotEmpty
+        ? '$userName ($userRole)'
+        : (userName.isNotEmpty ? userName : 'System User');
+    final email = (log['user_email']?.toString() ?? '').trim();
+    final ipAddress = (log['ip_address']?.toString() ?? '').trim();
+    final timestamp = _formatTimestamp(log['created_at']?.toString() ?? '');
+    final summary = (log['action_details']?.toString() ?? '').trim();
+
     showDialog(
       context: context,
       builder: (ctx) => Dialog(
+        backgroundColor: Colors.white,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Audit Event Details',
-                style: GoogleFonts.poppins(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.navyDark,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        color: catColor.withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      child: Icon(catIcon, color: catColor, size: 17),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Audit Event Details',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.poppins(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.navyDark,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-              const SizedBox(height: 12),
-              _dialogRow('Event:', log['event']?.toString() ?? 'N/A'),
-              _dialogRow('Category:', log['category']?.toString() ?? 'N/A'),
-              _dialogRow('User:', '${log['user_name']} (${log['user_role']})'),
-              _dialogRow('Email:', log['user_email']?.toString() ?? 'N/A'),
-              _dialogRow(
-                'Location:',
-                '${log['station_name'] ?? ''} ${log['district_name'] ?? ''}',
-              ),
-              _dialogRow(
-                'IP Address:',
-                log['ip_address']?.toString() ?? '127.0.0.1',
-              ),
-              _dialogRow('Timestamp:', log['created_at']?.toString() ?? 'N/A'),
-              if ((log['action_details']?.toString() ?? '').isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text(
-                  'Action Summary:',
-                  style: GoogleFonts.poppins(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
+                const SizedBox(height: 12),
+                const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                const SizedBox(height: 10),
+                _dialogRow('Event', eventLabel),
+                _dialogRow(
+                  'Category',
+                  category.isEmpty
+                      ? 'General'
+                      : '${category[0].toUpperCase()}${category.substring(1)}',
+                ),
+                _dialogRow('User', userDisplay),
+                if (email.isNotEmpty) _dialogRow('Email', email),
+                _dialogRow('Location', _formatLocation(log)),
+                if (ipAddress.isNotEmpty) _dialogRow('IP Address', ipAddress),
+                if (timestamp.isNotEmpty) _dialogRow('Timestamp', timestamp),
+                if (summary.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Action Summary',
+                          style: GoogleFonts.poppins(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: const Color(0xFF475569),
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          summary,
+                          style: GoogleFonts.poppins(
+                            fontSize: 12,
+                            color: AppColors.navyDark,
+                            height: 1.35,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  log['action_details'].toString(),
-                  style: GoogleFonts.poppins(
-                    fontSize: 11,
-                    color: Colors.grey.shade800,
+                ],
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppColors.navyDark,
+                      minimumSize: const Size(64, 38),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 8),
+                    ),
+                    onPressed: () => Navigator.pop(ctx),
+                    child: Text(
+                      'Close',
+                      style: GoogleFonts.poppins(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
                 ),
               ],
-              const SizedBox(height: 16),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: const Text('Close'),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -833,18 +904,18 @@ class _StateAuditLogScreenState extends State<StateAuditLogScreen> {
 
   Widget _dialogRow(String label, String val) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.only(bottom: 6),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 80,
+            width: 82,
             child: Text(
               label,
               style: GoogleFonts.poppins(
-                fontSize: 11,
+                fontSize: 12,
                 fontWeight: FontWeight.w600,
-                color: Colors.grey.shade700,
+                color: const Color(0xFF64748B),
               ),
             ),
           ),
@@ -852,7 +923,8 @@ class _StateAuditLogScreenState extends State<StateAuditLogScreen> {
             child: Text(
               val,
               style: GoogleFonts.poppins(
-                fontSize: 11,
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
                 color: AppColors.navyDark,
               ),
             ),
