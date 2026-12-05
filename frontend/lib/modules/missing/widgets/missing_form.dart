@@ -10,6 +10,9 @@ import '../../../utils/app_constants.dart';
 import '../../../utils/common_form_pdf.dart';
 import '../../../widgets/base_form/base_form.dart';
 import '../../../widgets/common_form/pocso_voice_banner.dart';
+import '../../../widgets/dynamic_form/dynamic_person_fields.dart'
+    show PickOrTypeField, kReligionChoices;
+import '../../../utils/translation_helper.dart';
 
 // ── Palette (matches nc_form.dart / common_form.dart) ─────────────────────────
 const Color _kDark = Color(0xFF0f172a);
@@ -688,6 +691,15 @@ class MissingFormState extends State<MissingForm> {
     );
   }
 
+  /// Religion: the same list as every other Religion box
+  Widget _religion(TextEditingController ctrl) => PickOrTypeField(
+        controller: ctrl,
+        label: 'Religion',
+        choices: kReligionChoices,
+        decoration: BaseFormStyles.inputDecoration(
+            TranslationHelper.translate(context, 'Religion')),
+      );
+
   Widget _chipSelector({
     required String label,
     required List<String> items,
@@ -1208,7 +1220,7 @@ class MissingFormState extends State<MissingForm> {
             _tf('Mobile', _mpMobile, keyboardType: TextInputType.phone),
             _tf('Aadhaar', _mpAadhaar),
           ]),
-          _row([_tf('Religion', _mpReligion), _tf('Caste', _mpCaste)]),
+          _row([_religion(_mpReligion), _tf('Caste', _mpCaste)]),
           _row([_tf('Address', _mpAddress, maxLines: 3)]),
           _row([_tf('Active Social Media Accounts', _mpSocial)]),
           _row([
@@ -1239,7 +1251,7 @@ class MissingFormState extends State<MissingForm> {
             _tf('Aadhaar', _compAadhaar),
           ]),
           _row([_tf('PAN', _compPan)]),
-          _row([_tf('Religion', _compReligion), _tf('Caste', _compCaste)]),
+          _row([_religion(_compReligion), _tf('Caste', _compCaste)]),
         ],
       );
 
