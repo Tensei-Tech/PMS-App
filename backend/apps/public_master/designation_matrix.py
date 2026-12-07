@@ -168,16 +168,18 @@ def is_division_admin_designation(value):
 
 
 # Officers a Station Head creates for their own station (Station Command
-# Panel -> Create Officers): ASI / WASI, HC / WHC, NPC / WNPC, PC / WPC; a PI
-# Station Head may also create an API or a PSI.
+# Panel -> Create Officers): only the ranks below the head's own rank. A PI
+# head gets API, PSI and the four pairs; an API head gets PSI and the pairs;
+# any other head gets ASI / WASI, HC / WHC, NPC / WNPC, PC / WPC.
 STATION_OFFICER_DESIGNATIONS = ('ASI', 'WASI', 'HC', 'WHC', 'NPC', 'WNPC', 'PC', 'WPC')
-PI_ONLY_STATION_OFFICER_DESIGNATIONS = ('API', 'PSI')
+_RANKS_ABOVE_ASI = ('PI', 'API', 'PSI')
 
 
 def station_officer_designations(head_designation):
     """The ranks a Station Head of this designation may create."""
-    if _designation_key(head_designation) == 'PI':
-        return PI_ONLY_STATION_OFFICER_DESIGNATIONS + STATION_OFFICER_DESIGNATIONS
+    key = _designation_key(head_designation)
+    if key in _RANKS_ABOVE_ASI:
+        return _RANKS_ABOVE_ASI[_RANKS_ABOVE_ASI.index(key) + 1:] + STATION_OFFICER_DESIGNATIONS
     return STATION_OFFICER_DESIGNATIONS
 
 

@@ -97,6 +97,15 @@ class ApiConfig {
   // Officers the logged-in Station Head created (Create Officers page)
   static String get authStationCreatedOfficers =>
       '$baseUrl/auth/officers/created-by-me/';
+  // A Station Head's actions on an officer of their station (Officer Details)
+  static String authStationOfficer(String uid) =>
+      '$baseUrl/auth/officers/${Uri.encodeComponent(uid)}/';
+  static String authStationOfficerPassword(String uid) =>
+      '${authStationOfficer(uid)}password/';
+  static String authStationOfficerStatus(String uid) =>
+      '${authStationOfficer(uid)}status/';
+  static String authStationOfficerTransfer(String uid) =>
+      '${authStationOfficer(uid)}transfer/';
   static String authApproveRegistration(String uid) =>
       '$baseUrl/auth/users/$uid/approve-registration/';
 
