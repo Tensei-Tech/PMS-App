@@ -435,4 +435,97 @@ void main() {
       expect(dropdownBox.width, greaterThan(310));
     },
   );
+
+  testWidgets(
+    'step tab shows green check tick only when all step details are filled',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(buildSubject());
+      await tester.pumpAndSettle();
+
+      // Advance to Step 2 without filling Step 1 required FIR No.:
+      // FIR step must NOT show a green check tick.
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.check_rounded), findsNothing);
+
+      // Go back, fill FIR No., then return to Step 2: now FIR shows check tick.
+      await tester.tap(find.text('Back'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: fieldByKey('fir_no'),
+          matching: find.byType(TextFormField),
+        ),
+        '555/2026',
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'scrutiny section places the 4 approval cards in a 2x2 grid on phone',
+    (tester) async {
+      CaseService().clearCache();
+      ApiService.clientForTesting = MockClient((request) async {
+        if (request.url.path.contains('/form-definition/')) {
+          return http.Response(
+            jsonEncode({
+              'category_id': 1,
+              'category_name': 'TEST_SCRUTINY_2COL',
+              'sections': ['Scrutiny'],
+              'fields': [
+                {
+                  'field_def_id': 1,
+                  'field_key': 'sdpo_acp_send_date',
+                  'field_label': 'SDPO Send Date',
+                  'field_source': 'custom',
+                  'field_type': 'date',
+                  'is_required': false,
+                  'display_order': 1,
+                  'section': 'Scrutiny',
+                },
+              ],
+            }),
+            200,
+          );
+        }
+        return http.Response('{}', 200);
+      });
+
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        buildSubject(moduleLabel: 'TEST_SCRUTINY_2COL'),
+      );
+      await tester.pumpAndSettle();
+
+      final c1 = tester.getRect(find.text('SDPO / ACP Approval'));
+      final c2 = tester.getRect(find.text('Addl. SP / DCP Approval'));
+      final c3 = tester.getRect(find.text('Addl. CP Approval'));
+      final c4 = tester.getRect(find.text('APP Scrutiny'));
+
+      expect(c1.right, lessThan(c2.left));
+      expect((c1.top - c2.top).abs(), lessThan(2.0));
+      expect(c3.right, lessThan(c4.left));
+      expect((c3.top - c4.top).abs(), lessThan(2.0));
+      expect(c3.top, greaterThan(c1.bottom));
+      final gridBox =
+          tester.getRect(find.byKey(const ValueKey('sec_Scrutiny')));
+      expect(gridBox.height, lessThan(360));
+      final gridBox = tester.getRect(find.byKey(const ValueKey('sec_Scrutiny')));
+      expect(gridBox.height, lessThan(360));
+    },
+  );
 }
