@@ -502,6 +502,33 @@ class MuddemalBackendTests(TestCase):
         self.assertIn('monthly_report', my_dash.data['report'])
         self.assertEqual(len(my_dash.data['report']['monthly_report']), 12)
 
+    def test_09b_monthly_report_registered_and_detected_cases(self):
+        """Reg./Det. count each CR with stolen property once."""
+        stolen_cat = MuddemalPropertyCategory.objects.get(category_code='STOLEN_PROPERTY')
+        undetected = CaseRecord.objects.create(
+            module_key='crime', title='Theft', case_number='CR-126/2026',
+            accused='Unknown', station_name='Report Test Station',
+        )
+        for n, case in enumerate([self.case, undetected]):
+            reg = MuddemalRegister.objects.create(
+                muddemal_register_no=f'MUDD/REPORT/{n}', police_station_id='REPORT',
+                station_name='Report Test Station', cr_case=case, cr_number_snapshot=case.case_number,
+            )
+            for i in range(2):
+                MuddemalProperty.objects.create(
+                    property_uid=f'REPORT/{n}/{i}', muddemal_record=reg, property_category=stolen_cat,
+                    total_item_value=Decimal('100.00'), property_status='Stolen – Not Recovered',
+                )
+
+        report = get_month_year_reports(station_name='Report Test Station')
+        month = next(m for m in report['monthly_report'] if m['registered_cases'])
+        for row in (month, report['year_summary'], report['yearly_comparison'][-1]):
+            self.assertEqual(row['registered_cases'], 2)
+            self.assertEqual(row['detected_cases'], 1)
+            self.assertEqual(row['detection_percentage'], '50.00%')
+            self.assertCountEqual(row['registered_case_ids'], [str(self.case.pk), str(undetected.pk)])
+            self.assertEqual(row['detected_case_ids'], [str(self.case.pk)])
+
     def test_10_autofetch_cross_module_crime_prohibition_gambling(self):
         """
         Verify that qualifying seized properties recorded in Crime, Prohibition,

@@ -1729,6 +1729,9 @@ class CrimeCaseManageView(APIView):
                     search = request.query_params.get('search')
 
                     qs = scope_by_station(CaseRecord.objects.all(), request.user)
+                    ids = [i.strip() for i in request.query_params.get('ids', '').split(',') if i.strip()]
+                    if ids:
+                        qs = qs.filter(id__in=ids)
                     if module_key and module_key.lower() not in ['all', '']:
                         mod_lower = module_key.lower().strip()
                         if mod_lower == 'undetected':
