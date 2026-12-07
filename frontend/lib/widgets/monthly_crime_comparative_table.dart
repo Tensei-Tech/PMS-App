@@ -335,105 +335,13 @@ class _MonthlyCrimeComparativeTableState
     final casesLookup =
         _reportData?['cases_lookup'] as Map<String, dynamic>? ?? {};
 
-    showDialog(
-      context: context,
-      builder: (ctx) => _MonthlyCasesListDialog(
-        title: title,
-        subtitle: subtitle,
-        caseIds: caseIds,
-        casesLookup: casesLookup,
-        onSelectCase: (String caseId, Map<String, dynamic>? preloadedData) {
-          _fetchAndOpenCaseDetail(caseId, preloadedData);
-        },
-      ),
+    showReportCasesDialog(
+      context,
+      title: title,
+      subtitle: subtitle,
+      caseIds: caseIds,
+      casesLookup: casesLookup,
     );
-  }
-
-  Future<void> _fetchAndOpenCaseDetail(
-    String caseId,
-    Map<String, dynamic>? preloadedData,
-  ) async {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (loadCtx) => Center(
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.12),
-                blurRadius: 18,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(
-                width: 24,
-                height: 24,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.5,
-                  color: AppColors.navyMid,
-                ),
-              ),
-              const SizedBox(width: 16),
-              Text(
-                'Fetching complete case detail from database...',
-                style: GoogleFonts.poppins(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.navyDark,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-
-    try {
-      // Dynamic fetch directly from database backend
-      final fullCaseData = await BackendCaseService().fetchCaseById(caseId);
-
-      if (!mounted) return;
-      Navigator.of(context, rootNavigator: true)
-          .pop(); // dismiss loading dialog
-
-      final recordMap = fullCaseData ?? preloadedData;
-      if (recordMap != null) {
-        final record = ModuleRecord.fromMap(recordMap, caseId);
-        Navigator.push(
-          context,
-          AppTheme.fadeSlideRoute(
-            page: ModuleRecordDetailScreen(record: record),
-          ),
-        );
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content:
-                Text('Could not fetch details for this case from database.'),
-            backgroundColor: AppColors.dangerRed,
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        Navigator.of(context, rootNavigator: true)
-            .pop(); // dismiss loading dialog
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error loading case detail: $e'),
-            backgroundColor: AppColors.dangerRed,
-          ),
-        );
-      }
-    }
   }
 
   static pw.Widget _pdfHeaderCell(String text) {
@@ -1474,6 +1382,114 @@ class _MonthlyCrimeComparativeTableState
   }
 }
 
+/// Lists the cases behind a report count; tapping one opens its detail screen.
+/// Cases not in [casesLookup] are fetched from the backend.
+void showReportCasesDialog(
+  BuildContext context, {
+  required String title,
+  required String subtitle,
+  required List<String> caseIds,
+  Map<String, dynamic> casesLookup = const {},
+}) {
+  showDialog(
+    context: context,
+    builder: (ctx) => _MonthlyCasesListDialog(
+      title: title,
+      subtitle: subtitle,
+      caseIds: caseIds,
+      casesLookup: casesLookup,
+      onSelectCase: (caseId, preloadedData) =>
+          _fetchAndOpenCaseDetail(context, caseId, preloadedData),
+    ),
+  );
+}
+
+Future<void> _fetchAndOpenCaseDetail(
+  BuildContext context,
+  String caseId,
+  Map<String, dynamic>? preloadedData,
+) async {
+  showDialog(
+    context: context,
+    barrierDismissible: false,
+    builder: (loadCtx) => Center(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.12),
+              blurRadius: 18,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.5,
+                color: AppColors.navyMid,
+              ),
+            ),
+            const SizedBox(width: 16),
+            Text(
+              'Fetching complete case detail from database...',
+              style: GoogleFonts.poppins(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: AppColors.navyDark,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  try {
+    // Dynamic fetch directly from database backend
+    final fullCaseData = await BackendCaseService().fetchCaseById(caseId);
+
+    if (!context.mounted) return;
+    Navigator.of(context, rootNavigator: true).pop(); // dismiss loading dialog
+
+    final recordMap = fullCaseData ?? preloadedData;
+    if (recordMap != null) {
+      final record = ModuleRecord.fromMap(recordMap, caseId);
+      Navigator.push(
+        context,
+        AppTheme.fadeSlideRoute(
+          page: ModuleRecordDetailScreen(record: record),
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not fetch details for this case from database.'),
+          backgroundColor: AppColors.dangerRed,
+        ),
+      );
+    }
+  } catch (e) {
+    if (context.mounted) {
+      Navigator.of(context, rootNavigator: true)
+          .pop(); // dismiss loading dialog
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Error loading case detail: $e'),
+          backgroundColor: AppColors.dangerRed,
+        ),
+      );
+    }
+  }
+}
+
 /// Interactive Dialog displaying the list of cases for a selected Crime Head or Reporting Period.
 /// Clicking any particular case dynamically fetches that case's complete details from the database backend.
 class _MonthlyCasesListDialog extends StatefulWidget {
@@ -1533,25 +1549,27 @@ class _MonthlyCasesListDialogState extends State<_MonthlyCasesListDialog> {
   Future<void> _fetchMissingCases(List<String> missingIds) async {
     setState(() => _loadingMissing = true);
     try {
-      final joinedIds = missingIds.take(50).join(',');
-      final response = await ApiService().get(
-        '${ApiConfig.cases}?ids=$joinedIds',
-      );
-      if (response.isSuccess && response.data != null) {
-        final dynamic raw = response.data;
-        List<dynamic> items = [];
-        if (raw is List) {
-          items = raw;
-        } else if (raw is Map &&
-            raw.containsKey('results') &&
-            raw['results'] is List) {
-          items = raw['results'] as List<dynamic>;
-        }
-        for (final item in items) {
-          if (item is Map) {
-            final id = item['id']?.toString() ?? '';
-            if (id.isNotEmpty) {
-              _caseMap[id] = Map<String, dynamic>.from(item);
+      for (var i = 0; i < missingIds.length; i += 50) {
+        final batch = missingIds.skip(i).take(50);
+        final response = await ApiService().get(
+          '${ApiConfig.cases}?ids=${batch.join(',')}',
+        );
+        if (response.isSuccess && response.data != null) {
+          final dynamic raw = response.data;
+          List<dynamic> items = [];
+          if (raw is List) {
+            items = raw;
+          } else if (raw is Map &&
+              raw.containsKey('results') &&
+              raw['results'] is List) {
+            items = raw['results'] as List<dynamic>;
+          }
+          for (final item in items) {
+            if (item is Map) {
+              final id = item['id']?.toString() ?? '';
+              if (id.isNotEmpty) {
+                _caseMap[id] = Map<String, dynamic>.from(item);
+              }
             }
           }
         }
