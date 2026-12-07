@@ -136,6 +136,28 @@ final Map<String, String> _dashboardTileSvgByLabel = {};
 /// (null before): the Add Case sheet offers only these.
 Set<String>? _activeTileKeys;
 
+String _normalizeTileSvg(String label, String icon) {
+  // Legacy backend seeds still point DAR/IRAD to dar.svg; upgrade the combined tile icon.
+  if (label.trim().toLowerCase() == 'dar/irad' &&
+      icon == 'assets/icons/dar.svg') {
+    return 'assets/icons/IRADDAR.svg';
+  }
+  return icon;
+}
+
+void _registerToolSvgPaths(ServiceData tool) {
+  final path = tool.assetPath;
+  if (path == null || !path.endsWith('.svg')) return;
+  CategoryIconHelper.registerSvgPath(tool.label, path);
+  if (tool.moduleKey != null &&
+      !(tool.moduleKey == 'dar' && path == 'assets/icons/IRADDAR.svg')) {
+    CategoryIconHelper.registerSvgPath(tool.moduleKey!, path);
+  }
+  if (tool.categoryCode != null) {
+    CategoryIconHelper.registerSvgPath(tool.categoryCode!, path);
+  }
+}
+
 String? _getDashboardSvgPath(String label) {
   final tileSvg = _dashboardTileSvgByLabel[label.toLowerCase()];
   if (tileSvg != null) return tileSvg;
@@ -242,8 +264,10 @@ String? _getDashboardSvgPath(String label) {
     case 'repeatoffender':
       return 'assets/icons/repeatoffender.svg';
     case 'dar':
-    case 'darirad':
       return 'assets/icons/dar.svg';
+    case 'darirad':
+    case 'iraddar':
+      return 'assets/icons/IRADDAR.svg';
     case 'irad':
     case 'irda':
       return 'assets/icons/IRAD.svg';
@@ -302,6 +326,7 @@ Widget _buildGridIcon(
         svgPath.contains('nc.svg') ||
         svgPath.contains('rti.svg') ||
         svgPath.contains('dar.svg') ||
+        svgPath.contains('IRADDAR.svg') ||
         svgPath.contains('mpda.svg') ||
         svgPath.contains('itsso.svg') ||
         svgPath.contains('IRAD.svg');
@@ -2313,9 +2338,11 @@ class _HomeTabState extends State<_HomeTab> {
         };
         _dashboardTileSvgByLabel.clear();
         for (final t in tiles) {
-          final icon = t['icon']?.toString() ?? '';
-          if (t['icon_type'] == 'asset' && icon.endsWith('.svg')) {
+          final rawIcon = t['icon']?.toString() ?? '';
+          if (t['icon_type'] == 'asset' && rawIcon.endsWith('.svg')) {
             final label = (t['label']?.toString() ?? '').replaceAll('\n', ' ');
+            final icon = _normalizeTileSvg(label, rawIcon);
+            t['icon'] = icon;
             _dashboardTileSvgByLabel[label.toLowerCase()] = icon;
           }
         }
@@ -2325,17 +2352,7 @@ class _HomeTabState extends State<_HomeTab> {
             .map((t) => ServiceData.fromJson({...t}..remove('id')))
             .toList();
         for (final tool in tileTools) {
-          if (tool.assetPath != null && tool.assetPath!.endsWith('.svg')) {
-            CategoryIconHelper.registerSvgPath(tool.label, tool.assetPath!);
-            if (tool.moduleKey != null) {
-              CategoryIconHelper.registerSvgPath(
-                  tool.moduleKey!, tool.assetPath!);
-            }
-            if (tool.categoryCode != null) {
-              CategoryIconHelper.registerSvgPath(
-                  tool.categoryCode!, tool.assetPath!);
-            }
-          }
+          _registerToolSvgPaths(tool);
         }
         if (mounted) {
           setState(() {
@@ -2349,7 +2366,14 @@ class _HomeTabState extends State<_HomeTab> {
       final toolsData = await CaseService().fetchDashboardTools();
       if (toolsData.isNotEmpty) {
         final dynamicTools = toolsData
-            .map((t) => ServiceData.fromJson(t))
+            .map((t) {
+              final icon = t['icon']?.toString() ?? '';
+              final label =
+                  (t['label']?.toString() ?? '').replaceAll('\n', ' ');
+              final norm = _normalizeTileSvg(label, icon);
+              return ServiceData.fromJson(
+                  norm == icon ? t : {...t, 'icon': norm});
+            })
             .where((t) => t.isActive)
             // Licence lives as a tab inside the Passport/PVR/Licence tile, so
             // it never gets a separate dashboard tile of its own.
@@ -2357,17 +2381,7 @@ class _HomeTabState extends State<_HomeTab> {
             .toList();
         if (dynamicTools.isNotEmpty) {
           for (final tool in dynamicTools) {
-            if (tool.assetPath != null && tool.assetPath!.endsWith('.svg')) {
-              CategoryIconHelper.registerSvgPath(tool.label, tool.assetPath!);
-              if (tool.moduleKey != null) {
-                CategoryIconHelper.registerSvgPath(
-                    tool.moduleKey!, tool.assetPath!);
-              }
-              if (tool.categoryCode != null) {
-                CategoryIconHelper.registerSvgPath(
-                    tool.categoryCode!, tool.assetPath!);
-              }
-            }
+            _registerToolSvgPaths(tool);
           }
           if (mounted) {
             setState(() {

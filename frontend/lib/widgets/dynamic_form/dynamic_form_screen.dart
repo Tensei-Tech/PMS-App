@@ -222,6 +222,57 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     );
   }
 
+  (int, int)? _subStepOfContext(BuildContext ctx) {
+    (int, int)? found;
+    ctx.visitAncestorElements((el) {
+      final key = el.widget.key;
+      if (key is ValueKey<String> && key.value.startsWith('substep_')) {
+        final parts = key.value.split('_');
+        if (parts.length == 3) {
+          final step = int.tryParse(parts[1]);
+          final sub = int.tryParse(parts[2]);
+          if (step != null && sub != null) {
+            found = (step, sub);
+            return false;
+          }
+        }
+      }
+      return true;
+    });
+    return found;
+  }
+
+  void _focusAndRevealField(BuildContext fieldCtx) {
+    if (!mounted || !fieldCtx.mounted) return;
+    Scrollable.ensureVisible(
+      fieldCtx,
+      alignment: 0.25,
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+    );
+    FocusNode? targetNode;
+    void search(Element el) {
+      if (targetNode != null) return;
+      final w = el.widget;
+      if (w is EditableText && w.focusNode.canRequestFocus) {
+        targetNode = w.focusNode;
+        return;
+      }
+      if (w is Focus && (w.focusNode?.canRequestFocus ?? false)) {
+        targetNode = w.focusNode;
+        return;
+      }
+      el.visitChildren(search);
+    }
+
+    if (fieldCtx is Element) {
+      fieldCtx.visitChildren(search);
+    }
+    targetNode?.requestFocus();
+  }
+
   void _goTo(int step, int sub) {
     setState(() {
       _untickBoxesWithoutDate();
@@ -2086,7 +2137,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
 
   Future<void> _submitForm() async {
     if (_isSubmitting) return;
-    if (!_formKey.currentState!.validate()) {
+    final invalidFields = _formKey.currentState!.validateGranularly();
+    if (invalidFields.isNotEmpty) {
       DynamicFieldDef? firstErrorField;
       for (final f in _formDef?.fields ?? <DynamicFieldDef>[]) {
         if (f.isRequired && _isFieldVisible(f)) {
@@ -2110,38 +2162,64 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
               (f.section ?? '').isNotEmpty)
             f.section!,
       };
-      setState(() => _errorSections
-        ..clear()
-        ..addAll(missingSections));
 
-      if (firstErrorField != null) {
-        final sec = firstErrorField.section;
-        if (sec != null && sec.isNotEmpty) {
-          setState(() {
-            _collapsedReadOnlySections.remove(sec);
-            _readOnlyAllCollapsed = false;
-            _formStep = _stepOfSection(sec);
-            _formSub = 0;
-            for (var i = 0; i < _lastSteps.length; i++) {
-              final j = _lastSteps[i].indexWhere((x) => x.keys.contains(sec));
-              if (j >= 0) {
-                _formStep = i;
-                _formSub = j;
-                break;
-              }
-            }
-          });
+      final firstInvalid = invalidFields.first;
+      final targetLoc = _subStepOfContext(firstInvalid.context);
+      for (final inv in invalidFields) {
+        final loc = _subStepOfContext(inv.context);
+        if (loc != null &&
+            loc.$1 < _lastSteps.length &&
+            loc.$2 < _lastSteps[loc.$1].length) {
+          missingSections.addAll(_lastSteps[loc.$1][loc.$2].keys);
         }
       }
 
-      ScaffoldMessenger.of(context).showSnackBar(
+      setState(() {
+        _errorSections
+          ..clear()
+          ..addAll(missingSections);
+        if (firstErrorField?.section != null &&
+            firstErrorField!.section!.isNotEmpty) {
+          _collapsedReadOnlySections.remove(firstErrorField.section);
+          _readOnlyAllCollapsed = false;
+        }
+      });
+
+      if (targetLoc != null) {
+        _goTo(targetLoc.$1, targetLoc.$2);
+      } else if (firstErrorField != null) {
+        final sec = firstErrorField.section;
+        if (sec != null && sec.isNotEmpty) {
+          var step = _stepOfSection(sec);
+          var sub = 0;
+          for (var i = 0; i < _lastSteps.length; i++) {
+            final j = _lastSteps[i].indexWhere((x) => x.keys.contains(sec));
+            if (j >= 0) {
+              step = i;
+              sub = j;
+              break;
+            }
+          }
+          _goTo(step, sub);
+        }
+      }
+
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _focusAndRevealField(firstInvalid.context);
+      });
+
+      final errText = firstInvalid.errorText?.trim() ?? '';
+      final snackMsg = errText.isNotEmpty
+          ? errText
+          : (firstErrorField != null
+              ? 'Please fill required field: ${firstErrorField.fieldLabel}'
+              : 'Please fill the required fields and fix the ones marked in red.');
+
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
         SnackBar(
-          content: Text(
-            firstErrorField != null
-                ? 'Please fill required field: ${firstErrorField.fieldLabel}'
-                : 'Please fill the required fields and fix the ones marked in red.',
-            style: GoogleFonts.poppins(),
-          ),
+          content: Text(snackMsg, style: GoogleFonts.poppins()),
           backgroundColor: AppColors.dangerRed,
         ),
       );

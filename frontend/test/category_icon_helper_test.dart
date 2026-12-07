@@ -74,6 +74,9 @@ void main() {
         'riot',
         'Riot',
         'it act',
+        'COIN',
+        'DAR/IRAD',
+        'IRADDAR',
       ];
       for (final cat in categories) {
         final path = CategoryIconHelper.getSvgPath(cat);
@@ -84,13 +87,18 @@ void main() {
       }
     });
 
-    test('ServiceData.dashboardTools maps fingerprint and elearning SVGs', () {
+    test(
+        'ServiceData.dashboardTools maps fingerprint, elearning, and DAR/IRAD SVGs',
+        () {
       final nafis =
           ServiceData.dashboardTools.firstWhere((t) => t.moduleKey == 'nafis');
       final elearning = ServiceData.dashboardTools
           .firstWhere((t) => t.moduleKey == 'elearning');
+      final dar =
+          ServiceData.dashboardTools.firstWhere((t) => t.moduleKey == 'dar');
       expect(nafis.assetPath, 'assets/icons/fingerprint.svg');
       expect(elearning.assetPath, 'assets/icons/elearning.svg');
+      expect(dar.assetPath, 'assets/icons/IRADDAR.svg');
     });
 
     testWidgets('new and updated SVG icons render cleanly without exceptions',
@@ -106,6 +114,9 @@ void main() {
                 CategoryIconHelper.buildWidget('hbt', color: Colors.indigo),
                 CategoryIconHelper.buildWidget('it act', color: Colors.indigo),
                 CategoryIconHelper.buildWidget('riot', color: Colors.indigo),
+                CategoryIconHelper.buildWidget('coin', color: Colors.indigo),
+                CategoryIconHelper.buildWidget('dar/irad',
+                    color: Colors.indigo),
               ],
             ),
           ),
@@ -114,7 +125,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
-      expect(find.byType(SvgPicture), findsNWidgets(5));
+      expect(find.byType(SvgPicture), findsNWidgets(7));
     });
   });
 }

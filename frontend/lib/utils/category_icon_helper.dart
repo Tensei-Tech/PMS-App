@@ -152,6 +152,11 @@ class CategoryIconHelper {
         return 'assets/icons/repeatoffender.svg';
       case 'dar':
         return 'assets/icons/dar.svg';
+      case 'dar/irad':
+      case 'dar / irad':
+      case 'irad/dar':
+      case 'iraddar':
+        return 'assets/icons/IRADDAR.svg';
       case 'irad':
         return 'assets/icons/IRAD.svg';
       case 'irda':
