@@ -66,15 +66,15 @@ void main() {
     });
   }
 
-  Widget buildSubject() {
+  Widget buildSubject({String moduleLabel = 'Murder'}) {
     return MultiProvider(
       providers: [
         ChangeNotifierProvider(create: (_) => AuthProvider()),
         ChangeNotifierProvider(create: (_) => FormIVProvider()),
       ],
-      child: const MaterialApp(
+      child: MaterialApp(
         home: DynamicFormScreen(
-          moduleLabel: 'Murder',
+          moduleLabel: moduleLabel,
           moduleKey: 'murder',
           sectionsInDisplayOrder: false,
           showSectionNumbers: true,
@@ -189,6 +189,141 @@ void main() {
       final focused = focusedEditableText(tester);
       expect(focused, isNotNull);
       expect(focused!.controller.text, '123');
+    },
+  );
+
+  testWidgets(
+    'phone layout hides module code badge, fills card width, uses 44dp buttons, and jumps via section sheet',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(buildSubject());
+      await tester.pumpAndSettle();
+
+      // Internal module code pill is hidden on phones.
+      expect(find.text('MURDER'), findsNothing);
+
+      // Card stretches nearly full width (only outer 10px padding each side).
+      final cardWidth = tester
+          .getSize(
+            find
+                .ancestor(
+                  of: fieldByKey('fir_no'),
+                  matching: find.byType(Container),
+                )
+                .first,
+          )
+          .width;
+      expect(cardWidth, greaterThan(340));
+
+      // Footer Next button meets 44dp minimum touch target height, and quick
+      // Submit sits in the top row above Next so it cannot sit between Back and Next.
+      final nextBtn = find.ancestor(
+        of: find.text('Next'),
+        matching: find.byType(ElevatedButton),
+      );
+      expect(tester.getSize(nextBtn).height, greaterThanOrEqualTo(44));
+      final submitTop = tester.getTopLeft(find.text('Submit')).dy;
+      final nextTop = tester.getTopLeft(nextBtn).dy;
+      expect(submitTop, lessThan(nextTop));
+
+      // Tapping Section progress opens Jump to Section sheet and switches steps.
+      await tester.tap(find.text('Section 1 of 2'));
+      await tester.pumpAndSettle();
+      expect(find.text('Jump to Section'), findsOneWidget);
+
+      await tester.tap(find.text('Evidence').last);
+      await tester.pumpAndSettle();
+      expect(fieldByKey('evidence_note').hitTestable(), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'middle step on phone keeps only Back and Next side-by-side with Submit separated above',
+    (tester) async {
+      CaseService().clearCache();
+      ApiService.clientForTesting = MockClient((request) async {
+        if (request.url.path.contains('/form-definition/')) {
+          return http.Response(
+            jsonEncode({
+              'category_id': 1,
+              'category_name': 'Murder',
+              'sections': [
+                'Crime Registration Info',
+                'CCTV and CDR Investigation',
+                'Evidence',
+              ],
+              'fields': [
+                {
+                  'field_def_id': 1,
+                  'field_key': 'fir_no',
+                  'field_label': 'FIR No.',
+                  'field_source': 'custom',
+                  'field_type': 'text',
+                  'is_required': false,
+                  'display_order': 1,
+                  'section': 'Crime Registration Info',
+                },
+                {
+                  'field_def_id': 2,
+                  'field_key': 'cctv_note',
+                  'field_label': 'CCTV Note',
+                  'field_source': 'custom',
+                  'field_type': 'text',
+                  'is_required': false,
+                  'display_order': 2,
+                  'section': 'CCTV and CDR Investigation',
+                },
+                {
+                  'field_def_id': 3,
+                  'field_key': 'evidence_note',
+                  'field_label': 'Evidence Note',
+                  'field_source': 'custom',
+                  'field_type': 'text',
+                  'is_required': false,
+                  'display_order': 3,
+                  'section': 'Evidence',
+                },
+              ],
+            }),
+            200,
+          );
+        }
+        return http.Response('{}', 200);
+      });
+
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(buildSubject(moduleLabel: 'TEST_PHONE_3STEP'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+      expect(find.text('Section 2 of 3'), findsOneWidget);
+
+      final backRect = tester.getRect(
+        find.ancestor(
+          of: find.text('Back'),
+          matching: find.byType(OutlinedButton),
+        ),
+      );
+      final nextRect = tester.getRect(
+        find.ancestor(
+          of: find.text('Next'),
+          matching: find.byType(ElevatedButton),
+        ),
+      );
+      final submitRect = tester.getRect(find.text('Submit'));
+
+      expect(backRect.right, lessThan(nextRect.left));
+      expect(submitRect.bottom, lessThan(backRect.top));
+      expect(submitRect.bottom, lessThan(nextRect.top));
     },
   );
 }

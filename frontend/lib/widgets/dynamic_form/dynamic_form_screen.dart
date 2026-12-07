@@ -3045,30 +3045,36 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
               color: AppColors.navyDark, size: 20),
           onPressed: () => Navigator.pop(context),
         ),
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              widget.readOnly
-                  ? (widget.existingRecord?.caseNumber.isNotEmpty == true
-                      ? widget.existingRecord!.caseNumber
-                      : '${widget.subCategory ?? widget.moduleLabel} Details')
-                  : (isEdit
-                      ? 'Edit ${widget.subCategory ?? widget.moduleLabel}'
-                      : '${widget.subCategory ?? widget.moduleLabel} Registration'),
-              style: GoogleFonts.poppins(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: AppColors.navyDark,
+        title: Builder(builder: (context) {
+          final isPhone = MediaQuery.sizeOf(context).width < 600;
+          final subTitle = widget.subCategory ?? widget.moduleLabel;
+          final mainTitle = widget.readOnly
+              ? (widget.existingRecord?.caseNumber.isNotEmpty == true
+                  ? widget.existingRecord!.caseNumber
+                  : '$subTitle Details')
+              : (isEdit ? 'Edit $subTitle' : '$subTitle Registration');
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                mainTitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.poppins(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.navyDark,
+                ),
               ),
-            ),
-            Text(
-              widget.subCategory ?? widget.moduleLabel,
-              style: GoogleFonts.poppins(
-                  fontSize: 11, color: AppColors.lightSubText),
-            ),
-          ],
-        ),
+              if (!isPhone)
+                Text(
+                  subTitle,
+                  style: GoogleFonts.poppins(
+                      fontSize: 11, color: AppColors.lightSubText),
+                ),
+            ],
+          );
+        }),
         actions: [
           if (widget.existingRecord != null && widget.readOnly) ...[
             FilledButton.icon(
@@ -3108,29 +3114,34 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             ),
             const SizedBox(width: 8),
           ],
-          Container(
-            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              color: AppColors.goldPrimary.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.hub_rounded,
-                    size: 14, color: AppColors.navyMid),
-                const SizedBox(width: 4),
-                Text(
-                  widget.moduleKey.toUpperCase(),
-                  style: GoogleFonts.poppins(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.navyMid,
+          Builder(builder: (context) {
+            if (MediaQuery.sizeOf(context).width < 600) {
+              return const SizedBox.shrink();
+            }
+            return Container(
+              margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: AppColors.goldPrimary.withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.hub_rounded,
+                      size: 14, color: AppColors.navyMid),
+                  const SizedBox(width: 4),
+                  Text(
+                    widget.moduleKey.toUpperCase(),
+                    style: GoogleFonts.poppins(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.navyMid,
+                    ),
                   ),
-                ),
-              ],
-            ),
-          ),
+                ],
+              ),
+            );
+          }),
         ],
       ),
       body: _buildBody(),
@@ -4255,37 +4266,47 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
         children: [
           if (shownSteps.length > 1)
             Padding(
-              padding: EdgeInsets.symmetric(
-                  horizontal:
-                      (steps[step].isEmpty || isCompact) ? 0 : _tabArrowGutter),
+              padding: EdgeInsets.fromLTRB(
+                isCompact
+                    ? pad
+                    : (steps[step].isEmpty ? 0 : _tabArrowGutter) + pad,
+                pad,
+                isCompact
+                    ? pad
+                    : (steps[step].isEmpty ? 0 : _tabArrowGutter) + pad,
+                0,
+              ),
               child: _buildStepTabs(shownSteps, step, isCompact),
             ),
-          // Box only as tall as its section, the bar right under it; a long
-          // section scrolls inside the box and the bar stays on screen
           Expanded(
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Flexible(
-                    child: steps[step].isEmpty
-                        ? SingleChildScrollView(child: sectionArea)
-                        : _buildFolderTabPanel(
-                            steps[step], step, sub, sectionArea),
-                  ),
-                  Padding(
-                    padding: EdgeInsets.symmetric(
-                        horizontal: (steps[step].isEmpty || isCompact)
-                            ? 0
-                            : _tabArrowGutter),
-                    child: nav,
-                  ),
-                ],
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                  pad, shownSteps.length > 1 ? 0 : pad, pad, 0),
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: Column(
+                  mainAxisSize: isCompact ? MainAxisSize.max : MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Flexible(
+                      child: steps[step].isEmpty
+                          ? SingleChildScrollView(child: sectionArea)
+                          : _buildFolderTabPanel(
+                              steps[step], step, sub, sectionArea),
+                    ),
+                    if (!isCompact)
+                      Padding(
+                        padding: EdgeInsets.symmetric(
+                            horizontal:
+                                steps[step].isEmpty ? 0 : _tabArrowGutter),
+                        child: nav,
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
+          if (isCompact) nav,
         ],
       );
 
@@ -4295,7 +4316,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
           constraints: const BoxConstraints(maxWidth: 1080),
           child: Form(
             key: _formKey,
-            child: Padding(padding: EdgeInsets.all(pad), child: body),
+            child: isCompact
+                ? body
+                : Padding(padding: EdgeInsets.only(bottom: pad), child: body),
           ),
         ),
       );
@@ -5700,28 +5723,38 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     }
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(8),
+      margin: EdgeInsets.only(bottom: isCompact ? 10 : 16),
+      padding: EdgeInsets.all(isCompact ? 4 : 8),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(color: AppColors.lightBorder),
+        color: isCompact ? const Color(0xFFF1F5F9) : Colors.white,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(
+            color: isCompact ? const Color(0xFFE2E8F0) : AppColors.lightBorder),
       ),
-      child: Container(
-        padding: const EdgeInsets.all(4),
-        decoration: BoxDecoration(
-          color: const Color(0xFFF1F5F9),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Row(
-          children: [
-            for (var n = 0; n < shown.length; n++) ...[
-              if (n > 0) const SizedBox(width: 4),
-              tab(n),
-            ],
-          ],
-        ),
-      ),
+      child: isCompact
+          ? Row(
+              children: [
+                for (var n = 0; n < shown.length; n++) ...[
+                  if (n > 0) const SizedBox(width: 4),
+                  tab(n),
+                ],
+              ],
+            )
+          : Container(
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  for (var n = 0; n < shown.length; n++) ...[
+                    if (n > 0) const SizedBox(width: 4),
+                    tab(n),
+                  ],
+                ],
+              ),
+            ),
     );
   }
 
@@ -5893,16 +5926,13 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
 
     _scrollOpenTabFirst('${step}_$current');
 
-    final panel = Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // Room after the last tab, so the strip can always slide the open
-        // tab to the first place (even when all tabs would fit)
-        SizedBox(
-          height: _folderTabHeight,
-          child: LayoutBuilder(
-            builder: (context, constraints) => SingleChildScrollView(
+    final isPhone = MediaQuery.sizeOf(context).width < 600;
+    final tabStrip = SizedBox(
+      height: _folderTabHeight,
+      child: LayoutBuilder(
+        builder: (context, constraints) => Stack(
+          children: [
+            SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
@@ -5912,8 +5942,39 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                 ],
               ),
             ),
-          ),
+            if (isPhone && subs.length > 2)
+              Positioned(
+                top: 0,
+                right: 0,
+                bottom: 0,
+                width: 24,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.centerLeft,
+                        end: Alignment.centerRight,
+                        colors: [
+                          AppColors.lightBg.withValues(alpha: 0),
+                          AppColors.lightBg,
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
+      ),
+    );
+
+    final panel = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Room after the last tab, so the strip can always slide the open
+        // tab to the first place (even when all tabs would fit)
+        tabStrip,
         // The box: only as tall as the shown section; a long section
         // scrolls inside it
         Flexible(
@@ -5933,6 +5994,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
         ),
       ],
     );
+
+    if (isPhone) return panel;
 
     // Arrows outside the panel, in gutters as wide as the indent of the
     // step header and the bottom bar, so all three line up.
@@ -6041,9 +6104,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     final btnShape = RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadius.md));
     final btnPad = EdgeInsets.symmetric(
-        horizontal: isPhone ? 6 : 18, vertical: isPhone ? 8 : 13);
+        horizontal: isPhone ? 10 : 18, vertical: isPhone ? 10 : 13);
     final btnText = GoogleFonts.poppins(
-        fontSize: isPhone ? 12 : 13, fontWeight: FontWeight.w600);
+        fontSize: isPhone ? 12.5 : 13, fontWeight: FontWeight.w600);
 
     final prevBtn = prev == null
         ? null
@@ -6054,7 +6117,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
               side: const BorderSide(color: AppColors.lightBorder),
               shape: btnShape,
               padding: btnPad,
-              minimumSize: isPhone ? const Size(0, 38) : const Size(64, 44),
+              minimumSize: const Size(0, 44),
               tapTargetSize: isPhone ? MaterialTapTargetSize.shrinkWrap : null,
             ),
             child: Row(
@@ -6083,7 +6146,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
               elevation: 0,
               shape: btnShape,
               padding: btnPad,
-              minimumSize: isPhone ? const Size(0, 38) : const Size(64, 44),
+              minimumSize: const Size(0, 44),
               tapTargetSize: isPhone ? MaterialTapTargetSize.shrinkWrap : null,
             ),
             child: Row(
@@ -6134,7 +6197,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                   elevation: 0,
                   shape: btnShape,
                   padding: btnPad,
-                  minimumSize: isPhone ? const Size(0, 38) : const Size(64, 44),
+                  minimumSize: const Size(0, 44),
                   tapTargetSize:
                       isPhone ? MaterialTapTargetSize.shrinkWrap : null,
                 ),
@@ -6147,7 +6210,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                   side: const BorderSide(color: AppColors.navyMid),
                   shape: btnShape,
                   padding: btnPad,
-                  minimumSize: isPhone ? const Size(0, 38) : const Size(64, 44),
+                  minimumSize: const Size(0, 44),
                   tapTargetSize:
                       isPhone ? MaterialTapTargetSize.shrinkWrap : null,
                 ),
@@ -6190,6 +6253,109 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       if (isLast && submitBtn != null) submitBtn,
     ];
 
+    if (isPhone && !inPanel) {
+      final ratio = total == 0 ? 0.0 : done / total;
+      final sectionPicker = InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () => _showSectionPickerSheet(steps, shown, step, sub),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Section $done of $total',
+                style: GoogleFonts.poppins(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.navyDark,
+                ),
+              ),
+              const SizedBox(width: 4),
+              const Icon(Icons.unfold_more_rounded,
+                  size: 15, color: Color(0xFF64748B)),
+            ],
+          ),
+        ),
+      );
+      final quickSubmitBtn = (!isLast && !widget.readOnly)
+          ? TextButton.icon(
+              onPressed: _isSubmitting ? null : _submitForm,
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.navyMid,
+                backgroundColor: AppColors.navyMid.withValues(alpha: 0.08),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                minimumSize: const Size(0, 36),
+                tapTargetSize: MaterialTapTargetSize.padded,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              icon: submitIcon,
+              label: Text(
+                effectiveSubmitLabel,
+                style: GoogleFonts.poppins(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            )
+          : null;
+
+      return Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              LinearProgressIndicator(
+                value: ratio,
+                minHeight: 3,
+                backgroundColor: const Color(0xFFE2E8F0),
+                color: AppColors.navyMid,
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (quickSubmitBtn != null)
+                      Row(
+                        children: [
+                          sectionPicker,
+                          const Spacer(),
+                          quickSubmitBtn,
+                        ],
+                      )
+                    else
+                      Center(child: sectionPicker),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        if (prevBtn != null) ...[
+                          Expanded(child: prevBtn),
+                          const SizedBox(width: 12),
+                        ],
+                        if (nextBtn != null) Expanded(child: nextBtn),
+                        if (isLast && submitBtn != null)
+                          Expanded(child: submitBtn),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return Container(
       margin: inPanel ? EdgeInsets.zero : const EdgeInsets.only(top: 10),
       padding: EdgeInsets.symmetric(
@@ -6201,46 +6367,123 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
               borderRadius: BorderRadius.circular(AppRadius.lg),
               border: Border.all(color: AppColors.lightBorder),
             ),
-      child: isPhone
-          // Phone: progress on top, buttons split evenly on one line without overflow
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(child: progress),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    if (prevBtn != null) ...[
-                      Expanded(child: prevBtn),
-                      const SizedBox(width: 6),
-                    ],
-                    if (submitBtn != null && !isLast) ...[
-                      Expanded(child: submitBtn),
-                      const SizedBox(width: 6),
-                    ],
-                    if (nextBtn != null) Expanded(child: nextBtn),
-                    if (isLast && submitBtn != null) Expanded(child: submitBtn),
-                  ],
-                ),
-              ],
-            )
-          : Row(
-              children: [
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: prevBtn ?? const SizedBox.shrink(),
-                  ),
-                ),
-                progress,
-                Expanded(
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: rightButtons,
-                  ),
-                ),
-              ],
+      child: Row(
+        children: [
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: prevBtn ?? const SizedBox.shrink(),
             ),
+          ),
+          progress,
+          Expanded(
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: rightButtons,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showSectionPickerSheet(
+      List<List<_SubStep>> steps, List<int> shown, int step, int sub) {
+    showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (sheetCtx) {
+        return DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.6,
+          maxChildSize: 0.85,
+          minChildSize: 0.35,
+          builder: (_, scrollCtrl) => ListView(
+            controller: scrollCtrl,
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFCBD5E1),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              Text(
+                'Jump to Section',
+                style: GoogleFonts.poppins(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.navyDark,
+                ),
+              ),
+              const SizedBox(height: 8),
+              for (final s in shown) ...[
+                Padding(
+                  padding: const EdgeInsets.only(top: 10, bottom: 4),
+                  child: Text(
+                    _stepLabel(s),
+                    style: GoogleFonts.poppins(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF64748B),
+                    ),
+                  ),
+                ),
+                for (var j = 0; j < steps[s].length; j++)
+                  () {
+                    final selected = s == step && j == sub;
+                    final st = _subStatus(steps[s][j]);
+                    return ListTile(
+                      dense: true,
+                      selected: selected,
+                      selectedTileColor:
+                          AppColors.navyMid.withValues(alpha: 0.08),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10)),
+                      leading: Icon(
+                        st == _SubStatus.error
+                            ? Icons.error_rounded
+                            : (st == _SubStatus.done
+                                ? Icons.check_circle_rounded
+                                : Icons.radio_button_unchecked_rounded),
+                        size: 18,
+                        color: st == _SubStatus.error
+                            ? AppColors.dangerRed
+                            : (st == _SubStatus.done
+                                ? const Color(0xFF16A34A)
+                                : const Color(0xFF94A3B8)),
+                      ),
+                      title: Text(
+                        folderTabLabel(steps[s][j].title),
+                        style: GoogleFonts.poppins(
+                          fontSize: 13,
+                          fontWeight:
+                              selected ? FontWeight.w700 : FontWeight.w500,
+                          color:
+                              selected ? AppColors.navyMid : AppColors.navyDark,
+                        ),
+                      ),
+                      onTap: () {
+                        Navigator.pop(sheetCtx);
+                        _goTo(s, j);
+                      },
+                    );
+                  }(),
+              ],
+            ],
+          ),
+        );
+      },
     );
   }
 
