@@ -10056,82 +10056,56 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                   const Divider(height: 1, color: AppColors.lightBorder),
                 Padding(
                   padding: _responsiveBodyPadding(context),
-                  child: LayoutBuilder(builder: (context, constraints) {
-                    final isCompact = constraints.maxWidth < 600 ||
-                        MediaQuery.sizeOf(context).width < 600;
-                    final step1 = _buildScrutinyStepCard(
-                      stepNumber: 1,
-                      title: 'SDPO / ACP Approval',
-                      subtitle: 'Sub-Divisional Police Officer / ACP',
-                      isEnabled: !widget.readOnly,
-                      hasDate: step1HasDate,
-                      sendKey: 'sdpo_acp_send_date',
-                      grantKey: 'sdpo_acp_grant_date',
-                      compact: isCompact,
-                    );
-                    final step2 = _buildScrutinyStepCard(
-                      stepNumber: 2,
-                      title: 'Addl. SP / DCP Approval',
-                      subtitle: 'Additional SP / Deputy Commissioner of Police',
-                      isEnabled: step2Enabled && !widget.readOnly,
-                      hasDate: step2HasDate,
-                      sendKey: 'addl_sp_dcp_send_date',
-                      grantKey: 'addl_sp_dcp_grant_date',
-                      compact: isCompact,
-                    );
-                    final step3 = _buildScrutinyStepCard(
-                      stepNumber: 3,
-                      title: 'Addl. CP Approval',
-                      subtitle: 'Additional Commissioner of Police',
-                      isEnabled: step3Enabled && !widget.readOnly,
-                      hasDate: step3HasDate,
-                      sendKey: 'addl_cp_send_date',
-                      grantKey: 'addl_cp_grant_date',
-                      compact: isCompact,
-                    );
-                    final step4 = _buildScrutinyStepCard(
-                      stepNumber: 4,
-                      title: 'APP Scrutiny',
-                      subtitle: 'Assistant Public Prosecutor Legal Review',
-                      isEnabled: step4Enabled && !widget.readOnly,
-                      hasDate: step4HasDate,
-                      sendKey: 'app_send_date',
-                      grantKey: 'app_grant_date',
-                      isLast: true,
-                      compact: isCompact,
-                    );
-                    if (isCompact) {
-                      return Column(
-                        children: [
-                          IntrinsicHeight(
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Expanded(child: step1),
-                                const SizedBox(width: 6),
-                                Expanded(child: step2),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          IntrinsicHeight(
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Expanded(child: step3),
-                                const SizedBox(width: 6),
-                                Expanded(child: step4),
-                              ],
-                            ),
-                          ),
-                        ],
-                      );
-                    }
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [step1, step2, step3, step4],
-                    );
-                  }),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Stepper: Step 1
+                      _buildScrutinyStepCard(
+                        stepNumber: 1,
+                        title: 'SDPO / ACP Approval',
+                        subtitle: 'Sub-Divisional Police Officer / ACP',
+                        isEnabled: !widget.readOnly,
+                        hasDate: step1HasDate,
+                        sendKey: 'sdpo_acp_send_date',
+                        grantKey: 'sdpo_acp_grant_date',
+                      ),
+
+                      // Stepper: Step 2
+                      _buildScrutinyStepCard(
+                        stepNumber: 2,
+                        title: 'Addl. SP / DCP Approval',
+                        subtitle:
+                            'Additional SP / Deputy Commissioner of Police',
+                        isEnabled: step2Enabled && !widget.readOnly,
+                        hasDate: step2HasDate,
+                        sendKey: 'addl_sp_dcp_send_date',
+                        grantKey: 'addl_sp_dcp_grant_date',
+                      ),
+
+                      // Stepper: Step 3
+                      _buildScrutinyStepCard(
+                        stepNumber: 3,
+                        title: 'Addl. CP Approval',
+                        subtitle: 'Additional Commissioner of Police',
+                        isEnabled: step3Enabled && !widget.readOnly,
+                        hasDate: step3HasDate,
+                        sendKey: 'addl_cp_send_date',
+                        grantKey: 'addl_cp_grant_date',
+                      ),
+
+                      // Stepper: Step 4
+                      _buildScrutinyStepCard(
+                        stepNumber: 4,
+                        title: 'APP Scrutiny',
+                        subtitle: 'Assistant Public Prosecutor Legal Review',
+                        isEnabled: step4Enabled && !widget.readOnly,
+                        hasDate: step4HasDate,
+                        sendKey: 'app_send_date',
+                        grantKey: 'app_grant_date',
+                        isLast: true,
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -10154,9 +10128,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     required String sendKey,
     required String grantKey,
     bool isLast = false,
-    bool? compact,
   }) {
-    final isCompact = compact ?? MediaQuery.sizeOf(context).width < 600;
+    final isCompact = MediaQuery.sizeOf(context).width < 600;
     const muted = Color(0xFF94A3B8);
 
     final titleBlock = Column(
@@ -10219,95 +10192,6 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
         ],
       ),
     );
-
-    if (isCompact) {
-      final stepDot = Container(
-        width: 18,
-        height: 18,
-        decoration: BoxDecoration(
-          color: hasDate
-              ? AppColors.navyMid
-              : (isEnabled
-                  ? AppColors.navyMid.withValues(alpha: 0.1)
-                  : const Color(0xFFE2E8F0)),
-          shape: BoxShape.circle,
-          border: Border.all(
-            color: isEnabled ? AppColors.navyMid : const Color(0xFFCBD5E1),
-            width: 1.2,
-          ),
-        ),
-        child: Center(
-          child: hasDate
-              ? const Icon(Icons.check_rounded, size: 11, color: Colors.white)
-              : Text(
-                  '$stepNumber',
-                  style: GoogleFonts.poppins(
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w700,
-                    color:
-                        isEnabled ? AppColors.navyMid : const Color(0xFF94A3B8),
-                  ),
-                ),
-        ),
-      );
-
-      return Container(
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(
-          color: isEnabled ? Colors.white : const Color(0xFFF8FAFC),
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          border: Border.all(
-            color: isEnabled
-                ? (hasDate
-                    ? AppColors.navyMid.withValues(alpha: 0.35)
-                    : AppColors.lightBorder)
-                : const Color(0xFFE2E8F0),
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                stepDot,
-                const SizedBox(width: 5),
-                Expanded(
-                  child: Text(
-                    title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.poppins(
-                      fontSize: 11,
-                      height: 1.2,
-                      fontWeight: FontWeight.w700,
-                      color: isEnabled ? AppColors.navyDark : muted,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Align(alignment: Alignment.centerLeft, child: badge),
-            const SizedBox(height: 6),
-            _buildScrutinyDateField(
-              label: 'Send Date',
-              fieldKey: sendKey,
-              enabled: isEnabled,
-              compact: true,
-            ),
-            const SizedBox(height: 4),
-            _buildScrutinyDateField(
-              label: 'Grant Date',
-              fieldKey: grantKey,
-              enabled: isEnabled,
-              compact: true,
-              afterKey: sendKey,
-            ),
-          ],
-        ),
-      );
-    }
 
     return Padding(
       padding: EdgeInsets.only(bottom: isLast ? 0 : 6),
@@ -10475,7 +10359,6 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     required String fieldKey,
     required bool enabled,
     bool inline = false,
-    bool compact = false,
     String? afterKey,
   }) {
     final ctrl = _controllers.putIfAbsent(fieldKey, () {
@@ -10507,12 +10390,12 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
           Text(
             label,
             style: GoogleFonts.poppins(
-              fontSize: compact ? 9.5 : 10.5,
+              fontSize: 10.5,
               fontWeight: FontWeight.w600,
               color: enabled ? AppColors.navyDark : const Color(0xFF94A3B8),
             ),
           ),
-        if (!inline) SizedBox(height: compact ? 2 : 3),
+        if (!inline) const SizedBox(height: 3),
         InkWell(
           onTap: (enabled && !widget.readOnly)
               ? () async {
@@ -10525,10 +10408,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
               : null,
           borderRadius: BorderRadius.circular(AppRadius.md),
           child: Container(
-            padding: EdgeInsets.symmetric(
-              horizontal: compact ? 8 : 10,
-              vertical: compact ? 5 : 7,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
             decoration: BoxDecoration(
               color:
                   enabled ? const Color(0xFFF8FAFC) : const Color(0xFFF1F5F9),
@@ -10542,17 +10422,17 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
               children: [
                 Icon(
                   Icons.calendar_today_rounded,
-                  size: compact ? 12 : 14,
+                  size: 14,
                   color: enabled ? AppColors.navyMid : const Color(0xFF94A3B8),
                 ),
-                SizedBox(width: compact ? 5 : 7),
+                const SizedBox(width: 7),
                 Expanded(
                   child: Text(
                     shown,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.poppins(
-                      fontSize: compact ? 10.5 : 11.5,
+                      fontSize: 11.5,
                       fontWeight:
                           val.isNotEmpty ? FontWeight.w600 : FontWeight.w400,
                       color: enabled

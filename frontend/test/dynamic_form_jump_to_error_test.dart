@@ -472,7 +472,7 @@ void main() {
   );
 
   testWidgets(
-    'scrutiny section places the 4 approval cards in a 2x2 grid on phone',
+    'scrutiny section places Send Date and Grant Date side-by-side inside each phone card',
     (tester) async {
       CaseService().clearCache();
       ApiService.clientForTesting = MockClient((request) async {
@@ -480,7 +480,7 @@ void main() {
           return http.Response(
             jsonEncode({
               'category_id': 1,
-              'category_name': 'TEST_SCRUTINY_2COL',
+              'category_name': 'TEST_SCRUTINY_DATES',
               'sections': ['Scrutiny'],
               'fields': [
                 {
@@ -507,23 +507,18 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
 
       await tester.pumpWidget(
-        buildSubject(moduleLabel: 'TEST_SCRUTINY_2COL'),
+        buildSubject(moduleLabel: 'TEST_SCRUTINY_DATES'),
       );
       await tester.pumpAndSettle();
 
       final c1 = tester.getRect(find.text('SDPO / ACP Approval'));
       final c2 = tester.getRect(find.text('Addl. SP / DCP Approval'));
-      final c3 = tester.getRect(find.text('Addl. CP Approval'));
-      final c4 = tester.getRect(find.text('APP Scrutiny'));
+      expect(c2.top, greaterThan(c1.bottom));
 
-      expect(c1.right, lessThan(c2.left));
-      expect((c1.top - c2.top).abs(), lessThan(2.0));
-      expect(c3.right, lessThan(c4.left));
-      expect((c3.top - c4.top).abs(), lessThan(2.0));
-      expect(c3.top, greaterThan(c1.bottom));
-      final gridBox =
-          tester.getRect(find.byKey(const ValueKey('sec_Scrutiny')));
-      expect(gridBox.height, lessThan(360));
+      final sendLabel = tester.getRect(find.text('Send Date').first);
+      final grantLabel = tester.getRect(find.text('Grant Date').first);
+      expect(sendLabel.right, lessThan(grantLabel.left));
+      expect((sendLabel.top - grantLabel.top).abs(), lessThan(2.0));
     },
   );
 }
