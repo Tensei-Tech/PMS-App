@@ -161,6 +161,7 @@ class _DynamicDependentDropdownState extends State<DynamicDependentDropdown> {
         : (widget.controller?.text.trim() ?? '');
 
     final items = <DropdownMenuItem<String>>[];
+    final labels = <String>[];
     final rawById = <String, dynamic>{};
     for (final row in _rows) {
       final raw = row[widget.valueKey];
@@ -168,15 +169,15 @@ class _DynamicDependentDropdownState extends State<DynamicDependentDropdown> {
       if (id.isEmpty || rawById.containsKey(id)) continue;
       rawById[id] = raw;
       items.add(_item(id, _labelOf(row)));
+      labels.add(_labelOf(row));
     }
     // An answer the list does not hold (older records typed the Act or
     // Section as text): kept and shown as it was saved.
     final isOldText = current.isNotEmpty && !rawById.containsKey(current);
     if (isOldText) {
-      items.insert(
-          0,
-          _item(current, _loading ? current : '$current (earlier entry)',
-              italic: !_loading));
+      final oldLabel = _loading ? current : '$current (earlier entry)';
+      items.insert(0, _item(current, oldLabel, italic: !_loading));
+      labels.insert(0, oldLabel);
     }
 
     final waitingForParent =
@@ -222,6 +223,21 @@ class _DynamicDependentDropdownState extends State<DynamicDependentDropdown> {
       menuMaxHeight: 360,
       initialValue: current.isEmpty ? null : current,
       items: items,
+      // The chosen answer is cut to the box width; hovering it shows the
+      // full name
+      selectedItemBuilder: (_) => [
+        for (final label in labels)
+          Tooltip(
+            message: label,
+            waitDuration: const Duration(milliseconds: 300),
+            child: Text(
+              label,
+              overflow: TextOverflow.ellipsis,
+              style:
+                  GoogleFonts.poppins(fontSize: 13, color: AppColors.lightText),
+            ),
+          ),
+      ],
       onChanged: canPick
           ? (id) {
               if (id == null || id == current) return;
@@ -244,13 +260,17 @@ class _DynamicDependentDropdownState extends State<DynamicDependentDropdown> {
           {bool italic = false}) =>
       DropdownMenuItem<String>(
         value: id,
-        child: Text(
-          label,
-          overflow: TextOverflow.ellipsis,
-          style: GoogleFonts.poppins(
-            fontSize: 13,
-            color: AppColors.lightText,
-            fontStyle: italic ? FontStyle.italic : FontStyle.normal,
+        child: Tooltip(
+          message: label,
+          waitDuration: const Duration(milliseconds: 300),
+          child: Text(
+            label,
+            overflow: TextOverflow.ellipsis,
+            style: GoogleFonts.poppins(
+              fontSize: 13,
+              color: AppColors.lightText,
+              fontStyle: italic ? FontStyle.italic : FontStyle.normal,
+            ),
           ),
         ),
       );

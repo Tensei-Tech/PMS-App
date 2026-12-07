@@ -62,27 +62,47 @@ def _keys(mapping):
     return {col: (v[0] if isinstance(v, tuple) and isinstance(v[0], tuple) else v) for col, v in mapping.items()}
 
 
-def _tab_candidates():
-    tadipar = {**_keys(S.TADIPAR_TEXT), **S.TADIPAR_NUMBERS, **S.TADIPAR_DATES}
-    preventive = [((S.FORM_KEY, path[0]), path[1], column) for column, (path, _kind) in S.PREVENTIVE_FIELDS.items()]
+def _tadipar_candidates():
+    """Read from the database each time (a short cache): which form keys fill which column."""
+    tadipar = {**S.tadipar_text(), **S.tadipar_numbers(), **S.tadipar_dates()}
+    # the Crime Chart list first: its key is also the old text column's
+    return [(p, S.CHART_KEY, CHART) for p in [()] + [(n,) for n in S.NESTED_COPIES]] + _flat_candidates(tadipar)
+
+
+def _preventive_candidates():
+    """Read from the database each time (a short cache): where the form's answers sit."""
+    form_key = S.preventive_form_key()
+    fields = S.preventive_fields()
+    preventive = [((form_key, path[0]), path[1], column) for column, (path, _kind) in fields.items()]
     # the form also writes its sections (caseRef, istegasha ...) at the top level
-    preventive += [((path[0],), path[1], column) for column, (path, _kind) in S.PREVENTIVE_FIELDS.items()]
-    preventive += [(where, key, 'preventive_section_act') for where in ((), (S.FORM_KEY,))
-                   for key in ('preventiveAct', 'act')]
-    preventive += [(where, key, column) for where in ((), (S.FORM_KEY,))
-                   for column, keys in S.PREVENTIVE_TOP.items() for key in keys]
-    preventive += [((S.FORM_KEY,), 'accusedList', PEOPLE), ((), 'accusedList', PEOPLE)]
+    preventive += [((path[0],), path[1], column) for column, (path, _kind) in fields.items()]
+    preventive += [(where, key, column) for column, keys in S.preventive_copy_only_top().items()
+                   for where in ((), (form_key,)) for key in keys]
+    preventive += [(where, key, column) for where in ((), (form_key,))
+                   for column, keys in S.preventive_top().items() for key in keys]
+    list_key = S.preventive_accused_key()
+    preventive += [((form_key,), list_key, PEOPLE), ((), list_key, PEOPLE)]
+    return preventive
+
+
+def _tab_candidates():
     return {
         'sam_warrant': _flat_candidates(S.WARRANT_KEYS),
         'passport_pvr': _flat_candidates({**_keys(S.PASSPORT_TEXT), **S.PASSPORT_COUNTS, **S.PASSPORT_DATES}),
         'licence': _flat_candidates({**_keys(S.LICENCE_TEXT), **S.LICENCE_DATES, **S.LICENCE_DATETIMES}),
-        # the Crime Chart list first: its key is also the old text column's
-        'tadipar': [(p, S.CHART_KEY, CHART) for p in [()] + [(n,) for n in S.NESTED_COPIES]] + _flat_candidates(tadipar),
-        'preventive': preventive,
     }
 
 
-CANDIDATES = _tab_candidates()
+_STATIC_CANDIDATES = _tab_candidates()
+TABS_WITH_COPIES = tuple(_STATIC_CANDIDATES) + ('tadipar', 'preventive')
+
+
+def candidates(tab):
+    if tab == 'tadipar':
+        return _tadipar_candidates()
+    if tab == 'preventive':
+        return _preventive_candidates()
+    return _STATIC_CANDIDATES[tab]
 
 
 def tab_of(case):
@@ -123,7 +143,7 @@ def table_values(case, tab):
         values[CHART] = S.chart_answer_from_rows(TadiparCrimeChartEntry.objects.filter(record_id=case.pk))
     if tab == 'preventive':
         items = list(PreventiveActionItems.objects.filter(case_id=case.pk).order_by('pk'))
-        values[PEOPLE] = S.preventive_document(row, items).get('accusedList') or []
+        values[PEOPLE] = S.preventive_document(row, items).get(S.preventive_accused_key()) or []
     return values
 
 
@@ -222,12 +242,14 @@ def _usual_style(value, tab):
 def _column_of(tab):
     """{(container path, key): column}: the first column a JSON key belongs to."""
     out = {}
-    for path, key, column in CANDIDATES[tab]:
+    for path, key, column in candidates(tab):
         out.setdefault((path, key), column)
     return out
 
 
-COLUMN_OF = {tab: _column_of(tab) for tab in CANDIDATES}
+def column_of(tab):
+    """{(container path, key): column} of a tab; {} for a tab with no copies."""
+    return _column_of(tab) if tab in TABS_WITH_COPIES else {}
 
 
 def _entries(marker):
@@ -253,13 +275,14 @@ def restore_table_copies(case, extra, values=None):
     if not isinstance(marker, dict):
         return out
     tab = marker.get('t') or tab_of(case)
-    if tab not in COLUMN_OF:
+    if tab not in TABS_WITH_COPIES:
         return out
     if values is None:
         values = table_values(case, tab) or {}
     choices = values.get('_choices', {})
+    columns = column_of(tab)
     for path, key, style in _entries(marker):
-        column = COLUMN_OF[tab].get((path, key))
+        column = columns.get((path, key))
         value = values.get(column)
         target = _container(out, path, create=True)
         target[key] = render(value, style or _usual_style(value, tab), choices.get(column))
@@ -281,7 +304,7 @@ def strip_table_copies(case, extra, values=None):
     choices = values.get('_choices', {})
     stripped = copy.deepcopy(extra)
     lists, styles, count = {}, {}, 0
-    for (path, key), column in COLUMN_OF[tab].items():
+    for (path, key), column in column_of(tab).items():
         target = _container(stripped, path)
         if target is None or key not in target or not SAFE_KEY.match(key):
             continue

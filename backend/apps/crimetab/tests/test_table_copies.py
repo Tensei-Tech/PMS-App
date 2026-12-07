@@ -13,6 +13,7 @@ from apps.crimetab.tests.test_licence_table import LICENCE_EXTRA
 from apps.crimetab.tests.test_passport_pvr_table import PASSPORT_EXTRA
 from apps.crimetab.tests.test_preventive_table import extra_of
 from apps.crimetab.tests.test_sam_warrant_table import APP_EXTRA
+from apps.crimetab.tests.tadipar_settings import seed_tadipar_settings
 from apps.crimetab.tests.test_tadipar_table import TADIPAR_EXTRA
 from apps.crimetab.views import _save_case_child_entities
 
@@ -29,6 +30,7 @@ CASES = {
 class TableCopiesTests(TestCase):
 
     def setUp(self):
+        seed_tadipar_settings()
         self.ctx = TenantContext('maharashtra')
         self.ctx.__enter__()
 

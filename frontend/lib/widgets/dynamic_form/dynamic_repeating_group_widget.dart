@@ -74,6 +74,12 @@ class _DynamicRepeatingGroupWidgetState
   // Item cards (by_type lists that track recovery): folded type groups, and
   // the one item of a several-item group that is open for editing
   final Set<String> _foldedTypes = {};
+  // field_config {"collapse_previous": true}: when a row is added the rows
+  // before it fold up to a one-line header; the header's text comes from
+  // field_config {"summary_fields": ["<child key>", ...]}
+  final Set<int> _collapsedRows = {};
+  bool get _collapsePrevious =>
+      widget.fieldDef.fieldConfig?['collapse_previous'] == true;
   int? _openItem;
   final GlobalKey _openItemKey = GlobalKey();
 
@@ -81,6 +87,10 @@ class _DynamicRepeatingGroupWidgetState
   void initState() {
     super.initState();
     _initRows();
+    // Saved rows open with only the last one unfolded
+    if (_collapsePrevious) {
+      _collapsedRows.addAll([for (var i = 0; i < _rows.length - 1; i++) i]);
+    }
     _initGroupOptions();
     _initTypeOptions();
     _initCellOptions();
@@ -172,6 +182,11 @@ class _DynamicRepeatingGroupWidgetState
     setState(() {
       _rows.add(newRow);
       _openItem = _rows.length - 1;
+      if (_collapsePrevious) {
+        _collapsedRows
+          ..clear()
+          ..addAll([for (var i = 0; i < _rows.length - 1; i++) i]);
+      }
       final t = _typeFieldKey;
       if (t != null) _foldedTypes.remove(newRow[t]?.toString().trim() ?? '');
     });
@@ -190,6 +205,14 @@ class _DynamicRepeatingGroupWidgetState
       setState(() {
         _rows.removeAt(index);
         _openItem = null;
+        // Rows after the removed one move up by one
+        final shifted = <int>{
+          for (final i in _collapsedRows)
+            if (i < index) i else if (i > index) i - 1
+        };
+        _collapsedRows
+          ..clear()
+          ..addAll(shifted);
         for (final c in _rowControllers.values) {
           c.dispose();
         }
@@ -459,6 +482,19 @@ class _DynamicRepeatingGroupWidgetState
             child.fieldKey != widget.groupByFieldKey)
         .toList();
 
+    final foldable = _collapsePrevious;
+    final folded = foldable && _collapsedRows.contains(index);
+    // One-line summary of a folded row, from field_config.summary_fields
+    final summaryKeys = (widget.fieldDef.fieldConfig?['summary_fields'] is List)
+        ? (widget.fieldDef.fieldConfig!['summary_fields'] as List)
+            .map((e) => e.toString())
+            .toList()
+        : const <String>[];
+    final summary = summaryKeys
+        .map((k) => row[k]?.toString().trim() ?? '')
+        .where((v) => v.isNotEmpty)
+        .join(' · ');
+
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -469,127 +505,159 @@ class _DynamicRepeatingGroupWidgetState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                titleText,
-                style: GoogleFonts.poppins(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.navyMid,
-                ),
-              ),
-              if (!widget.readOnly && !_isSingleRow)
-                IconButton(
-                  icon: const Icon(Icons.delete_outline,
-                      size: 18, color: AppColors.dangerRed),
-                  tooltip: 'Remove',
-                  onPressed: () => _removeRow(index),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(),
-                ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final isWide = constraints.maxWidth > 550;
-
-              String? headingOf(DynamicFieldDef child) {
-                final h = child.fieldConfig?['heading']?.toString().trim();
-                return (h == null || h.isEmpty) ? null : h;
-              }
-
-              Widget control(DynamicFieldDef child) {
-                final val = row[child.fieldKey];
-                final ctrl = _getController(index, child.fieldKey, val);
-                // A checkbox's own date-time (e.g. Inquest Panchanama) is
-                // kept in the row as '<key>_date'
-                final dateKey = '${child.fieldKey}_date';
-                final h = headingOf(child);
-                final isDuplicateHeading = h != null &&
-                    child.fieldLabel.trim().toLowerCase() ==
-                        h.trim().toLowerCase();
-                return DynamicControlFactory(
-                  fieldDef: child,
-                  controller: ctrl,
-                  value: val,
-                  readOnly: widget.readOnly,
-                  hideLabel: isDuplicateHeading,
-                  formValues: _rowScoped(row),
-                  dateController: child.fieldType == 'checkbox'
-                      ? _getController(index, dateKey, row[dateKey])
-                      : null,
-                  // The date-time button may fill "now" while it is drawn, so
-                  // the form hears of it after this frame
-                  onDateChanged: child.fieldType == 'checkbox'
-                      ? (dt) => WidgetsBinding.instance.addPostFrameCallback(
-                          (_) => _updateRowField(index, dateKey, dt))
-                      : null,
-                  onChanged: (newVal) {
-                    _updateRowField(index, child.fieldKey, newVal);
-                    // Show / hide the fields that depend on this answer
-                    if (mounted) setState(() {});
-                  },
-                );
-              }
-
-              // field_config 'heading' puts a heading above that field, so
-              // a long row reads in parts (e.g. Post Mortem, FSL / CA)
-
-              Widget heading(String text, bool first) => Padding(
-                    padding: EdgeInsets.only(top: first ? 0 : 6, bottom: 2),
-                    child: Text(
-                      text,
-                      style: GoogleFonts.poppins(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.navyMid,
+          InkWell(
+            onTap: foldable
+                ? () => setState(() {
+                      if (!_collapsedRows.remove(index)) {
+                        _collapsedRows.add(index);
+                      }
+                    })
+                : null,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        titleText,
+                        style: GoogleFonts.poppins(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.navyMid,
+                        ),
                       ),
-                    ),
-                  );
+                      if (folded && summary.isNotEmpty)
+                        Text(
+                          summary,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.poppins(
+                              fontSize: 11.5, color: AppColors.lightSubText),
+                        ),
+                    ],
+                  ),
+                ),
+                if (foldable)
+                  Icon(
+                    folded ? Icons.expand_more : Icons.expand_less,
+                    size: 20,
+                    color: AppColors.navyMid,
+                  ),
+                if (!widget.readOnly && !_isSingleRow)
+                  IconButton(
+                    icon: const Icon(Icons.delete_outline,
+                        size: 18, color: AppColors.dangerRed),
+                    tooltip: 'Remove',
+                    onPressed: () => _removeRow(index),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
+                  ),
+              ],
+            ),
+          ),
+          if (!folded) const SizedBox(height: 10),
+          if (!folded)
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final isWide = constraints.maxWidth > 550;
 
-              if (isWide && visibleChildren.length >= 2) {
-                final colWidth =
-                    (constraints.maxWidth - 24) / visibleChildren.length;
+                String? headingOf(DynamicFieldDef child) {
+                  final h = child.fieldConfig?['heading']?.toString().trim();
+                  return (h == null || h.isEmpty) ? null : h;
+                }
+
+                Widget control(DynamicFieldDef child) {
+                  final val = row[child.fieldKey];
+                  final ctrl = _getController(index, child.fieldKey, val);
+                  // A checkbox's own date-time (e.g. Inquest Panchanama) is
+                  // kept in the row as '<key>_date'
+                  final dateKey = '${child.fieldKey}_date';
+                  final h = headingOf(child);
+                  final isDuplicateHeading = h != null &&
+                      child.fieldLabel.trim().toLowerCase() ==
+                          h.trim().toLowerCase();
+                  return DynamicControlFactory(
+                    fieldDef: child,
+                    controller: ctrl,
+                    value: val,
+                    readOnly: widget.readOnly,
+                    hideLabel: isDuplicateHeading,
+                    formValues: _rowScoped(row),
+                    dateController: child.fieldType == 'checkbox'
+                        ? _getController(index, dateKey, row[dateKey])
+                        : null,
+                    // The date-time button may fill "now" while it is drawn, so
+                    // the form hears of it after this frame
+                    onDateChanged: child.fieldType == 'checkbox'
+                        ? (dt) => WidgetsBinding.instance.addPostFrameCallback(
+                            (_) => _updateRowField(index, dateKey, dt))
+                        : null,
+                    onChanged: (newVal) {
+                      _updateRowField(index, child.fieldKey, newVal);
+                      // Show / hide the fields that depend on this answer
+                      if (mounted) setState(() {});
+                    },
+                  );
+                }
+
+                // field_config 'heading' puts a heading above that field, so
+                // a long row reads in parts (e.g. Post Mortem, FSL / CA)
+
+                Widget heading(String text, bool first) => Padding(
+                      padding: EdgeInsets.only(top: first ? 0 : 6, bottom: 2),
+                      child: Text(
+                        text,
+                        style: GoogleFonts.poppins(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.navyMid,
+                        ),
+                      ),
+                    );
+
+                if (isWide && visibleChildren.length >= 2) {
+                  final colWidth =
+                      (constraints.maxWidth - 24) / visibleChildren.length;
+                  final items = <Widget>[];
+                  for (final child in visibleChildren) {
+                    final h = headingOf(child);
+                    if (h != null) {
+                      items.add(SizedBox(
+                        width: constraints.maxWidth,
+                        child: heading(h, items.isEmpty),
+                      ));
+                    }
+                    final isFullWidth = child.fieldType == 'textarea' ||
+                        child.fieldType == 'repeating_group' ||
+                        child.fieldType == 'charges';
+                    final itemWidth = isFullWidth
+                        ? constraints.maxWidth
+                        : (colWidth > 150
+                            ? colWidth
+                            : (constraints.maxWidth - 12) / 2);
+                    items
+                        .add(SizedBox(width: itemWidth, child: control(child)));
+                  }
+                  return Wrap(spacing: 12, runSpacing: 10, children: items);
+                }
+
                 final items = <Widget>[];
                 for (final child in visibleChildren) {
                   final h = headingOf(child);
-                  if (h != null) {
-                    items.add(SizedBox(
-                      width: constraints.maxWidth,
-                      child: heading(h, items.isEmpty),
-                    ));
-                  }
-                  final isFullWidth = child.fieldType == 'textarea' ||
-                      child.fieldType == 'repeating_group' ||
-                      child.fieldType == 'charges';
-                  final itemWidth = isFullWidth
-                      ? constraints.maxWidth
-                      : (colWidth > 150
-                          ? colWidth
-                          : (constraints.maxWidth - 12) / 2);
-                  items.add(SizedBox(width: itemWidth, child: control(child)));
+                  if (h != null) items.add(heading(h, items.isEmpty));
+                  items.add(Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: control(child),
+                  ));
                 }
-                return Wrap(spacing: 12, runSpacing: 10, children: items);
-              }
-
-              final items = <Widget>[];
-              for (final child in visibleChildren) {
-                final h = headingOf(child);
-                if (h != null) items.add(heading(h, items.isEmpty));
-                items.add(Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: control(child),
-                ));
-              }
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: items,
-              );
-            },
-          ),
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: items,
+                );
+              },
+            ),
         ],
       ),
     );

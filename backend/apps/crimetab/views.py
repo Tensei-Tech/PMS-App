@@ -2076,7 +2076,16 @@ class CaseReportPdfView(APIView):
                 force_title = f'{state.state_name.strip().upper()} POLICE DEPARTMENT'
             else:
                 force_title = 'POLICE DEPARTMENT'
-            pdf_bytes = build_case_report_pdf(case, data, force_title)
+            # ?report=preventive: only the fields the database lists for a Preventive case
+            config = {}
+            if request.query_params.get('report') == 'preventive':
+                from apps.crimetab.services.module_config import get_json_setting
+                config = get_json_setting('preventive', 'pdf_report', {})
+            if config:
+                from apps.crimetab.services.preventive_report_pdf import build_preventive_report_pdf
+                pdf_bytes = build_preventive_report_pdf(case, data, force_title, config)
+            else:
+                pdf_bytes = build_case_report_pdf(case, data, force_title)
 
         safe_cr = ''.join(ch if ch.isalnum() else '_' for ch in (case.case_number or str(case.pk)))
         response = HttpResponse(pdf_bytes, content_type='application/pdf')
@@ -2381,6 +2390,24 @@ class OptionValuesView(APIView):
         except Exception as e:
             logger.warning(f"[OptionValuesView] Error fetching options for group '{group}': {e}")
             return Response([], status=status.HTTP_200_OK)
+
+class ModuleListCardView(APIView):
+    """
+    The row-style list card of a module as the database holds it (module_settings
+    <module_key> / list_card): the columns, the action buttons and the placeholder for an
+    empty value, so the app draws no list texts of its own. Empty for a module without one.
+    """
+    permission_classes = [AllowAny]
+
+    @cache_response(ttl=60, key_prefix="module_list_card")
+    def get(self, request, module_key):
+        from apps.crimetab.services.module_config import get_json_setting
+        tenant_schema = get_active_tenant_schema(request)
+        with TenantContext(tenant_schema):
+            card = get_json_setting(module_key, 'list_card', {})
+            return Response({'list_card': card if isinstance(card, dict) else {}},
+                            status=status.HTTP_200_OK)
+
 
 class PreventiveConfigView(APIView):
     """

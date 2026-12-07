@@ -5,8 +5,8 @@ from django.db import transaction
 
 from apps.core.tenancy import TenantContext
 from apps.crimetab.service_tab_tables import (
-    LICENCE_MODULES, PASSPORT_PVR_MODULES, TADIPAR_MODULES, save_licence, save_passport_pvr, save_sam_warrant,
-    save_tadipar, PREVENTIVE_MODULES, save_preventive)
+    LICENCE_MODULES, PASSPORT_PVR_MODULES, tadipar_modules, save_licence, save_passport_pvr, save_sam_warrant,
+    save_tadipar, preventive_modules, save_preventive)
 
 
 class Command(BaseCommand):
@@ -43,10 +43,10 @@ class Command(BaseCommand):
                 for case in CaseRecord.objects.filter(module_key__in=LICENCE_MODULES).iterator():
                     save_licence(case, write=not dry_run)
                     totals['licence rows'] += 1
-                for case in CaseRecord.objects.filter(module_key__in=TADIPAR_MODULES).iterator():
+                for case in CaseRecord.objects.filter(module_key__in=tadipar_modules()).iterator():
                     save_tadipar(case, write=not dry_run)
                     totals['tadipar rows'] += 1
-                for case in CaseRecord.objects.filter(module_key__in=PREVENTIVE_MODULES).iterator():
+                for case in CaseRecord.objects.filter(module_key__in=preventive_modules()).iterator():
                     save_preventive(case, write=not dry_run)
                     totals['preventive rows'] += 1
                 # A.D.: the form answers as one row each in case_extra_field_values

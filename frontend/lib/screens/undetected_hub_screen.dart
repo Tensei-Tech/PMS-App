@@ -151,15 +151,6 @@ class _UndetectedHubScreenState extends State<UndetectedHubScreen>
         title.contains('history sheeter')) {
       return true;
     }
-    // Tadipar / Externment
-    if (h.contains('tadipar') ||
-        sub.contains('tadipar') ||
-        mod == 'tadipar' ||
-        h.contains('externment') ||
-        sub.contains('externment') ||
-        title.contains('tadipar')) {
-      return true;
-    }
     // Victim
     if (h == 'victim' ||
         sub == 'victim' ||

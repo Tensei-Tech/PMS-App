@@ -125,6 +125,14 @@ def case_report_rows(case, data: dict):
 
 
 def build_case_report_pdf(case, data: dict, force_title: str) -> bytes:
+    tab = (case.sub_category or case.module_key or 'Case').strip()
+    subtitle = f'{tab} Case Report · CR No. {case.case_number or "—"} · Station: {case.station_name or "—"}'
+    rows = case_report_rows(case, data) or [('row', 'CR Number', case.case_number or '—')]
+    return render_report_pdf(force_title, subtitle, rows)
+
+
+def render_report_pdf(force_title: str, subtitle: str, rows) -> bytes:
+    """The report page: title, subtitle and the [(kind, label, value)] table."""
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
@@ -142,13 +150,11 @@ def build_case_report_pdf(case, data: dict, force_title: str) -> bytes:
     section_style = ParagraphStyle('SectionStyle', parent=styles['Normal'], fontSize=10.5, leading=13,
                                    textColor=colors.HexColor('#1A237E'))
 
-    tab = (case.sub_category or case.module_key or 'Case').strip()
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(buffer, pagesize=A4, rightMargin=36, leftMargin=36, topMargin=36, bottomMargin=36)
     story = [
         Paragraph(f'<b>{saxutils.escape(force_title)}</b>', title_style),
-        Paragraph(saxutils.escape(f'{tab} Case Report · CR No. {case.case_number or "—"} · Station: '
-                                  f'{case.station_name or "—"}'), subtitle_style),
+        Paragraph(saxutils.escape(subtitle), subtitle_style),
         Spacer(1, 15),
     ]
 
@@ -159,8 +165,7 @@ def build_case_report_pdf(case, data: dict, force_title: str) -> bytes:
         ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
         ('PADDING', (0, 0), (-1, -1), 5),
     ]
-    rows = case_report_rows(case, data) or [('row', 'CR Number', case.case_number or '—')]
-    for kind, label, value in rows:
+    for kind, label, value in rows or [('row', '', '—')]:
         i = len(table_data)
         if kind == 'section':
             table_data.append([Paragraph(f'<b>{saxutils.escape(label)}</b>', section_style), ''])

@@ -608,11 +608,16 @@ class RTIOfficersEndpointTestCase(APITestCase):
         self.assertIn('Reminder sent to', sent.json()['message'])
         res_a2 = self.client.get('/api/rti/reminders/', **self._auth_headers(self.officer_a2))
         self.assertIn('manual', [r['kind'] for r in res_a2.json()['results']])
+        manual = [r for r in res_a2.json()['results'] if r['kind'] == 'manual']
+        self.assertTrue(manual[0]['unread'])
 
-        # Marking seen hides manual reminders; scheduled ones stay
+        # Marking seen clears the bell only: the manual reminder stays listed (the application
+        # is unanswered) and is no longer unread; scheduled ones stay as before
         self.client.post('/api/rti/reminders/seen/', **self._auth_headers(self.officer_a2))
         res_a2 = self.client.get('/api/rti/reminders/', **self._auth_headers(self.officer_a2))
-        self.assertNotIn('manual', [r['kind'] for r in res_a2.json()['results']])
+        manual = [r for r in res_a2.json()['results'] if r['kind'] == 'manual']
+        self.assertEqual(len(manual), 1)
+        self.assertFalse(manual[0]['unread'])
 
         # No assigned officer -> 400; another station's RTI -> 404
         self.assertEqual(self.client.post(f'/api/rti/{no_officer_id}/remind/', **headers).status_code,

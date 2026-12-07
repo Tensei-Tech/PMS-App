@@ -41,27 +41,29 @@ class CaseReportPdfHelper {
         pdfBytes: bytes, moduleName: _tabName(record));
   }
 
-  static Future<void> download(
-      BuildContext context, ModuleRecord record) async {
+  static Future<void> download(BuildContext context, ModuleRecord record,
+      {String? report, String? title}) async {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
           content: Text('Generating case PDF report...'),
           duration: Duration(seconds: 2)),
     );
-    final bytes = await CaseService().fetchCaseReportPdfBytes(record.id);
+    final bytes =
+        await CaseService().fetchCaseReportPdfBytes(record.id, report: report);
     if (!context.mounted) return;
     if (bytes == null || bytes.isEmpty) {
       _fail(context, 'Failed to generate PDF report.');
       return;
     }
-    final title = _docTitle(record);
+    final docTitle =
+        title != null && title.isNotEmpty ? title : _docTitle(record);
     final bool isNdps = _tabName(record).trim().toUpperCase() == 'NDPS' ||
         record.category.trim().toUpperCase() == 'NDPS' ||
         record.subCategory?.trim().toUpperCase() == 'NDPS';
     await CustomPdfPreviewDialog.show(
       context: context,
-      title: title,
-      fileName: '${title.replaceAll(RegExp(r'[^A-Za-z0-9]+'), '_')}.pdf',
+      title: docTitle,
+      fileName: '${docTitle.replaceAll(RegExp(r'[^A-Za-z0-9]+'), '_')}.pdf',
       buildPdf: (_) async => bytes,
       showPrint: !isNdps,
     );

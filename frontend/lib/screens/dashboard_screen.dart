@@ -56,6 +56,7 @@ import '../modules/licence/screens/licence_hub_screen.dart';
 import '../modules/pending/providers/pending_provider.dart';
 import '../modules/pocso/providers/pocso_provider.dart';
 import '../modules/preventive/providers/preventive_provider.dart';
+import '../services/preventive_service.dart';
 import '../modules/preventive/screens/preventive_form_screen.dart';
 import '../modules/sam_warrant/providers/sam_warrant_provider.dart';
 import '../modules/sand_theft/providers/sand_theft_provider.dart';
@@ -208,7 +209,6 @@ String? _getDashboardSvgPath(String label) {
     case 'passport':
       return 'assets/icons/passport.svg';
     case 'preventive':
-    case 'tadipar':
       return 'assets/icons/tadipar.svg';
     case 'ndps':
       return 'assets/icons/ndps.svg';
@@ -2256,6 +2256,7 @@ class _HomeTabState extends State<_HomeTab> {
             Provider.of<NotificationProvider>(context, listen: false);
         notifications.loadDetentionReminders();
         notifications.loadRtiReminders();
+        notifications.loadPreventiveReminders();
       } on ProviderNotFoundException {
         // Screen used without the notification provider (tests)
       }
@@ -2268,6 +2269,9 @@ class _HomeTabState extends State<_HomeTab> {
     // Sub-tabs inside tiles (Murder, Passport/PVR/Licence, Disposal ...)
     DashboardSubtabs.load();
     try {
+      // The Preventive texts and form key come from the database: load them
+      // once here, so cards, views and PDFs have them when they are drawn
+      PreventiveService().fetchConfig();
       // The dashboard_tiles table has every tile; its 'tools' rows are the
       // dashboard tools. Older backends without it use the tools setting.
       final tiles = (await CaseService().fetchDashboardTiles())

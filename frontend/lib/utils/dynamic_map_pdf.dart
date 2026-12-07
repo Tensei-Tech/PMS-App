@@ -525,6 +525,7 @@ class DynamicMapPdf {
     required List<Map<String, dynamic>> rows,
     bool prependSerial = true,
     List<String>? columnOrder,
+    Map<String, String>? columnLabels,
   }) {
     final doc = pw.Document();
 
@@ -604,7 +605,8 @@ class DynamicMapPdf {
             context: context,
             headers: [
               if (effectivePrependSerial) 'Sr. No.',
-              ...effectiveKeys.map(pdfLabelForKey),
+              ...effectiveKeys
+                  .map((k) => columnLabels?[k] ?? pdfLabelForKey(k)),
             ],
             data: [
               for (var i = 0; i < rows.length; i++)

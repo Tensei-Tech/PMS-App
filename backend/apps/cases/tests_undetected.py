@@ -10,6 +10,8 @@ from apps.authentication.testing_utils import activate_account
 
 class UndetectedAPITests(TestCase):
     def setUp(self):
+        from apps.crimetab.tests.tadipar_settings import seed_tadipar_settings
+        seed_tadipar_settings()
         self.client = APIClient()
         from apps.core.cache import upstash_cache
         upstash_cache.delete_pattern("pms:cache:*")

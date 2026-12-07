@@ -9,6 +9,7 @@ from django.test import TestCase
 from apps.cases.models import CaseRecord
 from apps.core.tenancy import TenantContext
 from apps.crimetab.models.common_form import PreventiveActionItems
+from apps.crimetab.tests.tadipar_settings import seed_tadipar_settings
 from apps.crimetab.models.service_tabs import PreventiveRecord
 from apps.crimetab.serializers import FullCaseDetailSerializer, serialize_case_list
 from apps.crimetab.views import _save_case_child_entities
@@ -36,6 +37,7 @@ def extra_of(doc=DOC):
 class PreventiveTableTests(TestCase):
 
     def setUp(self):
+        seed_tadipar_settings()
         self.ctx = TenantContext('maharashtra')
         self.ctx.__enter__()
 

@@ -156,6 +156,14 @@ class ApiConfig {
 
   // Preventive Module Endpoints
   static String get preventiveConfig => '$baseUrl/preventive/config/';
+  static String get preventiveListTabs => '$baseUrl/preventive/list-tabs/';
+  static String get preventiveStatuses => '$baseUrl/preventive/statuses/';
+  static String get preventiveReminders => '$baseUrl/preventive/reminders/';
+  static String get preventiveRemindersSeen =>
+      '$baseUrl/preventive/reminders/seen/';
+  static String preventiveRemind(String caseId) =>
+      '$baseUrl/preventive/$caseId/remind/';
+  static String listCard(String moduleKey) => '$baseUrl/list-card/$moduleKey/';
 
   // MPDA Endpoints
   static String get mpda => '$baseUrl/mpda/';
