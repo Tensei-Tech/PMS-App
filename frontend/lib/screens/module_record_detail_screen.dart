@@ -145,15 +145,9 @@ class _ModuleRecordDetailScreenState extends State<ModuleRecordDetailScreen> {
         body: CustomScrollView(
           slivers: [
             _buildAppBar(context, isDark, statusColor, moduleLabel),
-            SliverFillRemaining(
+            const SliverFillRemaining(
               hasScrollBody: false,
-              child: AccessDeniedView(
-                message: CaseVisibility.showAskPiHint(
-                  CaseVisibility.resolveFor(auth),
-                )
-                    ? 'Ask your PI or API for station-wide dashboard access to view this record.'
-                    : null,
-              ),
+              child: AccessDeniedView(),
             ),
           ],
         ),
