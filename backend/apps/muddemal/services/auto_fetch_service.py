@@ -645,6 +645,16 @@ def discover_all_case_source_properties(case: CaseRecord) -> List[Dict[str, Any]
     return discovered
 
 
+def _synced_values(prop: MuddemalProperty) -> tuple:
+    """What a sync may change on a property (the time of the sync itself aside)."""
+    extra = prop.extra_fields if isinstance(prop.extra_fields, dict) else {}
+    return (
+        prop.source_module, prop.source_record_id, prop.description, prop.property_category_id,
+        prop.property_status, prop.total_item_value, prop.valuation_status, prop.seized_from, prop.owner_name,
+        {k: v for k, v in extra.items() if k != 'last_synced_at'},
+    )
+
+
 @transaction.atomic
 def sync_single_case_properties(case: CaseRecord, user_uid: str = '') -> List[MuddemalProperty]:
     """
@@ -696,6 +706,7 @@ def sync_single_case_properties(case: CaseRecord, user_uid: str = '') -> List[Mu
         categories_cache['SEIZED_PROPERTY'] = default_cat
 
     synced_properties = []
+    existing = list(MuddemalProperty.objects.filter(muddemal_record=register))
 
     for item in candidates:
         src_mod = item['source_module']
@@ -716,22 +727,14 @@ def sync_single_case_properties(case: CaseRecord, user_uid: str = '') -> List[Mu
 
         # 2. Strict Deduplication Lookup:
         # Check by (muddemal_record, source_record_id) OR by (muddemal_record, description, category)
-        prop = MuddemalProperty.objects.filter(
-            muddemal_record=register,
-            source_record_id=src_id
-        ).first()
-
-        if not prop:
-            prop = MuddemalProperty.objects.filter(
-                muddemal_record=register,
-                description=desc,
-                property_category=cat_obj
-            ).first()
+        prop = next((p for p in existing if p.source_record_id == src_id), None) or next(
+            (p for p in existing if p.description == desc and p.property_category_id == cat_obj.id), None)
 
         tot_val = compute_item_value(item['quantity'], item['unit_value'], item['total_item_value'])
 
         if prop:
             # Update source references and description if modified in source, preserve custody/lifecycle
+            before = _synced_values(prop)
             prop.source_module = src_mod
             prop.source_record_id = src_id
             prop.description = desc
@@ -759,7 +762,9 @@ def sync_single_case_properties(case: CaseRecord, user_uid: str = '') -> List[Mu
                 'last_synced_at': timezone.now().isoformat(),
             })
             prop.extra_fields = extra_f
-            prop.save()
+            # This runs on every page load: write only what the source changed
+            if _synced_values(prop) != before:
+                prop.save()
             synced_properties.append(prop)
         else:
             # 3. Create new MuddemalProperty
@@ -827,6 +832,7 @@ def sync_single_case_properties(case: CaseRecord, user_uid: str = '') -> List[Mu
                 }
             )
             synced_properties.append(new_prop)
+            existing.append(new_prop)
 
     return synced_properties
 

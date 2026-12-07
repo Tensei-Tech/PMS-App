@@ -1,12 +1,14 @@
 from decimal import Decimal
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework import status
 
 from apps.cases.models import CaseRecord
-from apps.crimetab.models import SeizureRecords
+from apps.crimetab.case_access import scope_by_station
+from apps.crimetab.models import CaseExtraFieldValue, FieldTemplate, FieldTemplateField, SeizureRecords
 from apps.muddemal.models import (
     MuddemalRegister,
     MuddemalPropertyCategory,
@@ -31,12 +33,15 @@ from apps.muddemal.services.cross_module_service import (
     link_source_property_to_muddemal,
 )
 from apps.muddemal.services.fsl_alert_service import get_fsl_alerts
+from apps.muddemal.services.stolen_recovered_service import get_statement_unit, get_stolen_recovered_statement
 from apps.muddemal.services.dashboard_service import (
     get_stolen_property_dashboard,
     get_seized_property_dashboard,
     get_pending_muddemal_dashboard,
     get_month_year_reports,
 )
+from apps.stations.models import PoliceStation
+from apps.users.models import OfficerProfile
 
 
 class MuddemalBackendTests(TestCase):
@@ -502,32 +507,99 @@ class MuddemalBackendTests(TestCase):
         self.assertIn('monthly_report', my_dash.data['report'])
         self.assertEqual(len(my_dash.data['report']['monthly_report']), 12)
 
-    def test_09b_monthly_report_registered_and_detected_cases(self):
-        """Reg./Det. count each CR with stolen property once."""
-        stolen_cat = MuddemalPropertyCategory.objects.get(category_code='STOLEN_PROPERTY')
-        undetected = CaseRecord.objects.create(
-            module_key='crime', title='Theft', case_number='CR-126/2026',
-            accused='Unknown', station_name='Report Test Station',
-        )
-        for n, case in enumerate([self.case, undetected]):
-            reg = MuddemalRegister.objects.create(
-                muddemal_register_no=f'MUDD/REPORT/{n}', police_station_id='REPORT',
-                station_name='Report Test Station', cr_case=case, cr_number_snapshot=case.case_number,
-            )
-            for i in range(2):
-                MuddemalProperty.objects.create(
-                    property_uid=f'REPORT/{n}/{i}', muddemal_record=reg, property_category=stolen_cat,
-                    total_item_value=Decimal('100.00'), property_status='Stolen – Not Recovered',
-                )
+    def _statement(self, year, month):
+        report = get_stolen_recovered_statement(
+            CaseRecord.objects.filter(station_name='Statement Station'), year, month)
+        self.assertEqual(report['periods'], [
+            f'{year - 1}', f'Month {month:02d}/{year}', f'Upto {month:02d}/{year - 1}', f'Upto {month:02d}/{year}'])
+        return {r['particular']: r['values'] for r in report['rows']}
 
-        report = get_month_year_reports(station_name='Report Test Station')
-        month = next(m for m in report['monthly_report'] if m['registered_cases'])
-        for row in (month, report['year_summary'], report['yearly_comparison'][-1]):
-            self.assertEqual(row['registered_cases'], 2)
-            self.assertEqual(row['detected_cases'], 1)
-            self.assertEqual(row['detection_percentage'], '50.00%')
-            self.assertCountEqual(row['registered_case_ids'], [str(self.case.pk), str(undetected.pk)])
-            self.assertEqual(row['detected_case_ids'], [str(self.case.pk)])
+    def _statement_case(self, number, tab, when, accused='Unknown'):
+        return CaseRecord.objects.create(
+            id=f'st-{number}', module_key='form_1_5', sub_category=tab, title=tab, case_number=f'CR-{number}',
+            accused=accused, station_name='Statement Station',
+            incident_date=timezone.make_aware(datetime(*when)))
+
+    def test_09b_stolen_recovered_statement(self):
+        """Cases fall under their head and period; a recovery counts when it was made."""
+        self._statement_case(1, 'Dacoity', (2025, 3, 5, 12), accused='Ramesh')
+        self._statement_case(2, 'HBT', (2026, 4, 5, 11))
+        self._statement_case(3, 'HBT', (2026, 4, 5, 23))
+        self._statement_case(4, 'Two/Four Wheeler Theft', (2026, 1, 5, 12))
+        self._statement_case(5, 'Murder', (2026, 4, 5, 12))
+        old_theft = self._statement_case(6, 'Theft', (2025, 12, 31, 23))
+        reg = MuddemalRegister.objects.create(
+            muddemal_register_no='MUDD/STATEMENT/1', police_station_id='ST', station_name='Statement Station',
+            cr_case=old_theft, cr_number_snapshot=old_theft.case_number)
+        MuddemalProperty.objects.create(
+            property_uid='STATEMENT/1', muddemal_record=reg,
+            property_category=MuddemalPropertyCategory.objects.get(category_code='STOLEN_PROPERTY'),
+            total_item_value=Decimal('1000'), property_status='Recovered', recovery_date=date(2026, 4, 10))
+
+        rows = self._statement(2026, 4)
+        self.assertEqual([v['registered'] for v in rows['Dacoity']], [1, 0, 1, 0])
+        self.assertEqual(rows['Dacoity'][0]['detected_percent'], 100)
+        self.assertEqual([v['registered'] for v in rows['Total H.B.T.']], [0, 2, 0, 2])
+        self.assertEqual(rows['H.B.T. Day'][1]['registered_case_ids'], ['st-2'])
+        self.assertEqual(rows['H.B.T. Night'][1]['registered_case_ids'], ['st-3'])
+        self.assertEqual([v['registered'] for v in rows['M.Vehicle Theft']], [0, 0, 0, 1])
+        self.assertEqual([v['registered'] for v in rows['Total']], [2, 2, 1, 3])
+        # Stolen in 2025, recovered in April 2026
+        self.assertEqual([v['stolen'] for v in rows['Other Theft']], [1000, 0, 0, 0])
+        self.assertEqual([v['recovered'] for v in rows['Other Theft']], [0, 1000, 0, 1000])
+        self._statement(2026, 12)  # the month's end falls in the next year
+
+    def test_09c_statement_reads_the_theft_form(self):
+        """Stolen property saved in the case form counts without a Muddemal entry."""
+        case = self._statement_case(7, 'Theft', (2026, 4, 5, 12))
+        template = FieldTemplate.objects.create(template_name='Statement test')
+        def field(key, ftype, parent='st_list', **config):
+            return FieldTemplateField.objects.create(
+                template=template, field_key=key, field_label=key, field_type=ftype,
+                parent_field_key=parent, field_config=config)
+        field('st_list', 'repeating_group', None, type_field='st_type', recovered_field='st_recovered')
+        values = [
+            (field('st_type', 'dropdown'), ['Vehicle Theft', 'Vehicle Theft']),
+            (field('st_value', 'number', sum_value=True), ['50,000', '20000']),
+            (field('st_recovered', 'checkbox', part='recovery'), ['Yes', '']),
+            (field('st_extent', 'dropdown', part='recovery', extent=True), ['Total', '']),
+            (field('st_date', 'date', part='recovery'), ['20/04/2026', '']),
+        ]
+        for f, texts in values:
+            for row, text in enumerate(texts):
+                CaseExtraFieldValue.objects.create(case=case, field_def=f, row_no=row, field_value=text)
+
+        month = self._statement(2026, 4)['M.Vehicle Theft'][1]
+        self.assertEqual((month['stolen'], month['recovered'], month['recovered_percent']), (70000, 50000, 71))
+
+    def test_09d_statement_needs_login(self):
+        res = APIClient().get('/api/muddemal/dashboards/stolen-recovered/')
+        self.assertIn(res.status_code, (401, 403))
+
+    def test_09e_statement_for_a_district_or_station(self):
+        """The state sees any district or station; an officer only their own station."""
+        for station in ('Tiroda Police Station', 'Deori Police Station'):
+            PoliceStation.objects.create(station_id=station, station_name=station, district_name='Gondia')
+        for number, station in enumerate(['Tiroda Police Station', 'Deori Police Station', 'Other Station'], 20):
+            case = self._statement_case(number, 'Dacoity', (2026, 4, 5, 12))
+            CaseRecord.objects.filter(pk=case.pk).update(station_name=station)
+
+        def sheet(user, **unit):
+            cases, info = get_statement_unit(scope_by_station(CaseRecord.objects.all(), user), user, **unit)
+            return cases.count(), info
+
+        state = OfficerProfile(uid='st-state', role_id='master_admin')
+        count, info = sheet(state, district='Gondia')
+        self.assertEqual((count, info['unit']), (2, 'GONDIA DIST.'))
+        self.assertEqual(info['stations'], ['Deori Police Station', 'Tiroda Police Station'])
+        count, info = sheet(state, district='Gondia', station='Tiroda Police Station')
+        self.assertEqual((count, info['unit']), (1, 'P.S. TIRODA'))
+        self.assertGreaterEqual(sheet(state)[0], 3)
+
+        officer = OfficerProfile(uid='st-officer', role_id='officer', station_name='Deori Police Station')
+        count, info = sheet(officer, district='Gondia')
+        self.assertEqual((count, info['unit'], info['districts']), (1, 'P.S. DEORI', []))
+        self.assertEqual(sheet(officer, station='Tiroda Police Station')[0], 0)
 
     def test_10_autofetch_cross_module_crime_prohibition_gambling(self):
         """

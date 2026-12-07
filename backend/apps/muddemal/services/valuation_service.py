@@ -1,5 +1,5 @@
 from decimal import Decimal, ROUND_HALF_UP
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Iterable, Optional
 from django.db.models import QuerySet, Sum, Q
 from apps.muddemal.models import MuddemalProperty, MuddemalRegister
 
@@ -37,55 +37,65 @@ def calculate_register_valuations(register: MuddemalRegister) -> Dict[str, Any]:
     return calculate_property_set_valuations(properties)
 
 
+# Stolen items partition: the category or the status is one of these
+STOLEN_CATEGORIES = ['STOLEN_PROPERTY', 'RECOVERED_STOLEN_PROPERTY']
+STOLEN_STATUSES = ['Stolen – Not Recovered', 'Recovered', 'Partially Recovered']
+
+
 def stolen_property_q() -> Q:
-    """
-    Stolen items partition: category is STOLEN_PROPERTY / RECOVERED_STOLEN_PROPERTY
-    or the status is one of the stolen/recovered statuses.
-    """
-    return (
-        Q(property_category__category_code__in=['STOLEN_PROPERTY', 'RECOVERED_STOLEN_PROPERTY']) |
-        Q(property_status__in=['Stolen – Not Recovered', 'Recovered', 'Partially Recovered'])
-    )
+    return Q(property_category__category_code__in=STOLEN_CATEGORIES) | Q(property_status__in=STOLEN_STATUSES)
 
 
-def calculate_property_set_valuations(properties: QuerySet[MuddemalProperty]) -> Dict[str, Any]:
+def recovered_amount(p: MuddemalProperty) -> Decimal:
     """
-    Computes aggregated valuation metrics across any filtered set of Muddemal properties.
+    Recovered value of one stolen item.
     """
-    stolen_qs = properties.filter(stolen_property_q())
+    val = p.total_item_value or Decimal('0.00')
+    if p.property_status in ['Recovered', 'Returned to Owner', 'Released on Supurdnama']:
+        return val
+    if p.property_status != 'Partially Recovered':
+        return Decimal('0.00')
+    # Check extra_fields for specific recovered portion, else default to val
+    extra = p.extra_fields if isinstance(p.extra_fields, dict) else {}
+    part_val = extra.get('recovered_value') or extra.get('partial_recovered_amount')
+    if part_val is None:
+        return val
+    try:
+        return Decimal(str(part_val))
+    except Exception:
+        return val
 
-    total_stolen_items_count = stolen_qs.count()
+
+def calculate_property_set_valuations(properties: Iterable[MuddemalProperty]) -> Dict[str, Any]:
+    """
+    Computes aggregated valuation metrics across any filtered set of Muddemal properties
+    (a queryset, or properties already loaded), reading them at most once.
+    """
+    if isinstance(properties, QuerySet) and properties._result_cache is None:
+        properties = properties.select_related('property_category')
+    properties = list(properties)
+    stolen = [
+        p for p in properties
+        if p.property_category.category_code in STOLEN_CATEGORIES or p.property_status in STOLEN_STATUSES
+    ]
+
+    total_stolen_items_count = len(stolen)
 
     total_stolen_value = Decimal('0.00')
     recovered_value = Decimal('0.00')
     partially_recovered_value = Decimal('0.00')
     returned_to_owner_value = Decimal('0.00')
 
-    for p in stolen_qs:
+    for p in stolen:
         val = p.total_item_value or Decimal('0.00')
         total_stolen_value += val
 
-        status = p.property_status
-        if status == 'Recovered':
-            recovered_value += val
-        elif status == 'Partially Recovered':
-            # Check extra_fields for specific recovered portion, else default to val
-            extra = p.extra_fields if isinstance(p.extra_fields, dict) else {}
-            part_val = extra.get('recovered_value') or extra.get('partial_recovered_amount')
-            if part_val is not None:
-                try:
-                    p_rec = Decimal(str(part_val))
-                    partially_recovered_value += p_rec
-                    recovered_value += p_rec
-                except Exception:
-                    partially_recovered_value += val
-                    recovered_value += val
-            else:
-                partially_recovered_value += val
-                recovered_value += val
-        elif status in ['Returned to Owner', 'Released on Supurdnama']:
-            returned_to_owner_value += val
-            recovered_value += val
+        recovered = recovered_amount(p)
+        recovered_value += recovered
+        if p.property_status == 'Partially Recovered':
+            partially_recovered_value += recovered
+        elif p.property_status in ['Returned to Owner', 'Released on Supurdnama']:
+            returned_to_owner_value += recovered
 
     not_recovered_value = max(Decimal('0.00'), total_stolen_value - recovered_value)
     property_pending_recovery_value = not_recovered_value
@@ -112,25 +122,25 @@ def calculate_property_set_valuations(properties: QuerySet[MuddemalProperty]) ->
         'Destroyed',
     ]
 
-    seized_qs = properties.filter(
-        Q(property_status__in=seized_statuses) |
-        Q(property_category__category_code__in=[
-            'SEIZED_PROPERTY', 'WEAPON', 'VEHICLE', 'ALCOHOL', 'NARCOTIC',
-            'GAMBLING', 'CASH', 'GOLD_SILVER', 'ELECTRONIC', 'DOCUMENTS',
-            'BIOLOGICAL_SAMPLE', 'VISCERA', 'CHEMICAL_SAMPLE', 'FOOD_DRUG_SAMPLE',
-            'FSL_SAMPLE', 'COURT_MUDDEMAL', 'UNCLAIMED_PROPERTY', 'OTHER'
-        ])
-    ).exclude(property_status='Stolen – Not Recovered')
+    seized_categories = [
+        'SEIZED_PROPERTY', 'WEAPON', 'VEHICLE', 'ALCOHOL', 'NARCOTIC',
+        'GAMBLING', 'CASH', 'GOLD_SILVER', 'ELECTRONIC', 'DOCUMENTS',
+        'BIOLOGICAL_SAMPLE', 'VISCERA', 'CHEMICAL_SAMPLE', 'FOOD_DRUG_SAMPLE',
+        'FSL_SAMPLE', 'COURT_MUDDEMAL', 'UNCLAIMED_PROPERTY', 'OTHER',
+    ]
 
     total_seized_value = Decimal('0.00')
-    for p in seized_qs:
-        total_seized_value += (p.total_item_value or Decimal('0.00'))
+    for p in properties:
+        if p.property_status == 'Stolen – Not Recovered':
+            continue
+        if p.property_status in seized_statuses or p.property_category.category_code in seized_categories:
+            total_seized_value += (p.total_item_value or Decimal('0.00'))
 
     # All items total registered value
     total_registered_value = sum((p.total_item_value or Decimal('0.00')) for p in properties)
 
     return {
-        'total_items_count': properties.count(),
+        'total_items_count': len(properties),
         'total_stolen_items_count': total_stolen_items_count,
         'total_stolen_value': float(total_stolen_value),
         'recovered_property_value': float(recovered_value),

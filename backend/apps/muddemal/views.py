@@ -48,6 +48,8 @@ from apps.muddemal.services.cross_module_service import (
     link_source_property_to_muddemal,
 )
 from apps.muddemal.services.fsl_alert_service import get_fsl_alerts
+from apps.crimetab.case_access import scope_by_station
+from apps.muddemal.services.stolen_recovered_service import get_stolen_recovered_statement, get_statement_unit
 from apps.muddemal.services.dashboard_service import (
     get_stolen_property_dashboard,
     get_seized_property_dashboard,
@@ -117,7 +119,8 @@ class MuddemalConfigView(MuddemalTenantMixin, APIView):
         config_dict['source_modules'] = get_connected_source_modules_metadata()
 
         # Inject categories summary
-        cats = MuddemalPropertyCategory.objects.filter(is_active=True).order_by('display_order')
+        cats = MuddemalPropertyCategory.objects.filter(
+            is_active=True).prefetch_related('field_definitions').order_by('display_order')
         from apps.muddemal.serializers import MuddemalPropertyCategorySerializer
         config_dict['categories'] = MuddemalPropertyCategorySerializer(cats, many=True).data
 
@@ -133,7 +136,8 @@ class MuddemalCategoryViewSet(MuddemalTenantMixin, viewsets.ReadOnlyModelViewSet
     """
     permission_classes = [AllowAny]
     pagination_class = None
-    queryset = MuddemalPropertyCategory.objects.filter(is_active=True).order_by('display_order')
+    queryset = MuddemalPropertyCategory.objects.filter(
+        is_active=True).prefetch_related('field_definitions').order_by('display_order')
     serializer_class = MuddemalPropertyCategorySerializer
 
     @action(detail=True, methods=['get'], url_path='fields')
@@ -166,7 +170,9 @@ class MuddemalRegisterViewSet(MuddemalTenantMixin, viewsets.ModelViewSet):
     A single CR case is linked to one or more registers.
     """
     permission_classes = [AllowAny]
-    queryset = MuddemalRegister.objects.all().order_by('-registration_date', '-id')
+    queryset = MuddemalRegister.objects.select_related('cr_case').prefetch_related(
+        'properties__property_category', 'properties__movements', 'properties__fsl_records', 'properties__disposals',
+    ).order_by('-registration_date', '-id')
     serializer_class = MuddemalRegisterSerializer
 
     def get_queryset(self):
@@ -958,6 +964,30 @@ class MonthYearReportsView(MuddemalTenantMixin, APIView):
             year=request.query_params.get('year'),
         )
         return Response({'success': True, 'report': data})
+
+
+class StolenRecoveredStatementView(MuddemalTenantMixin, APIView):
+    """
+    Police "Stolen and Recovered Property" statement by crime head.
+    Lists crime cases, so it needs a login and shows only the stations the user may see.
+    """
+
+    def get(self, request):
+        today = timezone.localdate()
+        try:
+            year = int(request.query_params.get('year') or today.year)
+            month = int(request.query_params.get('month') or today.month)
+        except ValueError:
+            year = month = 0
+        if not (2000 <= year <= 2100 and 1 <= month <= 12):
+            return Response({'error': 'Invalid year or month'}, status=status.HTTP_400_BAD_REQUEST)
+
+        cases = scope_by_station(CaseRecord.objects.all(), request.user)
+        cases, unit = get_statement_unit(
+            cases, request.user,
+            district=request.query_params.get('district', '').strip(),
+            station=request.query_params.get('station_name', '').strip())
+        return Response({'success': True, 'report': {**get_stolen_recovered_statement(cases, year, month), **unit}})
 
 
 class MuddemalAutoFetchStatusView(MuddemalTenantMixin, APIView):

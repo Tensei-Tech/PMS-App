@@ -4,6 +4,8 @@
 // Features: CR selection, dynamic multiple properties, backend valuation,
 // FSL alerts (7, 15, 30 days), custody chain, disposals, and backend-driven analytics.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
@@ -17,12 +19,11 @@ import '../../../utils/case_visibility.dart';
 import '../../../utils/dynamic_map_pdf.dart';
 import '../../../utils/pdf_unicode_fonts.dart';
 import '../../../widgets/custom_pdf_preview_dialog.dart';
-import '../../../widgets/monthly_crime_comparative_table.dart'
-    show showReportCasesDialog;
 import '../models/muddemal_models.dart';
 import '../providers/muddemal_provider.dart';
 import '../widgets/muddemal_property_form_dialog.dart';
 import '../widgets/muddemal_property_detail_dialog.dart';
+import '../widgets/stolen_recovered_statement.dart';
 
 class MuddemalMainScreen extends StatefulWidget {
   final String? initialCrNumber;
@@ -47,8 +48,6 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
   String? _selectedSourceModuleFilter;
   String? _selectedStatusFilter;
   String _statusTab = 'All'; // 'All', 'Pending', 'Disposal'
-  bool _yearWiseReport = false; // Analytics report: month-wise or year-wise
-  int _reportMonth = 0; // Analytics report month, 0 = all months
 
   @override
   void initState() {
@@ -63,6 +62,8 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
           ? auth.activeStation
           : (auth.stationName.isNotEmpty ? auth.stationName : 'All Stations');
 
+      // The statement needs nothing from the other loads
+      unawaited(provider.loadStatement(district: ''));
       await provider.loadInitialMetadata(stationName: station);
 
       if (widget.initialCaseId != null && widget.initialCrNumber != null) {
@@ -73,8 +74,7 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
         );
       }
 
-      await provider.loadFSLAlerts();
-      await provider.loadDashboards();
+      await Future.wait([provider.loadFSLAlerts(), provider.loadDashboards()]);
     });
 
     _searchCtrl.addListener(() {
@@ -2235,7 +2235,6 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
     final stolen = provider.stolenDashboard;
     final seized = provider.seizedDashboard;
     final pending = provider.pendingDashboard;
-    final myReport = provider.monthlyYearlyReport;
 
     final categories = (seized['all_categories_breakdown'] is List)
         ? (seized['all_categories_breakdown'] as List).whereType<Map>().toList()
@@ -2417,10 +2416,18 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
           ),
           const SizedBox(height: 24),
 
-          // DASHBOARD D: Month-wise and Year-wise Trend Table
-          _buildReportToolbar(provider, myReport),
+          // DASHBOARD D: Police Stolen and Recovered Property statement
+          _buildStatementToolbar(provider),
           const SizedBox(height: 10),
-          _buildReportTable(myReport),
+          if (provider.isStatementLoading)
+            const Padding(
+              padding: EdgeInsets.all(40),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (provider.statement.isEmpty)
+            _buildEmptyAlertCard('Could not load the statement.')
+          else
+            StolenRecoveredStatement(report: provider.statement),
         ],
       ),
     );
@@ -2473,15 +2480,12 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
     );
   }
 
-  Widget _buildReportToolbar(MuddemalProvider provider, Map report) {
-    final year = provider.selectedYear ??
-        int.tryParse('${report['selected_year']}') ??
-        DateTime.now().year;
-    final years = {year, ...provider.availableYears}.toList()
-      ..sort((a, b) => b.compareTo(a));
-    final period =
-        _reportMonth == 0 ? '$year' : '${_monthName(_reportMonth)} $year';
-
+  Widget _buildStatementToolbar(MuddemalProvider provider) {
+    final thisYear = DateTime.now().year;
+    final districts = _unitOptions('All Districts',
+        provider.statement['districts'], provider.statementDistrict);
+    final stations = _unitOptions('All Stations',
+        provider.statement['stations'], provider.statementStation);
     return SizedBox(
       width: double.infinity,
       child: Wrap(
@@ -2491,42 +2495,52 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           IntrinsicWidth(
-            child: _buildDashboardHeader(
-                _yearWiseReport
-                    ? 'D. Year-wise Report'
-                    : 'D. Month-wise Report ($period)',
+            child: _buildDashboardHeader('D. Stolen and Recovered Property',
                 Icons.calendar_view_month_rounded),
           ),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
-              _buildReportPicker<bool>(
-                value: _yearWiseReport,
-                options: const {false: 'Month-wise', true: 'Year-wise'},
-                onChanged: (v) => setState(() => _yearWiseReport = v),
+              if (districts.length > 1)
+                _buildReportPicker<String>(
+                  value: provider.statementDistrict,
+                  options: districts,
+                  onChanged: (d) => provider.loadStatement(district: d),
+                ),
+              // One station only: nothing to pick
+              if (stations.length > 2 || provider.statementStation.isNotEmpty)
+                _buildReportPicker<String>(
+                  value: provider.statementStation,
+                  options: stations,
+                  onChanged: (s) => provider.loadStatement(station: s),
+                ),
+              _buildReportPicker<int>(
+                value: provider.statementMonth,
+                options: {for (var m = 1; m <= 12; m++) m: _monthName(m)},
+                onChanged: (m) => provider.loadStatement(month: m),
               ),
-              if (!_yearWiseReport) ...[
-                _buildReportPicker<int>(
-                  value: _reportMonth,
-                  options: {
-                    0: 'All Months',
-                    for (var m = 1; m <= 12; m++) m: _monthName(m),
-                  },
-                  onChanged: (v) => setState(() => _reportMonth = v),
-                ),
-                _buildReportPicker<int>(
-                  value: year,
-                  options: {for (final y in years) y: '$y'},
-                  onChanged: provider.setYear,
-                ),
-              ],
+              _buildReportPicker<int>(
+                value: provider.statementYear,
+                options: {
+                  for (var y = thisYear; y > thisYear - 5; y--) y: '$y'
+                },
+                onChanged: (y) => provider.loadStatement(year: y),
+              ),
             ],
           ),
         ],
       ),
     );
   }
+
+  /// [all], the units the server offers, and always the [picked] one.
+  Map<String, String> _unitOptions(String all, Object? names, String picked) =>
+      {
+        '': all,
+        for (final n in (names as List? ?? const [])) '$n': '$n',
+        if (picked.isNotEmpty) picked: picked,
+      };
 
   String _monthName(int month) =>
       DateFormat.MMMM().format(DateTime(2000, month));
@@ -2567,145 +2581,6 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
           onChanged: (v) {
             if (v != null) onChanged(v);
           },
-        ),
-      ),
-    );
-  }
-
-  Widget _buildReportTable(Map report) {
-    final rawRows =
-        report[_yearWiseReport ? 'yearly_comparison' : 'monthly_report'];
-    var rows = rawRows is List ? rawRows.whereType<Map>().toList() : <Map>[];
-    if (!_yearWiseReport && _reportMonth != 0) {
-      rows = rows.where((r) => r['month_number'] == _reportMonth).toList();
-    }
-    final yearTotal = report['year_summary'];
-    final year = report['selected_year'] ?? '';
-
-    if (rows.isEmpty) {
-      return _buildEmptyAlertCard('No report data available.');
-    }
-
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.lightBorder.withOpacity(0.6)),
-      ),
-      child: Table(
-        border: TableBorder.symmetric(
-            inside: BorderSide(color: AppColors.lightBorder.withOpacity(0.4))),
-        children: [
-          TableRow(
-            decoration:
-                BoxDecoration(color: AppColors.navyMid.withOpacity(0.06)),
-            children: [
-              for (final h in [
-                _yearWiseReport ? 'Year' : 'Month',
-                'Reg.',
-                'Det.',
-                '%',
-                'Stolen',
-                'Recovered',
-                '%',
-              ])
-                _buildCell(h, isHeader: true),
-            ],
-          ),
-          for (final r in rows)
-            _yearWiseReport
-                ? _buildReportRow('${r['year']}', 'Year ${r['year']}', r,
-                    r['recovered_value'])
-                : _buildReportRow('${r['month_name']}',
-                    '${r['month_name']} $year', r, r['recovered_value']),
-          if (!_yearWiseReport && yearTotal is Map)
-            _buildReportRow('Year $year', 'Year $year', yearTotal,
-                yearTotal['recovered_property_value'],
-                highlight: true),
-        ],
-      ),
-    );
-  }
-
-  TableRow _buildReportRow(
-      String label, String period, Map r, dynamic recovered,
-      {bool highlight = false}) {
-    final nf = NumberFormat('#,##,###');
-    Widget cell(String text) => _buildCell(text, isHeader: highlight);
-    return TableRow(
-      decoration: highlight
-          ? BoxDecoration(color: AppColors.navyMid.withOpacity(0.06))
-          : null,
-      children: [
-        cell(label),
-        _buildCountCell(r['registered_cases'], r['registered_case_ids'],
-            'Registered Cases', period, highlight),
-        _buildCountCell(r['detected_cases'], r['detected_case_ids'],
-            'Detected Cases', period, highlight),
-        cell(r['detection_percentage']?.toString() ?? 'N/A'),
-        cell('₹${nf.format(r['total_stolen_value'] ?? 0)}'),
-        cell('₹${nf.format(recovered ?? 0)}'),
-        cell(r['recovery_percentage']?.toString() ?? 'N/A'),
-      ],
-    );
-  }
-
-  /// A case count that opens the list of cases behind it.
-  Widget _buildCountCell(
-      dynamic count, dynamic rawIds, String title, String period, bool bold) {
-    final text = count?.toString() ?? '0';
-    final ids =
-        rawIds is List ? rawIds.map((e) => e.toString()).toList() : <String>[];
-    if (ids.isEmpty) return _buildCell(text, isHeader: bold);
-
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        child: Tooltip(
-          message: 'Click to view cases',
-          child: InkWell(
-            borderRadius: BorderRadius.circular(4),
-            onTap: () => showReportCasesDialog(
-              context,
-              title: title,
-              subtitle: 'Muddemal • $period',
-              caseIds: ids,
-            ),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: AppColors.navyMid.withOpacity(0.08),
-                borderRadius: BorderRadius.circular(4),
-                border: Border.all(
-                    color: AppColors.navyMid.withOpacity(0.25), width: 0.8),
-              ),
-              child: Text(
-                text,
-                style: GoogleFonts.poppins(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.navyMid,
-                  decoration: TextDecoration.underline,
-                  decorationStyle: TextDecorationStyle.dotted,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCell(String text, {bool isHeader = false}) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      child: Text(
-        text,
-        style: GoogleFonts.poppins(
-          fontSize: 11,
-          fontWeight: isHeader ? FontWeight.w700 : FontWeight.w500,
-          color: isHeader ? AppColors.navyMid : AppColors.navyDark,
         ),
       ),
     );

@@ -458,19 +458,19 @@ class MuddemalApiService {
     return {};
   }
 
-  Future<Map<String, dynamic>> fetchMonthlyYearlyReport(
-      {String? stationName, int? year}) async {
-    final q = <String, String>{};
-    if (stationName != null && stationName != 'ALL') {
-      q['station_name'] = stationName;
-    }
-    if (year != null) q['year'] = year.toString();
+  Future<Map<String, dynamic>> fetchStolenRecoveredStatement(
+      {required String district,
+      required String stationName,
+      required int year,
+      required int month}) async {
+    final q = {
+      'year': '$year',
+      'month': '$month',
+      if (district.isNotEmpty) 'district': district,
+      if (stationName.isNotEmpty) 'station_name': stationName,
+    };
     final qs = Uri(queryParameters: q).query;
-    final url = qs.isNotEmpty
-        ? '$_base/dashboards/monthly-yearly/?$qs'
-        : '$_base/dashboards/monthly-yearly/';
-
-    final res = await _api.get(url);
+    final res = await _api.get('$_base/dashboards/stolen-recovered/?$qs');
     if (res.isSuccess && res.data is Map && res.data['report'] is Map) {
       return Map<String, dynamic>.from(res.data['report'] as Map);
     }

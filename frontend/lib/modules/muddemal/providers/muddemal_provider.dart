@@ -398,8 +398,21 @@ class MuddemalProvider extends BaseModuleProvider {
   Map<String, dynamic> _pendingDashboard = {};
   Map<String, dynamic> get pendingDashboard => _pendingDashboard;
 
-  Map<String, dynamic> _monthlyYearlyReport = {};
-  Map<String, dynamic> get monthlyYearlyReport => _monthlyYearlyReport;
+  // Stolen and Recovered Property statement, for its own month, year and unit
+  Map<String, dynamic> _statement = {};
+  Map<String, dynamic> get statement => _statement;
+  int _statementYear = DateTime.now().year;
+  int get statementYear => _statementYear;
+  int _statementMonth = DateTime.now().month;
+  int get statementMonth => _statementMonth;
+  // Blank: every district / station the officer may see
+  String _statementDistrict = '';
+  String get statementDistrict => _statementDistrict;
+  String _statementStation = '';
+  String get statementStation => _statementStation;
+  int _statementRequest = 0;
+  bool _isStatementLoading = true;
+  bool get isStatementLoading => _isStatementLoading;
 
   // UI state
   bool _isLoading = false;
@@ -830,6 +843,34 @@ class MuddemalProvider extends BaseModuleProvider {
     notifyListeners();
   }
 
+  /// Picking a [district] goes back to all of its stations.
+  Future<void> loadStatement(
+      {int? year, int? month, String? district, String? station}) async {
+    _statementYear = year ?? _statementYear;
+    _statementMonth = month ?? _statementMonth;
+    _statementStation =
+        station ?? (district != null ? '' : _statementStation);
+    _statementDistrict = district ?? _statementDistrict;
+    final request = ++_statementRequest;
+    _isStatementLoading = true;
+    notifyListeners();
+    var result = <String, dynamic>{};
+    try {
+      result = await _muddemalApi.fetchStolenRecoveredStatement(
+          district: _statementDistrict,
+          stationName: _statementStation,
+          year: _statementYear,
+          month: _statementMonth);
+    } catch (e) {
+      debugPrint('[MuddemalProvider] loadStatement error: $e');
+    }
+    // Something else was picked meanwhile: its own load shows the result
+    if (request != _statementRequest) return;
+    _statement = result;
+    _isStatementLoading = false;
+    notifyListeners();
+  }
+
   /// 14. Load Dashboards
   Future<void> loadDashboards() async {
     try {
@@ -840,14 +881,11 @@ class MuddemalProvider extends BaseModuleProvider {
             stationName: _filterStation, year: _selectedYear),
         _muddemalApi.fetchPendingDashboard(
             stationName: _filterStation, year: _selectedYear),
-        _muddemalApi.fetchMonthlyYearlyReport(
-            stationName: _filterStation, year: _selectedYear),
       ]);
 
       _stolenDashboard = results[0];
       _seizedDashboard = results[1];
       _pendingDashboard = results[2];
-      _monthlyYearlyReport = results[3];
     } catch (e) {
       debugPrint('[MuddemalProvider] loadDashboards error: $e');
     }

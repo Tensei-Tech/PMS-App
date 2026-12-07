@@ -14,6 +14,7 @@ from apps.muddemal.views import (
     SeizedPropertyDashboardView,
     PendingMuddemalDashboardView,
     MonthYearReportsView,
+    StolenRecoveredStatementView,
     MuddemalAutoFetchStatusView,
 )
 
@@ -42,6 +43,7 @@ urlpatterns = [
     path('dashboards/seized/', SeizedPropertyDashboardView.as_view(), name='muddemal-dashboard-seized'),
     path('dashboards/pending/', PendingMuddemalDashboardView.as_view(), name='muddemal-dashboard-pending'),
     path('dashboards/monthly-yearly/', MonthYearReportsView.as_view(), name='muddemal-dashboard-monthly-yearly'),
+    path('dashboards/stolen-recovered/', StolenRecoveredStatementView.as_view(), name='muddemal-dashboard-stolen-recovered'),
 
     # REST ViewSets router
     path('', include(router.urls)),
