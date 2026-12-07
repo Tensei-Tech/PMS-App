@@ -11,7 +11,15 @@ void main() {
   });
 
   test('CP and SP level officers keep Switch Policestation', () {
-    for (final d in ['CP', 'Jt. CP', 'DCP', 'ACP', 'SP', 'Addl. SP', 'Dy. SP']) {
+    for (final d in [
+      'CP',
+      'Jt. CP',
+      'DCP',
+      'ACP',
+      'SP',
+      'Addl. SP',
+      'Dy. SP'
+    ]) {
       expect(SeniorOfficerRoles.showsStationSwitcher(d), isTrue, reason: d);
     }
   });

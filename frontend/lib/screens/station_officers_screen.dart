@@ -285,8 +285,8 @@ class _StationOfficersScreenState extends State<StationOfficersScreen> {
             ),
             const SizedBox(width: 8),
             if (active)
-              _statusTag('Active', const Color(0xFFE8F5E9),
-                  const Color(0xFF1B5E20))
+              _statusTag(
+                  'Active', const Color(0xFFE8F5E9), const Color(0xFF1B5E20))
             else
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
@@ -326,8 +326,8 @@ class _StationOfficersScreenState extends State<StationOfficersScreen> {
 
   Widget _statusTag(String text, Color bg, Color fg) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-        decoration: BoxDecoration(
-            color: bg, borderRadius: BorderRadius.circular(6)),
+        decoration:
+            BoxDecoration(color: bg, borderRadius: BorderRadius.circular(6)),
         child: Text(text,
             style: GoogleFonts.poppins(
                 fontSize: 10.5, fontWeight: FontWeight.w600, color: fg)),
