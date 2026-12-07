@@ -10706,9 +10706,10 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
   }) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        // PC: label above its box, like every other field
-        final isWide = constraints.maxWidth >= 280 &&
-            MediaQuery.sizeOf(context).width < 1000;
+        // PC and phone: label above its box; side-by-side sits on tablets only.
+        final screenW = MediaQuery.sizeOf(context).width;
+        final isWide =
+            constraints.maxWidth >= 280 && screenW >= 600 && screenW < 1000;
         final isMultiline = maxLines > 1;
 
         // Mobile / Aadhaar / PAN are optional, but when filled they must be
@@ -10854,13 +10855,14 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
             color: AppColors.navyDark,
           ),
         );
-        // PC: label above its box, like every other field; the label sits
+        // PC and phone: label above its box; the label sits
         // beside the box only on a tablet-width card
-        final sideBySide = constraints.maxWidth >= 280 &&
-            MediaQuery.sizeOf(context).width < 1000;
+        final screenW = MediaQuery.sizeOf(context).width;
+        final sideBySide =
+            constraints.maxWidth >= 280 && screenW >= 600 && screenW < 1000;
         if (!sideBySide) {
           return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(padding: const EdgeInsets.only(bottom: 4), child: text),
               input,
@@ -10983,12 +10985,13 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
     final genders = widget.genderOptions;
     return LayoutBuilder(
       builder: (context, constraints) {
-        // PC: label above its box, like every other field
-        final isWide = constraints.maxWidth >= 280 &&
-            MediaQuery.sizeOf(context).width < 1000;
+        // PC and phone: label above its box; side-by-side sits on tablets only.
+        final screenW = MediaQuery.sizeOf(context).width;
+        final isWide =
+            constraints.maxWidth >= 280 && screenW >= 600 && screenW < 1000;
         if (!isWide) {
           return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),

@@ -326,4 +326,113 @@ void main() {
       expect(submitRect.bottom, lessThan(nextRect.top));
     },
   );
+
+  testWidgets(
+    'phone form stacks fields in a single full-width column with labels above textarea and dropdown',
+    (tester) async {
+      CaseService().clearCache();
+      ApiService.clientForTesting = MockClient((request) async {
+        if (request.url.path.contains('/form-definition/')) {
+          return http.Response(
+            jsonEncode({
+              'category_id': 1,
+              'category_name': 'TEST_PHONE_1COL',
+              'sections': ['Crime Spot'],
+              'fields': [
+                {
+                  'field_def_id': 1,
+                  'field_key': 'village',
+                  'field_label': 'Village / Town',
+                  'field_source': 'custom',
+                  'field_type': 'text',
+                  'is_required': false,
+                  'display_order': 1,
+                  'section': 'Crime Spot',
+                },
+                {
+                  'field_def_id': 2,
+                  'field_key': 'area',
+                  'field_label': 'Area Name',
+                  'field_source': 'custom',
+                  'field_type': 'text',
+                  'is_required': false,
+                  'display_order': 2,
+                  'section': 'Crime Spot',
+                },
+                {
+                  'field_def_id': 3,
+                  'field_key': 'description',
+                  'field_label': 'Description',
+                  'field_source': 'custom',
+                  'field_type': 'textarea',
+                  'is_required': false,
+                  'display_order': 3,
+                  'section': 'Crime Spot',
+                },
+                {
+                  'field_def_id': 4,
+                  'field_key': 'from_whom',
+                  'field_label': 'From Whom',
+                  'field_source': 'custom',
+                  'field_type': 'dropdown',
+                  'options': ['Complainant', 'Witness'],
+                  'is_required': false,
+                  'display_order': 4,
+                  'section': 'Crime Spot',
+                },
+              ],
+            }),
+            200,
+          );
+        }
+        return http.Response('{}', 200);
+      });
+
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(buildSubject(moduleLabel: 'TEST_PHONE_1COL'));
+      await tester.pumpAndSettle();
+
+      // Village / Town and Area Name stack vertically (1 column), full width.
+      final villageBox = tester.getRect(
+        find.descendant(
+          of: fieldByKey('village'),
+          matching: find.byType(TextFormField),
+        ),
+      );
+      final areaBox = tester.getRect(
+        find.descendant(
+          of: fieldByKey('area'),
+          matching: find.byType(TextFormField),
+        ),
+      );
+      expect(villageBox.width, greaterThan(310));
+      expect(areaBox.width, greaterThan(310));
+      expect(villageBox.bottom, lessThan(areaBox.top));
+
+      // Textarea label sits cleanly above its full-width box (not side-by-side).
+      final descLabel =
+          tester.getRect(find.text('Description', findRichText: true));
+      final descBox = tester.getRect(
+        find.descendant(
+          of: fieldByKey('description'),
+          matching: find.byType(TextFormField),
+        ),
+      );
+      expect(descLabel.bottom, lessThanOrEqualTo(descBox.top));
+      expect(descBox.width, greaterThan(310));
+
+      // Dropdown stretches full card width on phone.
+      final dropdownBox = tester.getRect(
+        find.descendant(
+          of: fieldByKey('from_whom'),
+          matching: find.byType(DropdownButtonFormField<String>),
+        ),
+      );
+      expect(dropdownBox.width, greaterThan(310));
+    },
+  );
 }

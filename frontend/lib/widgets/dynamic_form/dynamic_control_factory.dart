@@ -278,9 +278,10 @@ class DynamicControlFactory extends StatelessWidget {
     if (hideLabel) {
       return control;
     }
-    // PC: label always above its box, like every other field, and the box
-    // takes the full width (a dropdown would otherwise shrink to its text)
-    if (!forceStacked && MediaQuery.sizeOf(context).width >= 1000) {
+    // PC and phone: label always above its full-width box; side-by-side
+    // labels stay tablet-only.
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    if (!forceStacked && (screenWidth >= 1000 || screenWidth < 600)) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -733,6 +734,7 @@ class DynamicControlFactory extends StatelessWidget {
       TextFormField(
         controller: controller,
         readOnly: true,
+        enableInteractiveSelection: false,
         style: GoogleFonts.poppins(fontSize: 13, color: AppColors.lightText),
         decoration: _inputDecoration(
           hint: 'DD/MM/YYYY',
@@ -781,6 +783,7 @@ class DynamicControlFactory extends StatelessWidget {
       TextFormField(
         controller: controller,
         readOnly: true,
+        enableInteractiveSelection: false,
         style: GoogleFonts.poppins(fontSize: 13, color: AppColors.lightText),
         decoration: _inputDecoration(
           hint: 'DD/MM/YYYY HH:mm',
@@ -830,6 +833,7 @@ class DynamicControlFactory extends StatelessWidget {
       TextFormField(
         controller: controller,
         readOnly: true,
+        enableInteractiveSelection: false,
         style: GoogleFonts.poppins(fontSize: 13, color: AppColors.lightText),
         decoration: _inputDecoration(
           hint: 'HH:mm',
