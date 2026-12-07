@@ -1,5 +1,8 @@
 import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:khakhi_diary/utils/app_constants.dart';
 import 'package:khakhi_diary/utils/category_icon_helper.dart';
 
 void main() {
@@ -61,14 +64,57 @@ void main() {
         'theft',
         'hurt',
         'missing',
+        'elearning',
+        'E-Learning',
+        'nafis',
+        'Fingerprint',
+        'NAFIS/Fingerprint',
+        'hbt',
+        'House Breaking',
+        'riot',
+        'Riot',
+        'it act',
       ];
       for (final cat in categories) {
         final path = CategoryIconHelper.getSvgPath(cat);
-        expect(path, isNotNull);
+        expect(path, isNotNull, reason: 'Expected SVG path for $cat');
         final file = File(path!);
         expect(file.existsSync(), isTrue,
             reason: 'Expected $path to exist on disk');
       }
+    });
+
+    test('ServiceData.dashboardTools maps fingerprint and elearning SVGs', () {
+      final nafis =
+          ServiceData.dashboardTools.firstWhere((t) => t.moduleKey == 'nafis');
+      final elearning = ServiceData.dashboardTools
+          .firstWhere((t) => t.moduleKey == 'elearning');
+      expect(nafis.assetPath, 'assets/icons/fingerprint.svg');
+      expect(elearning.assetPath, 'assets/icons/elearning.svg');
+    });
+
+    testWidgets('new and updated SVG icons render cleanly without exceptions',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Row(
+              children: [
+                CategoryIconHelper.buildWidget('e-learning',
+                    color: Colors.indigo),
+                CategoryIconHelper.buildWidget('nafis', color: Colors.indigo),
+                CategoryIconHelper.buildWidget('hbt', color: Colors.indigo),
+                CategoryIconHelper.buildWidget('it act', color: Colors.indigo),
+                CategoryIconHelper.buildWidget('riot', color: Colors.indigo),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.byType(SvgPicture), findsNWidgets(5));
     });
   });
 }

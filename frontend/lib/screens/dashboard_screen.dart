@@ -250,6 +250,20 @@ String? _getDashboardSvgPath(String label) {
       return 'assets/icons/IRAD.svg';
     case 'itsso':
       return 'assets/icons/itsso.svg';
+    case 'nafis':
+    case 'nafisfingerprint':
+    case 'fingerprint':
+      return 'assets/icons/fingerprint.svg';
+    case 'elearning':
+    case 'e-learning':
+      return 'assets/icons/elearning.svg';
+    case 'hbt':
+    case 'housebreaking':
+    case 'housebreakingtheft':
+      return 'assets/icons/hbt.svg';
+    case 'riot':
+    case 'riots':
+      return 'assets/icons/riot.svg';
     case 'murderattempttomurder':
     case 'murder':
     case 'attempttomurder':

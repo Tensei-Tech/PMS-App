@@ -445,11 +445,15 @@ class ServiceData {
         displayOrder: 2),
     const ServiceData(
         'NAFIS/Fingerprint', Icons.fingerprint_rounded, 0xFF673AB7,
-        moduleKey: 'nafis', displayOrder: 3),
+        moduleKey: 'nafis',
+        assetPath: 'assets/icons/fingerprint.svg',
+        displayOrder: 3),
     const ServiceData('DAR/IRAD', Icons.folder_rounded, 0xFF607D8B,
         moduleKey: 'dar', assetPath: 'assets/icons/dar.svg', displayOrder: 4),
     const ServiceData('E-Learning', Icons.school_rounded, 0xFF7F8C8D,
-        moduleKey: 'elearning', displayOrder: 5),
+        moduleKey: 'elearning',
+        assetPath: 'assets/icons/elearning.svg',
+        displayOrder: 5),
   ];
 }
 

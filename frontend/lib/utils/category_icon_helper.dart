@@ -158,6 +158,19 @@ class CategoryIconHelper {
         return 'assets/icons/IRDA.svg';
       case 'itsso':
         return 'assets/icons/itsso.svg';
+      case 'nafis':
+      case 'fingerprint':
+      case 'nafis/fingerprint':
+        return 'assets/icons/fingerprint.svg';
+      case 'elearning':
+      case 'e-learning':
+        return 'assets/icons/elearning.svg';
+      case 'hbt':
+      case 'house breaking':
+        return 'assets/icons/hbt.svg';
+      case 'riot':
+      case 'riots':
+        return 'assets/icons/riot.svg';
       case '1 to 5':
       case 'i to v':
       case 'form 1 to 5':
