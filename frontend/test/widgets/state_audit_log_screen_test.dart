@@ -81,4 +81,49 @@ void main() {
       );
     });
   }
+
+  testWidgets(
+      'Selected filter pill centers itself on mobile so adjacent pills appear',
+      (tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    ApiService.clientForTesting = MockClient(
+      (_) async => http.Response(
+        '[]',
+        200,
+        headers: {'content-type': 'application/json'},
+      ),
+    );
+    addTearDown(() => ApiService.clientForTesting = null);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AuthProvider>(
+        create: (_) => AuthProvider(),
+        child: const MaterialApp(
+          home: StateAuditLogScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final authBeforeX = tester.getCenter(find.text('Auth & Login')).dx;
+    await tester.tap(find.text('Auth & Login'));
+    await tester.pumpAndSettle();
+
+    final authAfterX = tester.getCenter(find.text('Auth & Login')).dx;
+    expect(authAfterX, lessThan(authBeforeX));
+    expect((authAfterX - 180.0).abs(), lessThan(45.0));
+    expect(tester.getTopLeft(find.text('Admin Grants')).dx, lessThan(348.0));
+
+    final adminPos = tester.getTopLeft(find.text('Admin Grants'));
+    final adminCenterY = tester.getCenter(find.text('Admin Grants')).dy;
+    await tester.tapAt(Offset(adminPos.dx + 12, adminCenterY));
+    await tester.pumpAndSettle();
+
+    final adminAfterX = tester.getCenter(find.text('Admin Grants')).dx;
+    expect((adminAfterX - 180.0).abs(), lessThan(45.0));
+    expect(tester.getTopLeft(find.text('Case Activity')).dx, lessThan(348.0));
+  });
 }

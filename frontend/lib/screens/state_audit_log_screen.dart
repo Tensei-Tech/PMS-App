@@ -30,6 +30,7 @@ class _StateAuditLogScreenState extends State<StateAuditLogScreen> {
   final TextEditingController _searchController = TextEditingController();
   ScrollController? _filterScrollCtrl;
   bool _canScrollFilterRight = false;
+  bool? _canScrollFilterLeft;
 
   ScrollController get _filterCtrl => _filterScrollCtrl ??= ScrollController()
     ..addListener(_updateFilterScrollCue);
@@ -56,9 +57,28 @@ class _StateAuditLogScreenState extends State<StateAuditLogScreen> {
     final pos = ctrl.position;
     final canRight =
         pos.maxScrollExtent > 4 && pos.pixels < pos.maxScrollExtent - 4;
-    if (canRight != _canScrollFilterRight) {
-      setState(() => _canScrollFilterRight = canRight);
+    final canLeft = pos.maxScrollExtent > 4 && pos.pixels > 4;
+    if (canRight != _canScrollFilterRight || canLeft != _canScrollFilterLeft) {
+      setState(() {
+        _canScrollFilterRight = canRight;
+        _canScrollFilterLeft = canLeft;
+      });
     }
+  }
+
+  void _centerSelectedPill(BuildContext pillCtx) {
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 240);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!pillCtx.mounted) return;
+      Scrollable.ensureVisible(
+        pillCtx,
+        alignment: 0.5,
+        duration: duration,
+        curve: Curves.easeOutCubic,
+      );
+    });
   }
 
   @override
@@ -357,46 +377,50 @@ class _StateAuditLogScreenState extends State<StateAuditLogScreen> {
                               children: _categories.map((cat) {
                                 final isSelected =
                                     _selectedCategory == cat['id'];
-                                return Padding(
-                                  padding: const EdgeInsets.only(right: 8),
-                                  child: Material(
-                                    color: isSelected
-                                        ? AppColors.navyMid
-                                        : Colors.white,
-                                    borderRadius: BorderRadius.circular(999),
-                                    child: InkWell(
+                                return Builder(
+                                  builder: (pillCtx) => Padding(
+                                    padding: const EdgeInsets.only(right: 8),
+                                    child: Material(
+                                      color: isSelected
+                                          ? AppColors.navyMid
+                                          : Colors.white,
                                       borderRadius: BorderRadius.circular(999),
-                                      onTap: () {
-                                        setState(() =>
-                                            _selectedCategory = cat['id']!);
-                                        _fetchAuditLogs();
-                                      },
-                                      child: AnimatedContainer(
-                                        duration:
-                                            const Duration(milliseconds: 140),
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 13,
-                                          vertical: 7,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          borderRadius:
-                                              BorderRadius.circular(999),
-                                          border: Border.all(
-                                            color: isSelected
-                                                ? AppColors.navyMid
-                                                : const Color(0xFFE2E8F0),
+                                      child: InkWell(
+                                        borderRadius:
+                                            BorderRadius.circular(999),
+                                        onTap: () {
+                                          setState(() =>
+                                              _selectedCategory = cat['id']!);
+                                          _centerSelectedPill(pillCtx);
+                                          _fetchAuditLogs();
+                                        },
+                                        child: AnimatedContainer(
+                                          duration:
+                                              const Duration(milliseconds: 140),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 13,
+                                            vertical: 7,
                                           ),
-                                        ),
-                                        child: Text(
-                                          cat['label']!,
-                                          style: GoogleFonts.poppins(
-                                            fontSize: 12,
-                                            fontWeight: isSelected
-                                                ? FontWeight.w600
-                                                : FontWeight.w500,
-                                            color: isSelected
-                                                ? Colors.white
-                                                : const Color(0xFF475569),
+                                          decoration: BoxDecoration(
+                                            borderRadius:
+                                                BorderRadius.circular(999),
+                                            border: Border.all(
+                                              color: isSelected
+                                                  ? AppColors.navyMid
+                                                  : const Color(0xFFE2E8F0),
+                                            ),
+                                          ),
+                                          child: Text(
+                                            cat['label']!,
+                                            style: GoogleFonts.poppins(
+                                              fontSize: 12,
+                                              fontWeight: isSelected
+                                                  ? FontWeight.w600
+                                                  : FontWeight.w500,
+                                              color: isSelected
+                                                  ? Colors.white
+                                                  : const Color(0xFF475569),
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -406,6 +430,28 @@ class _StateAuditLogScreenState extends State<StateAuditLogScreen> {
                               }).toList(),
                             ),
                           ),
+                          if (_canScrollFilterLeft ?? false)
+                            Positioned(
+                              left: 0,
+                              top: 0,
+                              bottom: 0,
+                              child: IgnorePointer(
+                                child: Container(
+                                  width: 24,
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: Alignment.centerLeft,
+                                      end: Alignment.centerRight,
+                                      colors: [
+                                        const Color(0xFFF8FAFC),
+                                        const Color(0xFFF8FAFC)
+                                            .withValues(alpha: 0),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
                           if (_canScrollFilterRight)
                             Positioned(
                               right: 0,
