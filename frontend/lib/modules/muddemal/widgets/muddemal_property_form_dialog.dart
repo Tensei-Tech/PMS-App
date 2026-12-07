@@ -255,9 +255,10 @@ class _MuddemalPropertyFormDialogState
     final statuses = provider.propertyStatuses;
     final currentFields = provider.currentCategoryFields;
 
-    final selectedReg =
-        provider.registers.where((r) => r.id == _selectedRegisterId).firstOrNull ??
-            provider.activeRegister;
+    final selectedReg = provider.registers
+            .where((r) => r.id == _selectedRegisterId)
+            .firstOrNull ??
+        provider.activeRegister;
     final headerTitle = widget.existingProperty != null
         ? 'Edit Muddemal Property (${() {
             try {
@@ -326,381 +327,312 @@ class _MuddemalPropertyFormDialogState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                        // SECTION 0: Linked Case / Register (Backend Database)
-                        if (widget.existingProperty == null &&
-                            provider.registers.isNotEmpty) ...[
-                          _buildSectionHeader(
-                              '0. Linked Case / CR Register (Backend Database)'),
-                          const SizedBox(height: 8),
-                          DropdownButtonFormField<int>(
-                            value: provider.registers
-                                    .any((r) => r.id == _selectedRegisterId)
-                                ? _selectedRegisterId
-                                : provider.registers.first.id,
-                            decoration: _inputDecoration(
-                              label: 'Select Case / CR Register *',
-                              icon: Icons.folder_shared_rounded,
+                    // SECTION 0: Linked Case / Register (Backend Database)
+                    if (widget.existingProperty == null &&
+                        provider.registers.isNotEmpty) ...[
+                      _buildSectionHeader(
+                          '0. Linked Case / CR Register (Backend Database)'),
+                      const SizedBox(height: 8),
+                      DropdownButtonFormField<int>(
+                        value: provider.registers
+                                .any((r) => r.id == _selectedRegisterId)
+                            ? _selectedRegisterId
+                            : provider.registers.first.id,
+                        decoration: _inputDecoration(
+                          label: 'Select Case / CR Register *',
+                          icon: Icons.folder_shared_rounded,
+                        ),
+                        style: GoogleFonts.poppins(
+                            fontSize: 13, color: AppColors.lightText),
+                        items: provider.registers.map((r) {
+                          return DropdownMenuItem<int>(
+                            value: r.id,
+                            child: Text(
+                              '${r.crNumberSnapshot} (${r.registerNo}) - ${r.stationName}',
+                              overflow: TextOverflow.ellipsis,
                             ),
-                            style: GoogleFonts.poppins(
-                                fontSize: 13, color: AppColors.lightText),
-                            items: provider.registers.map((r) {
-                              return DropdownMenuItem<int>(
-                                value: r.id,
-                                child: Text(
-                                  '${r.crNumberSnapshot} (${r.registerNo}) - ${r.stationName}',
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              );
-                            }).toList(),
-                            onChanged: (val) {
-                              if (val != null) {
-                                setState(() => _selectedRegisterId = val);
+                          );
+                        }).toList(),
+                        onChanged: (val) {
+                          if (val != null) {
+                            setState(() => _selectedRegisterId = val);
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 20),
+                    ],
+
+                    // SECTION 1: Category Selection
+                    _buildSectionHeader(
+                        '1. ${provider.propertyCategoryLabel} (Backend-Driven)'),
+                    const SizedBox(height: 8),
+                    if (categories.isEmpty)
+                      const Center(child: CircularProgressIndicator())
+                    else
+                      DropdownButtonFormField<String>(
+                        value: _selectedCategoryCode ??
+                            (categories.isNotEmpty
+                                ? categories.first.categoryCode
+                                : null),
+                        decoration: _inputDecoration(
+                          label: provider.selectPropertyCategoryLabel,
+                          icon: Icons.category_rounded,
+                        ),
+                        style: GoogleFonts.poppins(
+                            fontSize: 14, color: AppColors.lightText),
+                        items: categories.map((c) {
+                          return DropdownMenuItem<String>(
+                            value: c.categoryCode,
+                            child: Text(c.categoryName),
+                          );
+                        }).toList(),
+                        onChanged: (val) {
+                          if (val != null) _onCategoryChanged(val);
+                        },
+                      ),
+                    if (_selectedCategoryCode?.toUpperCase() == 'OTHER' ||
+                        categories.any((c) =>
+                            c.categoryCode == _selectedCategoryCode &&
+                            c.categoryName.trim().toLowerCase() ==
+                                'other')) ...[
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _otherPropertyTypeCtrl,
+                        decoration: _inputDecoration(
+                          label: 'Specify Other Property Type *',
+                          icon: Icons.edit_note_rounded,
+                        ),
+                        onChanged: (val) =>
+                            _dynamicValues['other_property_type'] = val,
+                        validator: (v) => (v == null || v.trim().isEmpty)
+                            ? 'Please specify the property type'
+                            : null,
+                      ),
+                    ],
+                    const SizedBox(height: 20),
+
+                    // SECTION 2: General & Valuation Info
+                    _buildSectionHeader(
+                        '2. General & Automatic Valuation Details'),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: _descriptionCtrl,
+                      decoration: _inputDecoration(
+                        label: 'Description / Item Title *',
+                        icon: Icons.description_rounded,
+                      ),
+                      validator: (v) => (v == null || v.trim().isEmpty)
+                          ? 'Description is required'
+                          : null,
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: TextFormField(
+                            controller: _quantityCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: _inputDecoration(
+                              label: 'Quantity *',
+                              icon: Icons.format_list_numbered_rounded,
+                            ),
+                            validator: (v) => (v == null || v.trim().isEmpty)
+                                ? 'Enter quantity'
+                                : null,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          flex: 3,
+                          child: DropdownButtonFormField<String>(
+                            value: units.contains(_selectedUnit)
+                                ? _selectedUnit
+                                : (units.isNotEmpty ? units.first : null),
+                            decoration: _inputDecoration(
+                              label: 'Unit *',
+                              icon: Icons.straighten_rounded,
+                            ),
+                            items: units
+                                .map((u) =>
+                                    DropdownMenuItem(value: u, child: Text(u)))
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) {
+                                setState(() => _selectedUnit = v);
                               }
                             },
                           ),
-                          const SizedBox(height: 20),
-                        ],
-
-                        // SECTION 1: Category Selection
-                        _buildSectionHeader(
-                            '1. ${provider.propertyCategoryLabel} (Backend-Driven)'),
-                        const SizedBox(height: 8),
-                        if (categories.isEmpty)
-                          const Center(child: CircularProgressIndicator())
-                        else
-                          DropdownButtonFormField<String>(
-                            value: _selectedCategoryCode ??
-                                (categories.isNotEmpty
-                                    ? categories.first.categoryCode
-                                    : null),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          flex: 3,
+                          child: TextFormField(
+                            controller: _unitValueCtrl,
+                            keyboardType: TextInputType.number,
                             decoration: _inputDecoration(
-                              label: provider.selectPropertyCategoryLabel,
-                              icon: Icons.category_rounded,
+                              label: 'Unit Value (₹)',
+                              icon: Icons.currency_rupee_rounded,
                             ),
-                            style: GoogleFonts.poppins(
-                                fontSize: 14, color: AppColors.lightText),
-                            items: categories.map((c) {
-                              return DropdownMenuItem<String>(
-                                value: c.categoryCode,
-                                child: Text(c.categoryName),
-                              );
-                            }).toList(),
-                            onChanged: (val) {
-                              if (val != null) _onCategoryChanged(val);
-                            },
                           ),
-                        if (_selectedCategoryCode?.toUpperCase() == 'OTHER' ||
-                            categories.any((c) =>
-                                c.categoryCode == _selectedCategoryCode &&
-                                c.categoryName.trim().toLowerCase() ==
-                                    'other')) ...[
-                          const SizedBox(height: 12),
-                          TextFormField(
-                            controller: _otherPropertyTypeCtrl,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          flex: 4,
+                          child: TextFormField(
+                            controller: _totalItemValueCtrl,
+                            keyboardType: TextInputType.number,
                             decoration: _inputDecoration(
-                              label: 'Specify Other Property Type *',
-                              icon: Icons.edit_note_rounded,
+                              label: 'Total Value (₹) *',
+                              icon: Icons.account_balance_wallet_rounded,
+                              hint: 'Quantity x Unit Value or Valuation',
                             ),
-                            onChanged: (val) =>
-                                _dynamicValues['other_property_type'] = val,
                             validator: (v) => (v == null || v.trim().isEmpty)
-                                ? 'Please specify the property type'
+                                ? 'Valuation is required'
                                 : null,
-                          ),
-                        ],
-                        const SizedBox(height: 20),
-
-                        // SECTION 2: General & Valuation Info
-                        _buildSectionHeader(
-                            '2. General & Automatic Valuation Details'),
-                        const SizedBox(height: 10),
-                        TextFormField(
-                          controller: _descriptionCtrl,
-                          decoration: _inputDecoration(
-                            label: 'Description / Item Title *',
-                            icon: Icons.description_rounded,
-                          ),
-                          validator: (v) => (v == null || v.trim().isEmpty)
-                              ? 'Description is required'
-                              : null,
-                        ),
-                        const SizedBox(height: 14),
-                        Row(
-                          children: [
-                            Expanded(
-                              flex: 3,
-                              child: TextFormField(
-                                controller: _quantityCtrl,
-                                keyboardType: TextInputType.number,
-                                decoration: _inputDecoration(
-                                  label: 'Quantity *',
-                                  icon: Icons.format_list_numbered_rounded,
-                                ),
-                                validator: (v) =>
-                                    (v == null || v.trim().isEmpty)
-                                        ? 'Enter quantity'
-                                        : null,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              flex: 3,
-                              child: DropdownButtonFormField<String>(
-                                value: units.contains(_selectedUnit)
-                                    ? _selectedUnit
-                                    : (units.isNotEmpty ? units.first : null),
-                                decoration: _inputDecoration(
-                                  label: 'Unit *',
-                                  icon: Icons.straighten_rounded,
-                                ),
-                                items: units
-                                    .map((u) => DropdownMenuItem(
-                                        value: u, child: Text(u)))
-                                    .toList(),
-                                onChanged: (v) {
-                                  if (v != null) {
-                                    setState(() => _selectedUnit = v);
-                                  }
-                                },
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              flex: 3,
-                              child: TextFormField(
-                                controller: _unitValueCtrl,
-                                keyboardType: TextInputType.number,
-                                decoration: _inputDecoration(
-                                  label: 'Unit Value (₹)',
-                                  icon: Icons.currency_rupee_rounded,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              flex: 4,
-                              child: TextFormField(
-                                controller: _totalItemValueCtrl,
-                                keyboardType: TextInputType.number,
-                                decoration: _inputDecoration(
-                                  label: 'Total Value (₹) *',
-                                  icon: Icons.account_balance_wallet_rounded,
-                                  hint: 'Quantity x Unit Value or Valuation',
-                                ),
-                                validator: (v) =>
-                                    (v == null || v.trim().isEmpty)
-                                        ? 'Valuation is required'
-                                        : null,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextFormField(
-                                controller: _ownerNameCtrl,
-                                decoration: _inputDecoration(
-                                  label: 'Owner Name',
-                                  icon: Icons.person_rounded,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: TextFormField(
-                                controller: _seizedFromCtrl,
-                                decoration: _inputDecoration(
-                                  label: 'Seized / Recovered From',
-                                  icon: Icons.location_on_rounded,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextFormField(
-                                controller: _seizureDateCtrl,
-                                decoration: _inputDecoration(
-                                  label: 'Seizure Date (YYYY-MM-DD)',
-                                  icon: Icons.calendar_today_rounded,
-                                ),
-                                onTap: () async {
-                                  final dt = await showDatePicker(
-                                    context: context,
-                                    initialDate: DateTime.now(),
-                                    firstDate: DateTime(2000),
-                                    lastDate: DateTime(2100),
-                                  );
-                                  if (dt != null) {
-                                    _seizureDateCtrl.text =
-                                        DateFormat('yyyy-MM-dd').format(dt);
-                                  }
-                                },
-                              ),
-                            ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: DropdownButtonFormField<String>(
-                                value: statuses.contains(_selectedStatus)
-                                    ? _selectedStatus
-                                    : (statuses.isNotEmpty
-                                        ? statuses.first
-                                        : null),
-                                decoration: _inputDecoration(
-                                  label: 'Property Status *',
-                                  icon: Icons.shield_rounded,
-                                ),
-                                items: statuses
-                                    .map((s) => DropdownMenuItem(
-                                        value: s, child: Text(s)))
-                                    .toList(),
-                                onChanged: (v) {
-                                  if (v != null) {
-                                    setState(() => _selectedStatus = v);
-                                  }
-                                },
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 14, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: AppColors.navyMid.withOpacity(0.04),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                                color: AppColors.navyMid.withOpacity(0.15)),
-                          ),
-                          child: Row(
-                            children: [
-                              Checkbox(
-                                value: _fslRequired,
-                                activeColor: AppColors.navyMid,
-                                onChanged: (v) =>
-                                    setState(() => _fslRequired = v ?? false),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  'Forensic Science Laboratory (FSL) examination required for this property',
-                                  style: GoogleFonts.poppins(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w500,
-                                    color: AppColors.navyDark,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 24),
-
-                        // SECTION 3: Dynamic Category-Specific Fields
-                        _buildSectionHeader(
-                          '3. ${provider.categorySpecificInfoLabel} ($_selectedCategoryCode)',
-                        ),
-                        const SizedBox(height: 10),
-                        if (provider.isFieldsLoading)
-                          const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 20),
-                            child: Center(child: CircularProgressIndicator()),
-                          )
-                        else if (currentFields.isEmpty)
-                          Container(
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(
-                              color: Colors.amber.withOpacity(0.08),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              'Standard fields apply for this category. Additional fields are loaded dynamically.',
-                              style: GoogleFonts.poppins(
-                                  fontSize: 12, color: AppColors.lightSubText),
-                            ),
-                          )
-                        else
-                          ...currentFields.map((f) => _buildDynamicField(f)),
-
-                        const SizedBox(height: 14),
-                        TextFormField(
-                          controller: _remarksCtrl,
-                          maxLines: 2,
-                          decoration: _inputDecoration(
-                            label: 'Remarks / Custody Notes',
-                            icon: Icons.notes_rounded,
                           ),
                         ),
                       ],
                     ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        bottomNavigationBar: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            border: Border(top: BorderSide(color: AppColors.lightBorder)),
-          ),
-          child: SafeArea(
-            top: false,
-            child: Center(
-              heightFactor: 1,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 960),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    OutlinedButton(
-                      onPressed: () => Navigator.pop(context),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.navyDark,
-                        side: const BorderSide(color: AppColors.lightBorder),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 20, vertical: 12),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10)),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextFormField(
+                            controller: _ownerNameCtrl,
+                            decoration: _inputDecoration(
+                              label: 'Owner Name',
+                              icon: Icons.person_rounded,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: TextFormField(
+                            controller: _seizedFromCtrl,
+                            decoration: _inputDecoration(
+                              label: 'Seized / Recovered From',
+                              icon: Icons.location_on_rounded,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextFormField(
+                            controller: _seizureDateCtrl,
+                            decoration: _inputDecoration(
+                              label: 'Seizure Date (YYYY-MM-DD)',
+                              icon: Icons.calendar_today_rounded,
+                            ),
+                            onTap: () async {
+                              final dt = await showDatePicker(
+                                context: context,
+                                initialDate: DateTime.now(),
+                                firstDate: DateTime(2000),
+                                lastDate: DateTime(2100),
+                              );
+                              if (dt != null) {
+                                _seizureDateCtrl.text =
+                                    DateFormat('yyyy-MM-dd').format(dt);
+                              }
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            value: statuses.contains(_selectedStatus)
+                                ? _selectedStatus
+                                : (statuses.isNotEmpty ? statuses.first : null),
+                            decoration: _inputDecoration(
+                              label: 'Property Status *',
+                              icon: Icons.shield_rounded,
+                            ),
+                            items: statuses
+                                .map((s) =>
+                                    DropdownMenuItem(value: s, child: Text(s)))
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) {
+                                setState(() => _selectedStatus = v);
+                              }
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: AppColors.navyMid.withOpacity(0.04),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                            color: AppColors.navyMid.withOpacity(0.15)),
                       ),
-                      child: Text(
-                        'Cancel',
-                        style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+                      child: Row(
+                        children: [
+                          Checkbox(
+                            value: _fslRequired,
+                            activeColor: AppColors.navyMid,
+                            onChanged: (v) =>
+                                setState(() => _fslRequired = v ?? false),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Forensic Science Laboratory (FSL) examination required for this property',
+                              style: GoogleFonts.poppins(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                                color: AppColors.navyDark,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.navyMid,
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 24, vertical: 12),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10)),
+                    const SizedBox(height: 24),
+
+                    // SECTION 3: Dynamic Category-Specific Fields
+                    _buildSectionHeader(
+                      '3. ${provider.categorySpecificInfoLabel} ($_selectedCategoryCode)',
+                    ),
+                    const SizedBox(height: 10),
+                    if (provider.isFieldsLoading)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 20),
+                        child: Center(child: CircularProgressIndicator()),
+                      )
+                    else if (currentFields.isEmpty)
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: Colors.amber.withOpacity(0.08),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          'Standard fields apply for this category. Additional fields are loaded dynamically.',
+                          style: GoogleFonts.poppins(
+                              fontSize: 12, color: AppColors.lightSubText),
+                        ),
+                      )
+                    else
+                      ...currentFields.map((f) => _buildDynamicField(f)),
+
+                    const SizedBox(height: 14),
+                    TextFormField(
+                      controller: _remarksCtrl,
+                      maxLines: 2,
+                      decoration: _inputDecoration(
+                        label: 'Remarks / Custody Notes',
+                        icon: Icons.notes_rounded,
                       ),
-                      icon: _isSubmitting
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                  strokeWidth: 2, color: Colors.white),
-                            )
-                          : const Icon(Icons.check_circle_rounded, size: 18),
-                      label: Text(
-                        widget.existingProperty != null
-                            ? 'Save Changes'
-                            : 'Register Property',
-                        style: GoogleFonts.poppins(
-                            fontWeight: FontWeight.w600, fontSize: 14),
-                      ),
-                      onPressed: _isSubmitting ? null : _submit,
                     ),
                   ],
                 ),
@@ -708,6 +640,71 @@ class _MuddemalPropertyFormDialogState
             ),
           ),
         ),
+      ),
+      bottomNavigationBar: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          border: Border(top: BorderSide(color: AppColors.lightBorder)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Center(
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 960),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  OutlinedButton(
+                    onPressed: () => Navigator.pop(context),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.navyDark,
+                      side: const BorderSide(color: AppColors.lightBorder),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 20, vertical: 12),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10)),
+                    ),
+                    child: Text(
+                      'Cancel',
+                      style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.navyMid,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 24, vertical: 12),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10)),
+                    ),
+                    icon: _isSubmitting
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2, color: Colors.white),
+                          )
+                        : const Icon(Icons.check_circle_rounded, size: 18),
+                    label: Text(
+                      widget.existingProperty != null
+                          ? 'Save Changes'
+                          : 'Register Property',
+                      style: GoogleFonts.poppins(
+                          fontWeight: FontWeight.w600, fontSize: 14),
+                    ),
+                    onPressed: _isSubmitting ? null : _submit,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 

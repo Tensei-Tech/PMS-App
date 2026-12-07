@@ -228,15 +228,9 @@ class _CaseDetailScreenState extends State<CaseDetailScreen> {
     return CustomScrollView(
       slivers: [
         _buildSliverAppBar(context),
-        SliverFillRemaining(
+        const SliverFillRemaining(
           hasScrollBody: false,
-          child: AccessDeniedView(
-            message: CaseVisibility.showAskPiHint(CaseVisibility.resolveFor(
-              context.read<AuthProvider>(),
-            ))
-                ? 'Ask your PI or API for station-wide dashboard access to view this record.'
-                : null,
-          ),
+          child: AccessDeniedView(),
         ),
       ],
     );

@@ -524,6 +524,69 @@ void main() {
       expect(rows.single['ad_cause_of_death'], 'Hanging');
       expect(rows.single['ad_deceased_name'], 'Ramesh Patil');
     });
+
+    testWidgets(
+        'a view with its own card_columns: all Post Mortem fields on one line',
+        (tester) async {
+      final pm = [
+        _k(400, 'ad_postmortem', 'PM', 'checkbox', cfg: pmTab),
+        _k(402, 'ad_pm_report', 'PM Report Received', 'checkbox', cfg: pmTab),
+        _k(600, 'ad_preserve', 'Preserve', 'text', cfg: pmTab),
+        _k(610, 'ad_preserve_other', 'Other Preserve', 'text',
+            dep: 'ad_preserve', depVal: 'Other', cfg: pmTab),
+        _k(700, 'ad_cause_of_death', 'Cause of Death', 'text', cfg: pmTab),
+        _k(710, 'ad_cause_of_death_other', 'Other Cause', 'text',
+            dep: 'ad_cause_of_death', depVal: 'Other', cfg: pmTab),
+      ];
+      final sixPerLine = _f(401, 'ad_pm_tab', 'Post Mortem', 'repeating_group',
+          cfg: {...view.fieldConfig!, 'card_columns': 6});
+      _wide(tester);
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 1040,
+            child: SingleChildScrollView(
+              child: DynamicControlFactory(
+                fieldDef: sixPerLine,
+                value: null,
+                allFields: [_list, sixPerLine, ...kids.take(2), ...pm],
+                formValues: const {
+                  'ad_persons': [
+                    {
+                      _id: 'Known',
+                      'ad_deceased_name': 'Ramesh Patil',
+                      'ad_preserve': 'Other',
+                      'ad_cause_of_death': 'Other',
+                    },
+                  ],
+                },
+                onChanged: (_) {},
+                onMultiFieldChanged: (_) {},
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      // One line: the six labels left to right, all within one row's
+      // height (a tick box's label is inside its box, the others above)
+      final at = [
+        for (final label in [
+          'PM',
+          'PM Report Received',
+          'Preserve',
+          'Other Preserve',
+          'Cause of Death',
+          'Other Cause',
+        ])
+          tester.getTopLeft(find.text(label, findRichText: true)),
+      ];
+      for (var i = 1; i < at.length; i++) {
+        expect(at[i].dx, greaterThan(at[i - 1].dx), reason: 'column $i');
+        expect(at[i].dy, closeTo(at[0].dy, 40), reason: 'row of $i');
+      }
+    });
   });
 }
 

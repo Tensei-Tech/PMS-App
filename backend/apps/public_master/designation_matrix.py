@@ -165,3 +165,23 @@ _DIVISION_ADMIN_KEYS = {_designation_key(d) for d in DIVISION_ADMIN_DESIGNATIONS
 def is_division_admin_designation(value):
     """True for DCP, ACP or SDPO, whatever its spacing or dots."""
     return _designation_key(value) in _DIVISION_ADMIN_KEYS
+
+
+# Officers a Station Head creates for their own station (Station Command
+# Panel -> Create Officers): ASI / WASI, HC / WHC, NPC / WNPC, PC / WPC; a PI
+# Station Head may also create an API or a PSI.
+STATION_OFFICER_DESIGNATIONS = ('ASI', 'WASI', 'HC', 'WHC', 'NPC', 'WNPC', 'PC', 'WPC')
+PI_ONLY_STATION_OFFICER_DESIGNATIONS = ('API', 'PSI')
+
+
+def station_officer_designations(head_designation):
+    """The ranks a Station Head of this designation may create."""
+    if _designation_key(head_designation) == 'PI':
+        return PI_ONLY_STATION_OFFICER_DESIGNATIONS + STATION_OFFICER_DESIGNATIONS
+    return STATION_OFFICER_DESIGNATIONS
+
+
+def is_station_officer_designation(value, head_designation):
+    """True when a Station Head of head_designation may create this rank."""
+    key = _designation_key(value)
+    return key in {_designation_key(d) for d in station_officer_designations(head_designation)}

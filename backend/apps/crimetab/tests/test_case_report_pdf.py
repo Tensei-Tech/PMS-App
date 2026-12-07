@@ -39,6 +39,9 @@ class CaseReportPdfTests(TestCase):
         # A migrated database already moved the deceased fields into a list of
         # person cards (0219); the case below saves them flat, as 0114 made them
         murder_persons.backwards(django_apps, None)
+        # 0265 later hid these cards on the tab; they are checked as they were
+        importlib.import_module(
+            'apps.crimetab.migrations.0265_person_cards_from_ad').backwards(django_apps, None)
         tmpl = FieldTemplate.objects.get(template_name='Murder Section Extra Fields')
         CategoryFieldTemplate.objects.get_or_create(category=self.cat, template=tmpl)
         with TenantContext('maharashtra'):
