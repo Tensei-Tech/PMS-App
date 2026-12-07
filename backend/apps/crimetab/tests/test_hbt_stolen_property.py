@@ -24,6 +24,10 @@ class HbtStolenPropertyTests(TestCase):
     """0216: HBT stolen and recovered property drawn like Theft."""
 
     def setUp(self):
+        # A migrated database also ran 0270, which copies Robbery's Stolen
+        # Property list into HBT: put HBT's fields back as they were first
+        importlib.import_module(
+            'apps.crimetab.migrations.0270_theft_hbt_stolen_like_robbery').backwards(django_apps, None)
         if not FieldTemplate.objects.filter(template_name=MIG.TEMPLATE).exists():
             M0153.forwards(django_apps, None)
         MIG.forwards(django_apps, None)

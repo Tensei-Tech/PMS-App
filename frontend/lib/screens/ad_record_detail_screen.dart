@@ -238,15 +238,9 @@ class _AdRecordDetailScreenState extends State<AdRecordDetailScreen> {
             );
           }(),
           if (_accessDenied || !canView)
-            SliverFillRemaining(
+            const SliverFillRemaining(
               hasScrollBody: false,
-              child: AccessDeniedView(
-                message: CaseVisibility.showAskPiHint(
-                  CaseVisibility.resolveFor(auth),
-                )
-                    ? 'Ask your PI or API for station-wide dashboard access to view this record.'
-                    : null,
-              ),
+              child: AccessDeniedView(),
             )
           else if (_hubDeleted)
             SliverFillRemaining(

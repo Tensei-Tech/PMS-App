@@ -24,6 +24,11 @@ VIEW = importlib.import_module('apps.crimetab.migrations.0207_recovered_property
 
 def _ensure_templates():
     """The two templates as migrated (built from their migrations when missing)."""
+    # 0270 later made Theft's list a copy of Robbery's (and removed the per-type
+    # questions these tests check): on a migrated database, build Theft afresh
+    theft = FieldTemplate.objects.filter(template_name=MIG.THEFT).first()
+    if theft and not theft.fields.filter(field_key='theft_vehicle_number').exists():
+        theft.delete()
     if not FieldTemplate.objects.filter(template_name=MIG.THEFT).exists():
         importlib.import_module(
             'apps.crimetab.migrations.0101_theft_template_fields_in_table').seed(django_apps, None)
@@ -55,6 +60,15 @@ class StolenPropertyByTypeTests(TestCase):
     def _fields(self, tmpl):
         return {f.field_key: f for f in FieldTemplateField.objects.filter(template__template_name=tmpl)}
 
+    def _theft_like_robbery(self):
+        """0270 (run first on CI) made Theft's list a copy of Robbery's."""
+        return FieldTemplateField.objects.filter(
+            field_key='theft_types', options_source='/api/options/theft_property_types/').exists()
+
+    def _skip_if_theft_like_robbery(self):
+        if self._theft_like_robbery():
+            self.skipTest("Theft's old per-type fields: replaced by 0270 (see its own tests)")
+
     def test_list_is_shown_by_type(self):
         for tmpl, lst, type_key, untyped in ((MIG.THEFT, MIG.T_LIST, MIG.T_TYPE, 'Other Theft'),
                                              (MIG.ROBBERY, MIG.R_LIST, MIG.R_TYPE, 'Other')):
@@ -67,6 +81,7 @@ class StolenPropertyByTypeTests(TestCase):
                              ('dropdown', lst, 'Type of Property'))
 
     def test_type_fields_are_item_fields(self):
+        self._skip_if_theft_like_robbery()
         f = self._fields(MIG.THEFT)
         for key, _, _, _ in MIG.THEFT_ITEM:
             if key in f:
@@ -85,10 +100,12 @@ class StolenPropertyByTypeTests(TestCase):
         line = first + [k for k, *_ in MIG.THEFT_ITEM if k not in first]
         orders = [f[k].display_order for k in line if k in f]
         self.assertEqual(orders, sorted(orders))
-        # Spot details stay a section of their own
-        self.assertFalse(f['theft_exact_place'].parent_field_key)
+        # Spot details stay a section of their own (removed later by 0270)
+        if 'theft_exact_place' in f:
+            self.assertFalse(f['theft_exact_place'].parent_field_key)
 
     def test_yes_no_questions_are_checkboxes(self):
+        self._skip_if_theft_like_robbery()
         f = self._fields(MIG.THEFT)
         for key in ('theft_vehicle_photo', 'theft_animal_vet_certificate',
                     'theft_electronic_bill_available', 'theft_agri_farm_equipment'):
@@ -137,7 +154,8 @@ class StolenPropertyByTypeTests(TestCase):
         self.assertFalse({'rd_ornaments', 'rd_ornaments_total_value'} & set(r))
 
     def test_show_for_types_and_values_are_real_options(self):
-        for tmpl, group in ((MIG.THEFT, 'theft_types'), (MIG.ROBBERY, 'robbery_property_types')):
+        theft_group = 'theft_property_types' if self._theft_like_robbery() else 'theft_types'
+        for tmpl, group in ((MIG.THEFT, theft_group), (MIG.ROBBERY, 'robbery_property_types')):
             options = set(OptionValue.objects.filter(option_group=group)
                           .values_list('option_value', flat=True))
             for f in self._fields(tmpl).values():
@@ -148,6 +166,8 @@ class StolenPropertyByTypeTests(TestCase):
                     for v in f.depends_on_value.split('|'):
                         self.assertIn(v, options, f'{f.field_key}: {v!r}')
                 self.assertLessEqual(len(f.depends_on_value or ''), 100, f.field_key)
+        if self._theft_like_robbery():
+            return
         # Every type with its own value field is summed; others use Value
         f = self._fields(MIG.THEFT)
         summed = {k for k, x in f.items() if (x.field_config or {}).get('sum_value')}
@@ -155,6 +175,7 @@ class StolenPropertyByTypeTests(TestCase):
         self.assertIn('Vehicle Theft', f['theft_stolen_value'].field_config['show_for_types'])
 
     def test_theft_items_saved_per_row_and_loaded_back(self):
+        self._skip_if_theft_like_robbery()
         cat = CaseCategory.objects.filter(category_name__iexact='Theft').first() or \
             CaseCategory.objects.create(category_name='Theft', category_code='TEST_THEFT_BT')
         CategoryFieldTemplate.objects.get_or_create(
@@ -249,6 +270,15 @@ class RecoveredPropertyTests(TestCase):
 
     def _fields(self, tmpl):
         return {f.field_key: f for f in FieldTemplateField.objects.filter(template__template_name=tmpl)}
+
+    def _theft_like_robbery(self):
+        """0270 (run first on CI) made Theft's list a copy of Robbery's."""
+        return FieldTemplateField.objects.filter(
+            field_key='theft_types', options_source='/api/options/theft_property_types/').exists()
+
+    def _skip_if_theft_like_robbery(self):
+        if self._theft_like_robbery():
+            self.skipTest("Theft's old per-type fields: replaced by 0270 (see its own tests)")
 
     def test_recovery_fields_are_item_fields(self):
         for tmpl, lst, fields in ((MIG.THEFT, MIG.T_LIST, RECOVERY.THEFT_RECOVERY),

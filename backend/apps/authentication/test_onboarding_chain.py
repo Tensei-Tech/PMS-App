@@ -194,8 +194,10 @@ class OnboardingChainTests(SecurityTestBase):
     def test_station_head_creates_only_inside_their_station(self):
         head = _officer('station_head', station='Shirdi Police Station', district='Ahilyanagar',
                         division='Shirdi Sub-Division')
-        self._onboard(head, role_id='officer', station_name='Shirdi Police Station')
-        self._refused(head, role_id='officer', station_name='Rahata Police Station')
+        # A Station Head creates ASI / HC / NPC / PC ranks (see
+        # test_station_creates_officers)
+        self._onboard(head, role_id='officer', station_name='Shirdi Police Station', designation='PC')
+        self._refused(head, role_id='officer', station_name='Rahata Police Station', designation='PC')
 
     def test_state_admin_creates_only_in_their_state(self):
         self.assertIn('state', self._refused(self.state_admin, role_id='district_admin', state_code='GJ',

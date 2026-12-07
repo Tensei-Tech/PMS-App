@@ -109,7 +109,6 @@ import '../widgets/my_cases_module_selector.dart';
 import '../widgets/view_case_card.dart';
 import 'about_app_screen.dart';
 import 'absconded_hub_screen.dart';
-import 'add_members_screen.dart';
 import 'admin_panel_screen.dart';
 import 'analytics_performance_screen.dart';
 import 'app_settings_screen.dart';
@@ -130,7 +129,6 @@ import '../widgets/dynamic_form/dynamic_form_screen.dart';
 import '../widgets/logout_confirm_dialog.dart';
 // Navigation targets for Hamburger Menu
 import 'profile_screen.dart';
-import 'station_access_grants_screen.dart';
 
 /// SVG icons that dashboard_tiles rows name (icon_type 'asset'), by label.
 final Map<String, String> _dashboardTileSvgByLabel = {};
@@ -1810,8 +1808,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                     const Divider(height: 1),
                   ],
-                  // ── Switch Policestation (senior officers only) ──
-                  if (SeniorOfficerRoles.canSwitchLocation(
+                  // ── Switch Policestation (CP / SP level only) ──
+                  if (SeniorOfficerRoles.showsStationSwitcher(
                       auth.designation)) ...[
                     Material(
                       color: Colors.transparent,
@@ -1908,31 +1906,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ),
                     ),
                   ],
-                  if (TransferRequestRoles.isPiOrApi(auth.designation)) ...[
-                    _drawerItem(
-                      Icons.dashboard_customize_rounded,
-                      MenuLocalizations.get(lang, 'accessGrants'),
-                      () => Navigator.push(
-                        context,
-                        AppTheme.fadeSlideRoute(
-                          page: const StationAccessGrantsScreen(),
-                        ),
-                      ),
-                    ),
-                    const Divider(height: 1),
-                  ],
-                  if (TransferRequestRoles.canAssignOfficers(auth.designation))
-                    _drawerItem(
-                      Icons.person_add_rounded,
-                      MenuLocalizations.get(lang, 'assignOfficer'),
-                      () => Navigator.push(
-                        context,
-                        AppTheme.fadeSlideRoute(
-                            page: const AssignOfficerScreen()),
-                      ),
-                    ),
-                  if (TransferRequestRoles.canAssignOfficers(auth.designation))
-                    const Divider(height: 1),
                   if (MediaQuery.of(context).size.width <
                       Breakpoints.tablet) ...[
                     _drawerItem(
@@ -3185,19 +3158,6 @@ class _HomeTabState extends State<_HomeTab> {
             AppTheme.fadeSlideRoute(page: const PendingTransfersScreen())),
       ),
       (
-        title: 'Assign Officer',
-        subtext: 'Team & IO',
-        keywords: [
-          'assign officer',
-          'assign',
-          'officer assignment',
-          'add members'
-        ],
-        icon: Icons.person_add_rounded,
-        onTap: () => Navigator.push(context,
-            AppTheme.fadeSlideRoute(page: const AssignOfficerScreen())),
-      ),
-      (
         title: 'My Cases',
         subtext: 'Station Cases',
         keywords: ['my cases', 'assigned cases', 'station cases', 'cases tab'],
@@ -3265,19 +3225,6 @@ class _HomeTabState extends State<_HomeTab> {
         icon: Icons.info_rounded,
         onTap: () => Navigator.push(
             context, AppTheme.fadeSlideRoute(page: const AboutAppScreen())),
-      ),
-      (
-        title: 'Dashboard access grants',
-        subtext: 'Grants',
-        keywords: [
-          'dashboard access grants',
-          'access grants',
-          'station grants',
-          'grants'
-        ],
-        icon: Icons.dashboard_customize_rounded,
-        onTap: () => Navigator.push(context,
-            AppTheme.fadeSlideRoute(page: const StationAccessGrantsScreen())),
       ),
       (
         title: 'Profile',

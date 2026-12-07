@@ -160,8 +160,22 @@ class _MajorMinorAgeFieldState extends State<MajorMinorAgeField> {
   }
 }
 
+/// The religions every Religion box offers (the forms' field_config
+/// 'choices' hold the same list)
+const kReligionChoices = [
+  'Hindu',
+  'Muslim',
+  'Christian',
+  'Sikh',
+  'Buddhist',
+  'Jain',
+  'Other',
+];
+
 /// A plain dropdown whose last choice ([otherLabel]) turns the same box into
 /// a text box; left empty, the dropdown comes back. The text is what is saved.
+/// When the choices hold their own "Other", that one opens the text box and
+/// no second "Other (type)" is added.
 class PickOrTypeField extends StatefulWidget {
   final TextEditingController controller;
   final String label;
@@ -215,6 +229,11 @@ class _PickOrTypeFieldState extends State<PickOrTypeField> {
     widget.onChanged?.call(v);
   }
 
+  /// The choice that opens the text box: the list's own "Other", if any
+  String get _typeChoice =>
+      widget.choices.firstWhere((c) => c.trim().toLowerCase() == 'other',
+          orElse: () => widget.otherLabel);
+
   String? _validate(String? v) => widget.isRequired && (v ?? '').trim().isEmpty
       ? '${widget.label} is required'
       : null;
@@ -250,12 +269,12 @@ class _PickOrTypeFieldState extends State<PickOrTypeField> {
       hint: Text('Select ${widget.label}',
           overflow: TextOverflow.ellipsis, style: widget.decoration.hintStyle),
       items: [
-        for (final c in [...widget.choices, widget.otherLabel])
+        for (final c in {...widget.choices, _typeChoice})
           DropdownMenuItem(
               value: c, child: Text(c, overflow: TextOverflow.ellipsis)),
       ],
       onChanged: (v) {
-        final other = v == widget.otherLabel;
+        final other = v == _typeChoice;
         _set(other ? '' : v ?? '');
         setState(() => _typing = other);
       },
