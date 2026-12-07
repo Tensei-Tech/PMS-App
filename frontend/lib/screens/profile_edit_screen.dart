@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
 import '../theme/app_theme.dart';
+import '../widgets/modern_page_shell.dart';
 
 class ProfileEditScreen extends StatefulWidget {
   const ProfileEditScreen({super.key});
@@ -79,77 +80,78 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.lightBg,
-      appBar: AppBar(
-        title: Text(
-          'Edit Profile',
-          style: GoogleFonts.poppins(
-            fontWeight: FontWeight.w700,
-            color: AppColors.navyDark,
-          ),
-        ),
-        backgroundColor: Colors.white,
-        elevation: 0,
-        iconTheme: const IconThemeData(color: AppColors.navyDark),
-        actions: [
-          if (!_isLoading)
-            TextButton(
-              onPressed: _handleSave,
-              child: Text(
-                'Save',
-                style: GoogleFonts.poppins(
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.navyMid,
-                ),
-              ),
+    return ModernPageShell(
+      title: 'Edit Profile',
+      heroTitle: 'Update Officer Profile',
+      heroSubtitle:
+          'Keep your full name, contact number, and designation accurate',
+      heroIcon: Icons.manage_accounts_rounded,
+      maxWidth: 680,
+      child: Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+          boxShadow: [
+            BoxShadow(
+              color: AppColors.navyDark.withValues(alpha: 0.04),
+              blurRadius: 10,
+              offset: const Offset(0, 3),
             ),
-        ],
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(AppSpacing.lg),
+          ],
+        ),
         child: Form(
           key: _formKey,
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _buildFieldLabel('Full Name'),
+              _buildFieldLabel('Full Name *'),
               _buildTextField(
                 controller: _nameCtrl,
-                icon: Icons.person_rounded,
+                icon: Icons.person_outline_rounded,
                 hint: 'Enter your full name',
+                autofillHints: const [AutofillHints.name],
+                textInputAction: TextInputAction.next,
                 validator: (v) =>
-                    v == null || v.isEmpty ? 'Name is required' : null,
+                    v == null || v.trim().isEmpty ? 'Name is required' : null,
               ),
-              const SizedBox(height: AppSpacing.lg),
-              _buildFieldLabel('Phone Number'),
+              const SizedBox(height: 18),
+              _buildFieldLabel('Phone Number *'),
               _buildTextField(
                 controller: _phoneCtrl,
-                icon: Icons.phone_rounded,
+                icon: Icons.phone_android_rounded,
                 hint: 'Enter your phone number',
                 keyboardType: TextInputType.phone,
-                validator: (v) =>
-                    v == null || v.isEmpty ? 'Phone number is required' : null,
+                autofillHints: const [AutofillHints.telephoneNumber],
+                textInputAction: TextInputAction.next,
+                validator: (v) => v == null || v.trim().isEmpty
+                    ? 'Phone number is required'
+                    : null,
               ),
-              const SizedBox(height: AppSpacing.lg),
-              _buildFieldLabel('Designation'),
+              const SizedBox(height: 18),
+              _buildFieldLabel('Designation *'),
               _buildTextField(
                 controller: _designationCtrl,
-                icon: Icons.badge_rounded,
+                icon: Icons.badge_outlined,
                 hint: 'Enter your designation',
-                validator: (v) =>
-                    v == null || v.isEmpty ? 'Designation is required' : null,
+                textInputAction: TextInputAction.done,
+                onFieldSubmitted: (_) {
+                  if (!_isLoading) _handleSave();
+                },
+                validator: (v) => v == null || v.trim().isEmpty
+                    ? 'Designation is required'
+                    : null,
               ),
-              const SizedBox(height: 40),
+              const SizedBox(height: 24),
               SizedBox(
-                width: double.infinity,
-                height: 52,
-                child: ElevatedButton(
+                height: 48,
+                child: FilledButton(
                   onPressed: _isLoading ? null : _handleSave,
-                  style: ElevatedButton.styleFrom(
+                  style: FilledButton.styleFrom(
                     backgroundColor: AppColors.navyMid,
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(AppRadius.md),
+                      borderRadius: BorderRadius.circular(12),
                     ),
                     elevation: 0,
                   ),
@@ -165,8 +167,8 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
                       : Text(
                           'Save Changes',
                           style: GoogleFonts.poppins(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w600,
                             color: Colors.white,
                           ),
                         ),
@@ -181,13 +183,13 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
 
   Widget _buildFieldLabel(String label) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8, left: 4),
+      padding: const EdgeInsets.only(bottom: 8, left: 2),
       child: Text(
         label.toUpperCase(),
         style: GoogleFonts.poppins(
           fontSize: 11,
           fontWeight: FontWeight.w700,
-          letterSpacing: 1.1,
+          letterSpacing: 0.9,
           color: AppColors.lightSubText,
         ),
       ),
@@ -199,32 +201,50 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
     required IconData icon,
     required String hint,
     TextInputType? keyboardType,
+    Iterable<String>? autofillHints,
+    TextInputAction? textInputAction,
+    ValueChanged<String>? onFieldSubmitted,
     String? Function(String?)? validator,
   }) {
     return TextFormField(
       controller: controller,
       keyboardType: keyboardType,
+      autofillHints: autofillHints,
+      textInputAction: textInputAction,
+      onFieldSubmitted: onFieldSubmitted,
       validator: validator,
-      style: GoogleFonts.poppins(fontSize: 14, color: AppColors.lightText),
+      style: GoogleFonts.poppins(fontSize: 14, color: AppColors.navyDark),
       decoration: InputDecoration(
-        prefixIcon: Icon(icon, color: AppColors.goldPrimary, size: 20),
+        prefixIcon: Icon(icon, color: AppColors.navyMid, size: 20),
         hintText: hint,
+        hintStyle: GoogleFonts.poppins(
+          fontSize: 13,
+          color: AppColors.lightSubText,
+        ),
         filled: true,
-        fillColor: Colors.white,
+        fillColor: const Color(0xFFF8FAFC),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          borderSide: const BorderSide(color: AppColors.lightBorder),
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          borderSide: const BorderSide(color: AppColors.lightBorder),
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppRadius.md),
+          borderRadius: BorderRadius.circular(12),
           borderSide: const BorderSide(color: AppColors.navyMid, width: 1.5),
         ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: AppColors.dangerRed),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: AppColors.dangerRed, width: 1.5),
+        ),
         contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
+          horizontal: 14,
           vertical: 14,
         ),
       ),

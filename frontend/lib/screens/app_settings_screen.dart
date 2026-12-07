@@ -8,6 +8,7 @@ import '../providers/settings_provider.dart';
 import '../theme/app_theme.dart';
 import '../l10n/app_localizations.dart';
 import '../widgets/settings_widgets.dart';
+import '../widgets/modern_page_shell.dart';
 
 class AppSettingsScreen extends StatefulWidget {
   const AppSettingsScreen({super.key});
@@ -22,167 +23,87 @@ class _AppSettingsScreenState extends State<AppSettingsScreen> {
     final l10n = AppLocalizations.of(context)!;
     final settings = context.watch<SettingsProvider>();
 
-    return Scaffold(
-      backgroundColor: AppColors.lightBg,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        title: Text(
-          l10n.appSettings,
-          style: GoogleFonts.poppins(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: AppColors.navyDark,
-          ),
-        ),
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.navyDark),
-          onPressed: () => Navigator.pop(context),
-        ),
-      ),
-      body: Column(
+    final isWide = MediaQuery.of(context).size.width >= 760;
+
+    return ModernPageShell(
+      title: l10n.appSettings,
+      heroTitle: 'App Configuration & Preferences',
+      heroSubtitle:
+          'Customize font sizing, system localization, and interface preferences',
+      heroIcon: Icons.tune_rounded,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _buildHeroHeaderBanner(),
-          Expanded(
-            child: SingleChildScrollView(
-              physics: const BouncingScrollPhysics(),
-              padding: const EdgeInsets.only(
-                top: AppSpacing.lg,
-                bottom: AppSpacing.xxl,
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 680),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+          if (isWide)
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: SettingsSectionCard(
+                      title: l10n.appTitle,
+                      icon: Icons.text_fields_rounded,
+                      accent: AppColors.navyMid,
                       children: [
-                        SettingsSectionCard(
-                          title: l10n.appTitle,
-                          icon: Icons.text_fields_rounded,
-                          accent: AppColors.navyMid,
-                          children: [
-                            SettingsListTile(
-                              title: l10n.fontSize,
-                              value: _fontSizeLabel(settings.fontSize),
-                              icon: Icons.format_size_rounded,
-                              onTap: () =>
-                                  _showFontSizePicker(context, settings),
-                            ),
-                          ],
+                        SettingsListTile(
+                          title: l10n.fontSize,
+                          value: _fontSizeLabel(settings.fontSize),
+                          icon: Icons.format_size_rounded,
+                          onTap: () => _showFontSizePicker(context, settings),
                         ),
-                        const SizedBox(height: AppSpacing.lg),
-                        SettingsSectionCard(
-                          title: l10n.appLanguage,
-                          icon: Icons.language_rounded,
-                          accent: AppColors.cyanDark,
-                          children: [
-                            SettingsListTile(
-                              title: l10n.appLanguage,
-                              value: settings.language,
-                              icon: Icons.translate_rounded,
-                              onTap: () =>
-                                  _showLanguagePicker(context, settings),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: AppSpacing.lg),
-                        _buildSystemInfoCard(),
                       ],
                     ),
                   ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHeroHeaderBanner() {
-    return Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        gradient: AppColors.primaryGradient,
-        borderRadius: const BorderRadius.only(
-          bottomLeft: Radius.circular(AppRadius.lg),
-          bottomRight: Radius.circular(AppRadius.lg),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.navyDark.withValues(alpha: 0.2),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Positioned(
-            right: -20,
-            top: -20,
-            child: Container(
-              width: 100,
-              height: 100,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.white.withValues(alpha: 0.04),
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(
-              vertical: AppSpacing.md,
-              horizontal: AppSpacing.md,
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.12),
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: AppColors.goldPrimary.withValues(alpha: 0.5),
-                      width: 1.5,
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: SettingsSectionCard(
+                      title: l10n.appLanguage,
+                      icon: Icons.language_rounded,
+                      accent: AppColors.cyanDark,
+                      children: [
+                        SettingsListTile(
+                          title: l10n.appLanguage,
+                          value: settings.language,
+                          icon: Icons.translate_rounded,
+                          onTap: () => _showLanguagePicker(context, settings),
+                        ),
+                      ],
                     ),
                   ),
-                  child: const Icon(
-                    Icons.tune_rounded,
-                    color: AppColors.goldPrimary,
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'App Configuration & Preferences',
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.poppins(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                    letterSpacing: 0.2,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'Customize font sizing, system localization, and interface preferences',
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.poppins(
-                    fontSize: 11.5,
-                    color: Colors.white.withValues(alpha: 0.8),
-                  ),
+                ],
+              ),
+            )
+          else ...[
+            SettingsSectionCard(
+              title: l10n.appTitle,
+              icon: Icons.text_fields_rounded,
+              accent: AppColors.navyMid,
+              children: [
+                SettingsListTile(
+                  title: l10n.fontSize,
+                  value: _fontSizeLabel(settings.fontSize),
+                  icon: Icons.format_size_rounded,
+                  onTap: () => _showFontSizePicker(context, settings),
                 ),
               ],
             ),
-          ),
+            const SizedBox(height: 16),
+            SettingsSectionCard(
+              title: l10n.appLanguage,
+              icon: Icons.language_rounded,
+              accent: AppColors.cyanDark,
+              children: [
+                SettingsListTile(
+                  title: l10n.appLanguage,
+                  value: settings.language,
+                  icon: Icons.translate_rounded,
+                  onTap: () => _showLanguagePicker(context, settings),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 16),
+          _buildSystemInfoCard(),
         ],
       ),
     );

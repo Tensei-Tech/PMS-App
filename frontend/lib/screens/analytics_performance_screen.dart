@@ -7,6 +7,7 @@ import '../providers/auth_provider.dart';
 import '../services/firestore_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/app_constants.dart';
+import '../widgets/modern_page_shell.dart';
 import '../widgets/send_reminder_dialog.dart';
 import 'module_record_detail_screen.dart';
 
@@ -38,53 +39,31 @@ class _AnalyticsPerformanceScreenState
         auth.isAdmin;
 
     final activeStation = auth.activeStation;
+    final stationSubtitle =
+        '${auth.designation.toUpperCase()} Executive Monitoring · ${activeStation.isNotEmpty ? activeStation : "City-wide"}';
 
-    return Scaffold(
-      backgroundColor: AppColors.lightBg,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        surfaceTintColor: Colors.transparent,
-        leading: IconButton(
-          onPressed: () => Navigator.pop(context),
-          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.navyDark),
-        ),
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Crime Analytics & Performance',
-              style: GoogleFonts.poppins(
-                fontSize: 16.5,
-                fontWeight: FontWeight.w700,
-                color: AppColors.navyDark,
-              ),
-            ),
-            Text(
-              '${auth.designation.toUpperCase()} Executive Monitoring · ${activeStation.isNotEmpty ? activeStation : "City-wide"}',
-              style: GoogleFonts.poppins(
-                fontSize: 11.5,
-                color: AppColors.lightSubText,
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          // Time filter dropdown
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
+    return ModernPageShell(
+      title: 'Crime Analytics & Performance',
+      heroTitle: 'Crime Analytics & Performance',
+      heroSubtitle: stationSubtitle,
+      heroIcon: Icons.analytics_rounded,
+      maxWidth: 1040,
+      appBarActions: [
+        Padding(
+          padding: const EdgeInsets.only(right: 12),
+          child: Center(
             child: DropdownButtonHideUnderline(
               child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
+                height: 36,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
                 decoration: BoxDecoration(
-                  color: AppColors.navyMid.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(AppRadius.md),
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
                 ),
                 child: DropdownButton<String>(
                   value: _selectedTimeFilter,
+                  isDense: true,
                   icon: const Icon(
                     Icons.keyboard_arrow_down_rounded,
                     size: 18,
@@ -96,6 +75,7 @@ class _AnalyticsPerformanceScreenState
                     color: AppColors.navyDark,
                   ),
                   dropdownColor: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
                   items: _timeFilters
                       .map((t) => DropdownMenuItem(value: t, child: Text(t)))
                       .toList(),
@@ -106,13 +86,21 @@ class _AnalyticsPerformanceScreenState
               ),
             ),
           ),
-        ],
-      ),
-      body: StreamBuilder<List<ModuleRecord>>(
+        ),
+      ],
+      child: StreamBuilder<List<ModuleRecord>>(
         stream: _firestore.getStationCasesStream(activeStation),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+            return Container(
+              padding: const EdgeInsets.symmetric(vertical: 48),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: const Center(child: CircularProgressIndicator()),
+            );
           }
 
           final allRecords = snapshot.data ?? [];
@@ -140,41 +128,54 @@ class _AnalyticsPerformanceScreenState
               ? ((disposedCases.length / totalCases) * 100).toStringAsFixed(1)
               : '0.0';
 
-          return SingleChildScrollView(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // ── KPI Summary Cards ──────────────────────────────────────
-                _buildKpiRow(
-                  total: totalCases,
-                  pending: pendingCases.length,
-                  disposed: disposedCases.length,
-                  rate: disposalRate,
-                ),
-                const SizedBox(height: 20),
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildKpiRow(
+                total: totalCases,
+                pending: pendingCases.length,
+                disposed: disposedCases.length,
+              ),
+              const SizedBox(height: 16),
+              _buildEfficiencyCard(
+                total: totalCases,
+                disposed: disposedCases.length,
+                rateStr: disposalRate,
+              ),
+              const SizedBox(height: 16),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final isWide = constraints.maxWidth >= 760;
+                  final categoryCard = _buildCategoryBreakdown(filteredRecords);
+                  final ioCard = _buildIoPerformanceSection(
+                    context,
+                    pendingCases: pendingCases,
+                    isSenior: isSenior,
+                  );
 
-                // ── Disposal Efficiency Rate Gauge ─────────────────────────
-                _buildEfficiencyCard(
-                  total: totalCases,
-                  disposed: disposedCases.length,
-                  rateStr: disposalRate,
-                ),
-                const SizedBox(height: 20),
+                  if (isWide) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: categoryCard),
+                        const SizedBox(width: 16),
+                        Expanded(child: ioCard),
+                      ],
+                    );
+                  }
 
-                // ── Crime Breakdown by Category ────────────────────────────
-                _buildCategoryBreakdown(filteredRecords),
-                const SizedBox(height: 20),
-
-                // ── Investigating Officer (IO) Workload & Pending Cases ────
-                _buildIoPerformanceSection(
-                  context,
-                  pendingCases: pendingCases,
-                  isSenior: isSenior,
-                ),
-                const SizedBox(height: 32),
-              ],
-            ),
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      categoryCard,
+                      const SizedBox(height: 16),
+                      ioCard,
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 16),
+            ],
           );
         },
       ),
@@ -204,40 +205,60 @@ class _AnalyticsPerformanceScreenState
     required int total,
     required int pending,
     required int disposed,
-    required String rate,
   }) {
-    return Row(
-      children: [
-        Expanded(
-          child: _buildMetricTile(
-            label: 'Total Crime',
-            value: '$total',
-            icon: Icons.folder_special_rounded,
-            color: AppColors.navyDark,
-            subtitle: 'Registered',
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: _buildMetricTile(
-            label: 'Pending',
-            value: '$pending',
-            icon: Icons.pending_actions_rounded,
-            color: AppColors.warningOrange,
-            subtitle: 'Under Investigation',
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: _buildMetricTile(
-            label: 'Disposed',
-            value: '$disposed',
-            icon: Icons.check_circle_outline_rounded,
-            color: AppColors.successGreen,
-            subtitle: 'Chargesheet/Court',
-          ),
-        ),
-      ],
+    final tiles = [
+      _buildMetricTile(
+        label: 'Total Crime',
+        value: '$total',
+        icon: Icons.folder_special_rounded,
+        color: AppColors.navyDark,
+        subtitle: 'Registered',
+      ),
+      _buildMetricTile(
+        label: 'Pending',
+        value: '$pending',
+        icon: Icons.pending_actions_rounded,
+        color: AppColors.warningOrange,
+        subtitle: 'Under Investigation',
+      ),
+      _buildMetricTile(
+        label: 'Disposed',
+        value: '$disposed',
+        icon: Icons.check_circle_outline_rounded,
+        color: AppColors.successGreen,
+        subtitle: 'Chargesheet/Court',
+      ),
+    ];
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth >= 560) {
+          return Row(
+            children: [
+              Expanded(child: tiles[0]),
+              const SizedBox(width: 14),
+              Expanded(child: tiles[1]),
+              const SizedBox(width: 14),
+              Expanded(child: tiles[2]),
+            ],
+          );
+        }
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            tiles[0],
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(child: tiles[1]),
+                const SizedBox(width: 10),
+                Expanded(child: tiles[2]),
+              ],
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -249,16 +270,16 @@ class _AnalyticsPerformanceScreenState
     required String subtitle,
   }) {
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(color: AppColors.lightBorder),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
+            color: AppColors.navyDark.withValues(alpha: 0.04),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
           ),
         ],
       ),
@@ -267,23 +288,31 @@ class _AnalyticsPerformanceScreenState
         children: [
           Row(
             children: [
-              Icon(icon, size: 18, color: color),
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, size: 19, color: color),
+              ),
               const Spacer(),
               Text(
                 value,
                 style: GoogleFonts.poppins(
-                  fontSize: 20,
+                  fontSize: 22,
                   fontWeight: FontWeight.w800,
                   color: color,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 10),
           Text(
             label,
             style: GoogleFonts.poppins(
-              fontSize: 12,
+              fontSize: 13,
               fontWeight: FontWeight.w700,
               color: AppColors.navyDark,
             ),
@@ -291,7 +320,7 @@ class _AnalyticsPerformanceScreenState
           Text(
             subtitle,
             style: GoogleFonts.poppins(
-              fontSize: 10,
+              fontSize: 11,
               color: AppColors.lightSubText,
             ),
           ),
@@ -306,22 +335,28 @@ class _AnalyticsPerformanceScreenState
     required String rateStr,
   }) {
     final rate = double.tryParse(rateStr) ?? 0.0;
-    final color = rate >= 70
-        ? AppColors.successGreen
-        : rate >= 40
-            ? AppColors.warningOrange
-            : AppColors.dangerRed;
+    final hasData = total > 0;
+    final color = !hasData
+        ? AppColors.navyMid
+        : rate >= 70
+            ? AppColors.successGreen
+            : rate >= 40
+                ? AppColors.warningOrange
+                : AppColors.dangerRed;
 
     return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(color: color.withValues(alpha: 0.3)),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color:
+              hasData ? color.withValues(alpha: 0.35) : const Color(0xFFE2E8F0),
+        ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 8,
+            color: AppColors.navyDark.withValues(alpha: 0.04),
+            blurRadius: 10,
             offset: const Offset(0, 3),
           ),
         ],
@@ -332,39 +367,42 @@ class _AnalyticsPerformanceScreenState
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Disposal & Clearance Rate',
-                    style: GoogleFonts.poppins(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.navyDark,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Disposal & Clearance Rate',
+                      style: GoogleFonts.poppins(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.navyDark,
+                      ),
                     ),
-                  ),
-                  Text(
-                    '$disposed of $total cases resolved',
-                    style: GoogleFonts.poppins(
-                      fontSize: 12,
-                      color: AppColors.lightSubText,
+                    Text(
+                      '$disposed of $total cases resolved',
+                      style: GoogleFonts.poppins(
+                        fontSize: 12,
+                        color: AppColors.lightSubText,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
+              const SizedBox(width: 12),
               Container(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
+                  horizontal: 12,
+                  vertical: 5,
                 ),
                 decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(AppRadius.full),
+                  color: color.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(20),
                 ),
                 child: Text(
                   '$rateStr%',
                   style: GoogleFonts.poppins(
-                    fontSize: 14,
+                    fontSize: 13.5,
                     fontWeight: FontWeight.w800,
                     color: color,
                   ),
@@ -372,13 +410,13 @@ class _AnalyticsPerformanceScreenState
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           ClipRRect(
             borderRadius: BorderRadius.circular(6),
             child: LinearProgressIndicator(
-              value: total > 0 ? disposed / total : 0.0,
+              value: hasData ? disposed / total : 0.0,
               minHeight: 10,
-              backgroundColor: AppColors.lightBg,
+              backgroundColor: const Color(0xFFF1F5F9),
               valueColor: AlwaysStoppedAnimation<Color>(color),
             ),
           ),
@@ -398,40 +436,77 @@ class _AnalyticsPerformanceScreenState
       ..sort((a, b) => b.value.compareTo(a.value));
 
     return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(color: AppColors.lightBorder),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.navyDark.withValues(alpha: 0.04),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(
-                Icons.pie_chart_rounded,
-                size: 18,
-                color: AppColors.navyDark,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                'Crime Category Distribution',
-                style: GoogleFonts.poppins(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: AppColors.navyMid.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.pie_chart_rounded,
+                  size: 19,
                   color: AppColors.navyDark,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Crime Category Distribution',
+                  style: GoogleFonts.poppins(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.navyDark,
+                  ),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 14),
           if (sortedEntries.isEmpty)
-            Text(
-              'No records found for the selected filter.',
-              style: GoogleFonts.poppins(
-                fontSize: 12,
-                color: AppColors.lightSubText,
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: Column(
+                children: [
+                  Icon(
+                    Icons.bar_chart_rounded,
+                    size: 28,
+                    color: AppColors.navyMid.withValues(alpha: 0.55),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'No records found for the selected filter.',
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.poppins(
+                      fontSize: 12.5,
+                      color: AppColors.lightSubText,
+                    ),
+                  ),
+                ],
               ),
             )
           else
@@ -500,23 +575,38 @@ class _AnalyticsPerformanceScreenState
     }
 
     return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(color: AppColors.lightBorder),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.navyDark.withValues(alpha: 0.04),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(
-                Icons.people_alt_rounded,
-                size: 18,
-                color: AppColors.navyDark,
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: AppColors.navyMid.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.people_alt_rounded,
+                  size: 19,
+                  color: AppColors.navyDark,
+                ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -524,7 +614,7 @@ class _AnalyticsPerformanceScreenState
                     Text(
                       'Investigating Officer (IO) Pendency',
                       style: GoogleFonts.poppins(
-                        fontSize: 14,
+                        fontSize: 15,
                         fontWeight: FontWeight.w700,
                         color: AppColors.navyDark,
                       ),
@@ -532,7 +622,7 @@ class _AnalyticsPerformanceScreenState
                     Text(
                       'Track workload and issue direct supervision reminders',
                       style: GoogleFonts.poppins(
-                        fontSize: 11,
+                        fontSize: 11.5,
                         color: AppColors.lightSubText,
                       ),
                     ),
@@ -543,11 +633,31 @@ class _AnalyticsPerformanceScreenState
           ),
           const SizedBox(height: 14),
           if (ioCases.isEmpty)
-            Text(
-              'No active pending cases.',
-              style: GoogleFonts.poppins(
-                fontSize: 12,
-                color: AppColors.lightSubText,
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: Column(
+                children: [
+                  Icon(
+                    Icons.task_alt_rounded,
+                    size: 28,
+                    color: AppColors.navyMid.withValues(alpha: 0.55),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'No active pending cases.',
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.poppins(
+                      fontSize: 12.5,
+                      color: AppColors.lightSubText,
+                    ),
+                  ),
+                ],
               ),
             )
           else
@@ -649,7 +759,10 @@ class _AnalyticsPerformanceScreenState
                                 ),
                                 tooltip: 'Send Reminder to IO',
                                 padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(),
+                                constraints: const BoxConstraints(
+                                  minWidth: 36,
+                                  minHeight: 36,
+                                ),
                                 onPressed: () {
                                   SendReminderDialog.show(context, c);
                                 },
