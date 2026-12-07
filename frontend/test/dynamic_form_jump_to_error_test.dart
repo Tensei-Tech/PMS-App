@@ -524,8 +524,6 @@ void main() {
       final gridBox =
           tester.getRect(find.byKey(const ValueKey('sec_Scrutiny')));
       expect(gridBox.height, lessThan(360));
-      final gridBox = tester.getRect(find.byKey(const ValueKey('sec_Scrutiny')));
-      expect(gridBox.height, lessThan(360));
     },
   );
 }
