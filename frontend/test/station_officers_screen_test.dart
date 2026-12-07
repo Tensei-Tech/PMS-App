@@ -1,0 +1,131 @@
+// Station Command Panel -> Station Officers: the officers the Station Head
+// created are listed with their status, the chips filter them, Approve
+// makes a pending officer Active, and the panel shows the card with a count.
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:khakhi_diary/providers/auth_provider.dart';
+import 'package:khakhi_diary/screens/station_admin_panel_screen.dart';
+import 'package:khakhi_diary/screens/station_officers_screen.dart';
+import 'package:khakhi_diary/services/api_service.dart';
+import 'package:provider/provider.dart';
+
+class _Head extends AuthProvider {
+  @override
+  String get designation => 'PI';
+  @override
+  String get roleId => 'station_head';
+  @override
+  String get stationName => 'Kamptee Police Station';
+  @override
+  String get stateCode => 'MH';
+}
+
+void main() {
+  setUpAll(() => GoogleFonts.config.allowRuntimeFetching = false);
+
+  Future<List<http.Request>> pump(WidgetTester tester, Widget home,
+      {List<Map<String, dynamic>>? officers}) async {
+    final requests = <http.Request>[];
+    final list = officers ??
+        [
+          {
+            'uid': 'u1',
+            'name': 'Ramesh Patil',
+            'designation': 'ASI',
+            'badge_number': '4521',
+            'phone': '9822011234',
+            'account_status': 'active',
+          },
+          {
+            'uid': 'u2',
+            'name': 'Sunita Kale',
+            'designation': 'HC',
+            'badge_number': '3310',
+            'phone': '9970045612',
+            'account_status': 'pending_approval',
+          },
+        ];
+    ApiService().setAuthToken('test-token');
+    ApiService.clientForTesting = MockClient((request) async {
+      requests.add(request);
+      final path = request.url.path;
+      if (path.contains('/officers/created-by-me/')) {
+        return http.Response(jsonEncode(list), 200,
+            headers: {'content-type': 'application/json'});
+      }
+      if (path.contains('/pending-approvals/')) {
+        return http.Response('[]', 200,
+            headers: {'content-type': 'application/json'});
+      }
+      return http.Response('{"message": "ok"}', 200,
+          headers: {'content-type': 'application/json'});
+    });
+    addTearDown(() => ApiService.clientForTesting = null);
+    tester.view.physicalSize = const Size(1366, 768);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(ChangeNotifierProvider<AuthProvider>.value(
+      value: _Head(),
+      child: MaterialApp(home: home),
+    ));
+    await tester.pumpAndSettle();
+    return requests;
+  }
+
+  testWidgets('lists created officers with status, count and filters',
+      (tester) async {
+    await pump(tester, const StationOfficersScreen());
+    expect(find.text('Kamptee Police Station'), findsOneWidget);
+    expect(find.text('Officers (2)'), findsOneWidget);
+    expect(find.text('Ramesh Patil'), findsOneWidget);
+    expect(find.text('ASI · Buckle 4521'), findsOneWidget);
+    expect(find.text('Active'), findsOneWidget);
+    expect(find.text('Pending approval'), findsOneWidget);
+    expect(find.text('Approve'), findsOneWidget);
+
+    await tester.tap(find.text('Pending 1'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ramesh Patil'), findsNothing);
+    expect(find.text('Sunita Kale'), findsOneWidget);
+
+    await tester.tap(find.text('Active 1'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ramesh Patil'), findsOneWidget);
+    expect(find.text('Sunita Kale'), findsNothing);
+  });
+
+  testWidgets('Approve makes a pending officer Active', (tester) async {
+    final requests = await pump(tester, const StationOfficersScreen());
+    await tester.tap(find.text('Approve'));
+    await tester.pumpAndSettle();
+    final approve = requests.where((r) => r.method == 'POST').toList();
+    expect(approve, hasLength(1));
+    expect(approve.single.url.path, contains('u2'));
+    expect(find.text('Approve'), findsNothing);
+    expect(find.text('Pending approval'), findsNothing);
+    expect(find.text('Active'), findsNWidgets(2));
+    expect(find.text('Active 2'), findsOneWidget);
+  });
+
+  testWidgets('no officers yet shows an empty state', (tester) async {
+    await pump(tester, const StationOfficersScreen(), officers: []);
+    expect(find.textContaining('You haven\'t created any officers yet'),
+        findsOneWidget);
+  });
+
+  testWidgets('panel has a Station Officers card with the count that opens it',
+      (tester) async {
+    await pump(tester, const StationAdminPanelScreen());
+    expect(find.text('Station Officers'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
+    await tester.tap(find.text('Station Officers'));
+    await tester.pumpAndSettle();
+    expect(find.byType(StationOfficersScreen), findsOneWidget);
+    expect(find.text('Officers (2)'), findsOneWidget);
+  });
+}

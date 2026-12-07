@@ -94,6 +94,9 @@ class ApiConfig {
   static String get appVersion => '$baseUrl/app-version/';
   static String get authPendingApprovals =>
       '$baseUrl/auth/notifications/pending-approvals/';
+  // Officers the logged-in Station Head created (Create Officers page)
+  static String get authStationCreatedOfficers =>
+      '$baseUrl/auth/officers/created-by-me/';
   static String authApproveRegistration(String uid) =>
       '$baseUrl/auth/users/$uid/approve-registration/';
 

@@ -10,8 +10,10 @@ import '../services/api_config.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/modern_page_shell.dart';
+import 'create_officers_screen.dart';
 import 'pending_approvals_screen.dart';
 import 'station_audit_log_screen.dart';
+import 'station_officers_screen.dart';
 
 class StationAdminPanelScreen extends StatefulWidget {
   const StationAdminPanelScreen({super.key});
@@ -25,12 +27,41 @@ class _StationAdminPanelScreenState extends State<StationAdminPanelScreen> {
   final ApiService _apiService = ApiService();
   int _pendingCount = 0;
   bool _isLoadingPending = false;
+  int? _officerCount;
 
   @override
   void initState() {
     super.initState();
     _fetchPendingCount();
+    _fetchOfficerCount();
   }
+
+  /// How many officers this Station Head created (Station Officers card).
+  Future<void> _fetchOfficerCount() async {
+    try {
+      final res = await _apiService.get(ApiConfig.authStationCreatedOfficers);
+      if (!mounted) return;
+      if (res.isSuccess && res.data is List) {
+        setState(() => _officerCount = (res.data as List).length);
+      }
+    } catch (_) {}
+  }
+
+  Widget _countBadge(int count, Color color) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Text(
+          '$count',
+          style: GoogleFonts.poppins(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            color: Colors.white,
+          ),
+        ),
+      );
 
   Future<void> _fetchPendingCount() async {
     if (!mounted) return;
@@ -63,7 +94,6 @@ class _StationAdminPanelScreenState extends State<StationAdminPanelScreen> {
       heroSubtitle:
           'Review and approve registration requests for Constables, PSIs, and station staff under your command.',
       heroIcon: Icons.local_police_rounded,
-      maxWidth: 760,
       heroTrailing: _pendingCount > 0
           ? Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -101,6 +131,43 @@ class _StationAdminPanelScreenState extends State<StationAdminPanelScreen> {
           ),
           LayoutBuilder(
             builder: (context, constraints) {
+              final isWide = constraints.maxWidth >= 720;
+              final createCard = _buildCommandCard(
+                title: 'Create Officers',
+                subtitle:
+                    'Add ASIs, Head Constables and Constables to $stationName.',
+                icon: Icons.person_add_alt_1_rounded,
+                iconColor: Colors.green.shade700,
+                onTap: () async {
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const CreateOfficersScreen(),
+                    ),
+                  );
+                  _fetchOfficerCount();
+                },
+              );
+
+              final officersCard = _buildCommandCard(
+                title: 'Station Officers',
+                subtitle: 'View the officers you created in $stationName.',
+                icon: Icons.groups_rounded,
+                iconColor: Colors.teal.shade700,
+                trailingBadge: (_officerCount ?? 0) > 0
+                    ? _countBadge(_officerCount!, Colors.teal.shade700)
+                    : null,
+                onTap: () async {
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const StationOfficersScreen(),
+                    ),
+                  );
+                  _fetchOfficerCount();
+                },
+              );
+
               final approvalsCard = _buildCommandCard(
                 title: 'Station Staff Approvals (Pending)',
                 subtitle:
@@ -163,9 +230,35 @@ class _StationAdminPanelScreenState extends State<StationAdminPanelScreen> {
                 },
               );
 
+              Widget pair(Widget a, Widget b) => IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(child: a),
+                        const SizedBox(width: 16),
+                        Expanded(child: b),
+                      ],
+                    ),
+                  );
+
+              if (isWide) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    pair(createCard, officersCard),
+                    const SizedBox(height: 16),
+                    pair(approvalsCard, auditCard),
+                  ],
+                );
+              }
+
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  createCard,
+                  const SizedBox(height: 12),
+                  officersCard,
+                  const SizedBox(height: 12),
                   approvalsCard,
                   const SizedBox(height: 12),
                   auditCard,

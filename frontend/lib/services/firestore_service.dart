@@ -70,15 +70,6 @@ class FirestoreService {
 
   Future<void> saveWanted(Map<String, dynamic> wantedData) async {}
 
-  Future<UserModel?> findFloatingUserByEmailOrPhone(String query) async => null;
-
-  Future<void> assignFloatingUserToStation({
-    required String uid,
-    required String stationName,
-    required String district,
-    required String stationAddress,
-  }) async {}
-
   Future<List<UserModel>> getUsersAtStation(String stationName) async => [];
 
   Future<List<String>> getPoliceStationNames() async => getAllStationNames();

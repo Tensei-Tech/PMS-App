@@ -7,8 +7,6 @@ import '../utils/app_constants.dart';
 import 'profile_edit_screen.dart';
 import 'transfer_request_screen.dart';
 import 'pending_transfers_screen.dart';
-import 'station_access_grants_screen.dart';
-import 'add_members_screen.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
@@ -126,9 +124,7 @@ class ProfileScreen extends StatelessWidget {
 
   bool _hasActions(AuthProvider auth) {
     return TransferRequestRoles.canSubmitTransferRequest(auth.designation) ||
-        TransferRequestRoles.canApproveTransfers(auth.designation) ||
-        TransferRequestRoles.isPiOrApi(auth.designation) ||
-        TransferRequestRoles.canAssignOfficers(auth.designation);
+        TransferRequestRoles.canApproveTransfers(auth.designation);
   }
 
   Widget _buildHeroHeader(
@@ -466,38 +462,6 @@ class ProfileScreen extends StatelessWidget {
                 AppTheme.fadeSlideRoute(
                   page: const PendingTransfersScreen(),
                 ),
-              ),
-            ),
-          ],
-          if (TransferRequestRoles.isPiOrApi(auth.designation)) ...[
-            _buildDivider(),
-            _buildActionTile(
-              context,
-              title: 'Dashboard Access Grants',
-              subtitle: 'Manage station dashboard permissions',
-              icon: Icons.dashboard_customize_rounded,
-              iconColor: AppColors.navyMid,
-              iconBg: AppColors.navyMid.withValues(alpha: 0.1),
-              onTap: () => Navigator.push(
-                context,
-                AppTheme.fadeSlideRoute(
-                  page: const StationAccessGrantsScreen(),
-                ),
-              ),
-            ),
-          ],
-          if (TransferRequestRoles.canAssignOfficers(auth.designation)) ...[
-            _buildDivider(),
-            _buildActionTile(
-              context,
-              title: 'Assign Officer',
-              subtitle: 'Assign floating officers to station',
-              icon: Icons.person_add_alt_1_rounded,
-              iconColor: AppColors.successGreen,
-              iconBg: AppColors.successGreen.withValues(alpha: 0.12),
-              onTap: () => Navigator.push(
-                context,
-                AppTheme.fadeSlideRoute(page: const AssignOfficerScreen()),
               ),
             ),
           ],
