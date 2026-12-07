@@ -175,17 +175,4 @@ class CaseVisibility {
 
   static String chipPrefix(CaseVisibilityMode mode) =>
       'Showing: ${modeLabel(mode)}';
-
-  static bool showAskPiHint(CaseVisibilityMode mode) =>
-      mode == CaseVisibilityMode.ownCasesOnly;
-
-  /// Grant toggles apply only to ranks that default to own-cases-only.
-  static bool designationEligibleForGrant(String? designation) {
-    return resolveMode(
-          designation: designation ?? '',
-          stationCaseViewGranted: false,
-          isViewingOtherStation: false,
-        ) ==
-        CaseVisibilityMode.ownCasesOnly;
-  }
 }

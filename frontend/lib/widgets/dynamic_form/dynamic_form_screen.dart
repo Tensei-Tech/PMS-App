@@ -3660,6 +3660,13 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
 
   bool _isDynamicSectionEmpty(List<DynamicFieldDef> secFields) {
     for (final f in secFields) {
+      // A view of a list (Post Mortem, FSL / CA) has no value of its own: it
+      // shows its source list's rows
+      if (f.fieldConfig?['layout'] == 'part_of') {
+        final rows = _values[f.fieldConfig?['source']];
+        if (rows is List && rows.isNotEmpty) return false;
+        continue;
+      }
       final ctrl = _controllers[f.fieldKey];
       if (ctrl != null) {
         final txt = ctrl.text.trim();
@@ -4413,11 +4420,14 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       ['Scrutiny', 'Court Filing and Final Summary'],
     ];
 
-    // Extra sections drawn right after Complainant (Murder's deceased, post-
-    // mortem and panchnama), in this order; the other extra sections stay
-    // at the end of step 2
+    // Extra sections drawn right after Complainant (injured, deceased, post-
+    // mortem, FSL and Murder's panchnama), in this order; the other extra
+    // sections stay at the end of step 2
     const afterComplainant = [
+      'Injured Details',
       'Deceased Details',
+      'Post Mortem',
+      'FSL / CA',
       'Post-Mortem & FSL',
       'Inquest & Exhumation Panchnama',
     ];

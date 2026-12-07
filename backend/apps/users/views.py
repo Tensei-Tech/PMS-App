@@ -113,15 +113,6 @@ class OfficerProfileViewSet(viewsets.ModelViewSet):
             return Response(OfficerProfileSerializer(profile).data)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
-    @action(detail=True, methods=['patch'], permission_classes=[permissions.IsAuthenticated], url_path='grant-station-access')
-    def grant_station_access(self, request, pk=None):
-        """PI/API action to toggle station_case_view_granted for an officer."""
-        profile = self.get_object()
-        granted = request.data.get('station_case_view_granted', True)
-        profile.station_case_view_granted = granted
-        profile.save()
-        return Response(OfficerProfileSerializer(profile).data)
-
     @action(detail=False, methods=['get'], url_path='hierarchy-directory')
     def hierarchy_directory(self, request):
         """

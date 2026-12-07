@@ -18,7 +18,6 @@ class AppRoutes {
   static const String transferRequest = '/transfer/request';
   static const String pendingTransfers = '/transfer/pending';
   static const String transferStatus = '/transfer/status';
-  static const String stationAccessGrants = '/station/access-grants';
   static const String standaloneCategories = '/standalone-categories';
 }
 
@@ -262,6 +261,12 @@ class SeniorOfficerRoles {
   /// Returns true if [designation] is an SP-level (rural / district) role.
   static bool isSpLevel(String? designation) =>
       _inList(designation, spLevelDesignations);
+
+  /// Whether the sidebar shows "Switch Policestation": only CP- and
+  /// SP-level officers, who look after many stations. Station-level ranks
+  /// (PSI, API, PI, Sr. PI) work in their own station and do not get it.
+  static bool showsStationSwitcher(String? designation) =>
+      isCpLevel(designation) || isSpLevel(designation);
 
   /// Police unit type implied by a senior rank, or null for junior/shared ranks.
   ///
@@ -763,9 +768,4 @@ class TransferRequestRoles {
     }
     return false;
   }
-
-  /// PI/API or senior officer can assign floating users to a station.
-  static bool canAssignOfficers(String? designation) =>
-      isPiOrApi(designation) ||
-      SeniorOfficerRoles.canSwitchLocation(designation);
 }

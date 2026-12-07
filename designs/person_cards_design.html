@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>PMS — Injured and Deceased Person cards</title>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
+<style>
+*{box-sizing:border-box;margin:0;padding:0;font-family:'Poppins',sans-serif}
+body{background:#F0F4FF;color:#0D1B3E;width:1280px;padding:36px 40px 44px}
+.top{display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:22px}
+.top h1{font-size:22px;font-weight:700;color:#0D1B3E}
+.top p{font-size:13px;color:#546E7A;margin-top:4px}
+.legend{display:flex;gap:18px;font-size:12px;color:#546E7A}
+.legend span{display:flex;align-items:center;gap:6px}
+.sw{width:14px;height:14px;border-radius:4px;border:1.5px solid #78909C;background:#fff;display:inline-flex;align-items:center;justify-content:center}
+.sw.on{background:#1A237E;border-color:#1A237E;color:#fff;font-size:10px}
+.sw.off{opacity:.4}
+.block{margin-bottom:28px}
+.tabs{display:flex;gap:6px;padding-left:2px}
+.tab{font-size:13px;font-weight:500;padding:11px 20px;border-radius:12px 12px 0 0;background:#E7EBF2;color:#546E7A;border:1px solid #DDE3EC;border-bottom:none}
+.tab.on{background:#1A237E;color:#fff;font-weight:600;border-color:#1A237E}
+.panel{background:#fff;border:1px solid #CFD8DC;border-radius:0 14px 14px 14px;padding:14px;box-shadow:0 2px 10px rgba(13,27,62,.05)}
+.card{border:1px solid #CFD8DC;border-radius:12px;overflow:hidden}
+.card+.card{margin-top:12px}
+.ch{display:flex;align-items:center;gap:10px;height:44px;padding:0 10px 0 12px;background:#F5F7FF;border-bottom:1px solid #CFD8DC;border-left:3px solid #1A237E}
+.no{display:inline-flex;width:24px;height:24px;border-radius:50%;align-items:center;justify-content:center;font-size:11.5px;font-weight:600;background:#E8EAF6;color:#1A237E}
+.ch b{font-size:13.5px;font-weight:600;color:#1A237E}
+.ch .sp{flex:1}
+.addb{display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 14px;border-radius:7px;background:#1A237E;color:#fff;font-size:12.5px;font-weight:500}
+.del{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:7px;color:#D50000;font-size:19px}
+.body{padding:14px 16px 16px}
+.g{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px 18px;align-items:end}
+.f label{display:block;font-size:12px;font-weight:600;color:#0D1B3E;margin-bottom:6px;white-space:nowrap}
+.inp{height:44px;border:1px solid #CFD8DC;border-radius:10px;background:#fff;padding:0 14px;font-size:13.5px;color:#0D1B3E;display:flex;align-items:center;justify-content:space-between}
+.inp.ph{color:#90A4AE}
+.inp i{color:#1A237E;font-size:18px}
+.inp .chev{color:#546E7A;font-size:16px}
+.span3{grid-column:span 3}
+.tile{display:inline-flex;align-items:center;gap:10px;height:44px;padding:0 18px 0 12px;border:1px solid #CFD8DC;border-radius:10px;background:#fff;white-space:nowrap}
+.tile .box{width:20px;height:20px;border:1.5px solid #78909C;border-radius:4px;display:flex;align-items:center;justify-content:center;background:#fff;color:#fff;font-size:14px}
+.tile span.t{font-size:13.5px;font-weight:500;color:#0D1B3E}
+.tile.on{background:#F5F7FF;border-color:#1A237E}
+.tile.on .box{background:#1A237E;border-color:#1A237E}
+.tile.on span.t{color:#1A237E}
+.off{opacity:.38}
+.note{margin-top:10px;font-size:11.5px;color:#546E7A;display:flex;gap:16px}
+.note span{display:flex;align-items:center;gap:5px}
+.note i{color:#1A237E;font-size:14px}
+
+/* tick drawn with CSS (no icon font needed) */
+.ck{width:18px;height:18px;flex:0 0 18px;border:1.5px solid #78909C;border-radius:4px;background:#fff;position:relative;display:inline-block}
+.ck.on{background:#1A237E;border-color:#1A237E}
+.ck.on::after{content:"";position:absolute;left:5px;top:1.5px;width:5px;height:10px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.tl{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;color:#0D1B3E;margin-bottom:6px;white-space:nowrap}
+.tl.on{color:#1A237E}
+.inp.wait{background:#F7F9FB;color:#B0BEC5;border-style:dashed}
+.inp.wait i{color:#B0BEC5}
+.legend .ck{width:14px;height:14px;flex-basis:14px}
+.legend .ck.on::after{left:3.5px;top:.5px;width:4px;height:8px}
+</style>
+</head>
+<body>
+ <div class="top">
+  <div>
+   <h1>Injured and Deceased Person cards</h1>
+   <p>Robbery / Dacoity · four fields per line · each Yes / No is a tick in its date field's label</p>
+  </div>
+  <div class="legend">
+   <span><i class="ck on"></i>Ticked: date filled in</span>
+   <span><i class="ck"></i>Not ticked</span>
+   <span><span class="inp wait" style="height:16px;width:26px;padding:0;border-radius:4px"></span>Date waits for its tick</span>
+  </div>
+ </div>
+ <div class="block">
+  <div class="tabs"><span class="tab on">Injured Person Details</span><span class="tab">Deceased Person Details</span></div>
+  <div class="panel"><div class="card"><div class="ch"><span class="no">1</span><b>Injured Person</b><span class="sp"></span><span class="del"><i class="ti ti-trash"></i></span></div><div class="body"><div class="g"><div class="f"><label>Name</label><div class="inp">Ramesh Patil</div></div><div class="f"><label>Age</label><div class="inp">45</div></div><div class="f"><label>Gender</label><div class="inp">Male <i class="ti ti-chevron-down chev"></i></div></div><div class="f"><label>Mobile</label><div class="inp">98XXXXXX10</div></div><div class="f"><label>Aadhaar</label><div class="inp ph">XXXX XXXX XXXX</div></div><div class="f"><label>PAN</label><div class="inp ph">Enter PAN</div></div><div class="f"><div class="tl on"><i class="ck on"></i>Person Died?</div><div class="inp">28/10/2026 22:15 <i class="ti ti-clock"></i></div></div><div class="f"><div class="tl on"><i class="ck on"></i>Inquest Panchanama</div><div class="inp">29/10/2026 09:00 <i class="ti ti-clock"></i></div></div><div class="f"><div class="tl"><i class="ck"></i>Exhumation Panchanama</div><div class="inp wait">DD/MM/YYYY HH:mm <i class="ti ti-clock"></i></div></div></div></div></div><div class="card"><div class="ch"><span class="no">2</span><b>Injured Person</b><span class="sp"></span><span class="addb"><i class="ti ti-plus"></i>Add</span><span class="del"><i class="ti ti-trash"></i></span></div><div class="body"><div class="g"><div class="f"><label>Name</label><div class="inp">Suman Patil</div></div><div class="f"><label>Age</label><div class="inp">40</div></div><div class="f"><label>Gender</label><div class="inp">Female <i class="ti ti-chevron-down chev"></i></div></div><div class="f"><label>Mobile</label><div class="inp">98XXXXXX21</div></div><div class="f"><label>Aadhaar</label><div class="inp ph">XXXX XXXX XXXX</div></div><div class="f"><label>PAN</label><div class="inp ph">Enter PAN</div></div><div class="f"><div class="tl"><i class="ck"></i>Person Died?</div><div class="inp wait">DD/MM/YYYY HH:mm <i class="ti ti-clock"></i></div></div></div></div></div>
+   <div class="note"><span><i class="ti ti-info-circle"></i>Inquest and Exhumation open only when Person Died? is ticked</span><span><i class="ti ti-plus"></i>Add sits on the last card</span></div>
+  </div>
+ </div>
+ <div class="block">
+  <div class="tabs"><span class="tab">Injured Person Details</span><span class="tab on">Deceased Person Details</span></div>
+  <div class="panel"><div class="card"><div class="ch"><span class="no">1</span><b>Deceased Person</b><span class="sp"></span><span class="addb"><i class="ti ti-plus"></i>Add</span><span class="del"><i class="ti ti-trash"></i></span></div><div class="body"><div class="g"><div class="f"><label>Name</label><div class="inp">Ramesh Patil</div></div><div class="f"><label>Age</label><div class="inp">45</div></div><div class="f"><label>Gender</label><div class="inp">Male <i class="ti ti-chevron-down chev"></i></div></div><div class="f"><label>Mobile</label><div class="inp">98XXXXXX10</div></div><div class="f"><label>Aadhaar</label><div class="inp ph">XXXX XXXX XXXX</div></div><div class="f"><label>PAN</label><div class="inp ph">Enter PAN</div></div><div class="f"><label>Religion</label><div class="inp">Hindu</div></div><div class="f"><label>Caste</label><div class="inp ph">Enter Caste</div></div><div class="f"><label>Occupation</label><div class="inp">Shopkeeper</div></div><div class="f span3"><label>Address</label><div class="inp">Main Road, Wardha <i class="ti ti-map-pin"></i></div></div><div class="f"><div class="tl on"><i class="ck on"></i>Postmortem</div><div class="inp">29/10/2026 11:30 <i class="ti ti-clock"></i></div></div><div class="f"><div class="tl on"><i class="ck on"></i>Report Sent</div><div class="inp">29/10/2026 16:00 <i class="ti ti-clock"></i></div></div><div class="f"><div class="tl on"><i class="ck on"></i>Viscera Sent to FSL</div><div class="inp">30/10/2026 10:00 <i class="ti ti-clock"></i></div></div><div class="f"><div class="tl"><i class="ck"></i>FSL Report Received</div><div class="inp wait">DD/MM/YYYY HH:mm <i class="ti ti-clock"></i></div></div></div></div></div>
+   <div class="note"><span><i class="ti ti-info-circle"></i>Report Sent and Viscera open after Postmortem; FSL Report after Viscera</span><span><i class="ti ti-clock"></i>Date and time are one field</span></div>
+  </div>
+ </div>
+</body>
+</html>

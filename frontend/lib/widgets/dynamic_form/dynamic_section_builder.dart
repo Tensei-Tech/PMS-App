@@ -791,7 +791,7 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
                                   color: AppColors.navyDark,
                                 ),
                               ),
-                              const SizedBox(height: 8),
+                              const SizedBox(height: 3),
                               if (row)
                                 Row(
                                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -809,7 +809,8 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
                                         top: i > 0 ? rowSpacing : 0),
                                     child: steps[i],
                                   ),
-                              const SizedBox(height: 14),
+                              // Close together: the card fits one screen
+                              const SizedBox(height: 6),
                               const Divider(
                                   height: 1, color: AppColors.lightBorder),
                             ],
@@ -1142,7 +1143,7 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
                               prevFull = false;
                               items.add(
                                 Padding(
-                                  padding: const EdgeInsets.only(bottom: 14),
+                                  padding: const EdgeInsets.only(bottom: 6),
                                   child: stepsLine(f),
                                 ),
                               );
@@ -1159,6 +1160,9 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
                                 run.add(fields[++fi]);
                               }
                               flushPair();
+                              // No empty space under the last line
+                              final below =
+                                  fi + 1 < fields.length ? rowSpacing : 0.0;
                               prevSharedCount = null;
                               prevFull = false;
                               final per = constraints.maxWidth >= 700 ? 4 : 2;
@@ -1168,8 +1172,7 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
                                   !widget.readOnly) {
                                 items.add(
                                   Padding(
-                                    padding:
-                                        EdgeInsets.only(bottom: rowSpacing),
+                                    padding: EdgeInsets.only(bottom: below),
                                     child: Row(
                                       children: [
                                         SizedBox(
@@ -1198,8 +1201,10 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
                               for (var s = 0; s < run.length; s += per) {
                                 items.add(
                                   Padding(
-                                    padding:
-                                        EdgeInsets.only(bottom: rowSpacing),
+                                    padding: EdgeInsets.only(
+                                        bottom: s + per < run.length
+                                            ? rowSpacing
+                                            : below),
                                     child: Row(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
