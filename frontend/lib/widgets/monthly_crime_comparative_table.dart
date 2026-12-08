@@ -344,91 +344,6 @@ class _MonthlyCrimeComparativeTableState
     );
   }
 
- feat/deceased-and-post-mortem-fields
-  Future<void> _fetchAndOpenCaseDetail(
-    String caseId,
-    Map<String, dynamic>? preloadedData,
-  ) async {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (loadCtx) => Center(
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.12),
-                blurRadius: 18,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(
-                width: 24,
-                height: 24,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.5,
-                  color: AppColors.navyMid,
-                ),
-              ),
-              const SizedBox(width: 16),
-              Text(
-                'Fetching complete case detail from database...',
-                style: GoogleFonts.poppins(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.navyDark,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-
-    try {
-      // Dynamic fetch directly from database backend
-      final fullCaseData = await BackendCaseService().fetchCaseById(caseId);
-
-      if (!mounted) return;
-      Navigator.of(context, rootNavigator: true)
-          .pop(); // dismiss loading dialog
-
-      final recordMap = fullCaseData ?? preloadedData;
-      if (recordMap != null) {
-        final record = ModuleRecord.fromMap(recordMap, caseId);
-        openCaseDetail(context, record);
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content:
-                Text('Could not fetch details for this case from database.'),
-            backgroundColor: AppColors.dangerRed,
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        Navigator.of(context, rootNavigator: true)
-            .pop(); // dismiss loading dialog
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error loading case detail: $e'),
-            backgroundColor: AppColors.dangerRed,
-          ),
-        );
-      }
-    }
-  }
-
-=======
- dev
   static pw.Widget _pdfHeaderCell(String text) {
     return pw.Padding(
       padding: const pw.EdgeInsets.symmetric(vertical: 4, horizontal: 2),
@@ -1547,12 +1462,7 @@ Future<void> _fetchAndOpenCaseDetail(
     final recordMap = fullCaseData ?? preloadedData;
     if (recordMap != null) {
       final record = ModuleRecord.fromMap(recordMap, caseId);
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: ModuleRecordDetailScreen(record: record),
-        ),
-      );
+      openCaseDetail(context, record);
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
