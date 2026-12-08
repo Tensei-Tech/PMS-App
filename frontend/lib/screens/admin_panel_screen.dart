@@ -88,9 +88,13 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       return const StationAdminPanelScreen();
     }
 
-    // Every other station officer and staff member (PC to PI) sees only
-    // their own station's officers and staff.
-    if (!isStateAdmin && !isDivAdmin && !isDistrictAdmin) {
+    // Station officers and staff (role officer, PC to PSI, posted at a
+    // station) see only their own station's officers and staff.
+    if (!isStateAdmin &&
+        !isDivAdmin &&
+        !isDistrictAdmin &&
+        PoliceHierarchyHelper.isStationStaff(auth.roleId) &&
+        auth.stationName.trim().isNotEmpty) {
       return const MyStationScreen();
     }
 
