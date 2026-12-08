@@ -463,19 +463,36 @@ class BackendCaseService {
   /// Dispatch Broadcast / Alert: [type] is 'Alert' or 'Reminder'. Reaches
   /// every officer in the sender's state / district / division / station.
   /// Returns the scope label; throws with the server's message on failure.
+  /// Send a broadcast; with [recipientUids] a Station Head's reminder goes
+  /// only to those officers of their station.
   Future<String> sendBroadcast({
     required String type,
     required String message,
+    List<String>? recipientUids,
   }) async {
     final res = await _api.post(ApiConfig.broadcastSend, body: {
       'type': type,
       'message': message,
+      if (recipientUids != null) 'recipient_uids': recipientUids,
     });
     if (!res.isSuccess) {
       throw Exception(res.errorMessage ?? 'Broadcast was not sent');
     }
     final data = res.data;
     return data is Map ? '${data['scope'] ?? ''}' : '';
+  }
+
+  /// The active officers and staff of a Station Head's own station, who
+  /// Send Reminder can go to (empty for anyone else).
+  Future<List<Map<String, dynamic>>> fetchBroadcastRecipients() async {
+    final res = await _api.get(ApiConfig.broadcastRecipients);
+    if (!res.isSuccess || res.data is! List) {
+      throw Exception(res.errorMessage ?? 'Could not load your officers');
+    }
+    return [
+      for (final o in res.data as List)
+        if (o is Map) Map<String, dynamic>.from(o)
+    ];
   }
 
   /// Mark the officer's case reminders as read

@@ -419,7 +419,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
   /// Accused's relation to the victim (/api/options/victim_accused_relations/)
   List<String> _victimRelationOptions = [];
 
-  final bool _hideEmptyInViewMode = true;
+  /// The view page shows every section and field, filled or not, like the
+  /// edit form. True would hide the empty ones.
+  final bool _hideEmptyInViewMode = false;
   List<String> _designationOptions = [];
 
   bool get isEdit =>
@@ -4101,11 +4103,13 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             allFormFields: fields,
             // Post-Mortem & FSL: two tick boxes (with their dates) per line;
             // Vehicle Theft: three fields per line (nine in three rows);
-            // CAW Victims: five (Name, Age, Gender, Religion, Caste)
+            // CAW Victims: five (Name, Age, Gender, Religion, Caste);
+            // Type of Cheating: Mode, Nature of Fraud, Total Value
             columns: lower.contains('post-mortem')
                 ? 2
                 : switch (lower) {
                     'vehicle theft' => 3,
+                    'type of cheating' => 3,
                     'caw - victims' => 5,
                     _ => 4,
                   },
@@ -4431,13 +4435,25 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       'Post-Mortem & FSL',
       'Inquest & Exhumation Panchnama',
     ];
+    // Extra sections drawn right after Accused (Mischief: its damaged
+    // property; Cheating, Coin, Extortion: Type of Cheating, Victim Details)
+    const afterAccused = [
+      'Damage Property Details',
+      'Type of Cheating',
+      'Victim Details',
+    ];
     final early = [
       for (final name in afterComplainant)
         ...extraCards.where((e) => e.key == name),
     ];
+    final postAccused = [
+      for (final name in afterAccused)
+        ...extraCards.where((e) => e.key == name),
+    ];
     final late = [
       for (final e in extraCards)
-        if (!afterComplainant.contains(e.key)) e,
+        if (!afterComplainant.contains(e.key) && !afterAccused.contains(e.key))
+          e,
     ];
 
     final steps = <List<_SubStep>>[];
@@ -4468,12 +4484,19 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
           continue;
         }
         final build = byKey[key];
-        if (build == null) continue;
-        subs.add(_SubStep(
-          title: _subStepNames[key] ?? key,
-          keys: key == 'Accused' ? _accusedTypeKeys : [key],
-          card: build(label()),
-        ));
+        if (build != null) {
+          subs.add(_SubStep(
+            title: _subStepNames[key] ?? key,
+            keys: key == 'Accused' ? _accusedTypeKeys : [key],
+            card: build(label()),
+          ));
+        }
+        if (key == 'Accused') {
+          for (final e in postAccused) {
+            subs.add(
+                _SubStep(title: e.key, keys: [e.key], card: e.value(label())));
+          }
+        }
       }
       if (s == 1) {
         for (final e in late) {

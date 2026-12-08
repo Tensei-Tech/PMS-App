@@ -1,0 +1,106 @@
+// Crime Analytics & Performance reads the station's real cases from the
+// Django backend (GET /api/cases/, every page), not the old empty Firestore
+// stream: Total / Pending / Disposed, category split and IO pendency come
+// from them, and a failed load shows Retry.
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:khakhi_diary/providers/auth_provider.dart';
+import 'package:khakhi_diary/screens/analytics_performance_screen.dart';
+import 'package:khakhi_diary/services/api_service.dart';
+import 'package:provider/provider.dart';
+
+class _Head extends AuthProvider {
+  @override
+  String get designation => 'PI';
+  @override
+  String get roleId => 'station_head';
+  @override
+  String get stationName => 'Kamptee Police Station';
+}
+
+Map<String, dynamic> _case(int i, String status, String io) => {
+      'id': 'c$i',
+      'case_number': 'CR-$i/2026',
+      'title': 'Case $i',
+      'status': status,
+      'module_key': 'theft',
+      'category': 'theft',
+      'assigned_officer': io,
+      'station_name': 'Kamptee Police Station',
+      'created_at': DateTime.now().toIso8601String(),
+    };
+
+void main() {
+  setUpAll(() => GoogleFonts.config.allowRuntimeFetching = false);
+
+  Future<List<http.Request>> pump(WidgetTester tester,
+      {bool fail = false}) async {
+    final requests = <http.Request>[];
+    // Two pages: 100 cases, then 3 more.
+    final page1 = [
+      for (var i = 0; i < 100; i++)
+        _case(i, i < 40 ? 'Disposal' : 'Under Investigation', 'PSI Shinde'),
+    ];
+    final page2 = [
+      _case(100, 'Closed', 'PSI Shinde'),
+      _case(101, 'Open', 'ASI More'),
+      _case(102, 'Open', ''),
+    ];
+    ApiService().setAuthToken('test-token');
+    ApiService.clientForTesting = MockClient((request) async {
+      requests.add(request);
+      if (request.url.path.endsWith('/cases/')) {
+        if (fail) return http.Response('{"error": "down"}', 500);
+        final page = request.url.queryParameters['page'] ?? '1';
+        final body = page == '1'
+            ? {'count': 103, 'next': 'page2', 'results': page1}
+            : {'count': 103, 'next': null, 'results': page2};
+        return http.Response(jsonEncode(body), 200,
+            headers: {'content-type': 'application/json'});
+      }
+      return http.Response('{}', 200,
+          headers: {'content-type': 'application/json'});
+    });
+    addTearDown(() => ApiService.clientForTesting = null);
+    tester.view.physicalSize = const Size(1366, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(ChangeNotifierProvider<AuthProvider>.value(
+      value: _Head(),
+      child: const MaterialApp(home: AnalyticsPerformanceScreen()),
+    ));
+    await tester.pumpAndSettle();
+    return requests;
+  }
+
+  testWidgets('counts come from every page of the station cases',
+      (tester) async {
+    final requests = await pump(tester);
+    final caseCalls =
+        requests.where((r) => r.url.path.endsWith('/cases/')).toList();
+    expect(caseCalls, hasLength(2));
+    expect(caseCalls.first.url.queryParameters['station_name'],
+        'Kamptee Police Station');
+    expect(caseCalls.last.url.queryParameters['page'], '2');
+
+    expect(find.text('103'), findsOneWidget); // Total
+    expect(find.text('62'), findsOneWidget); // Pending
+    expect(find.text('41'), findsOneWidget); // Disposed (40 + Closed)
+    expect(find.text('41 of 103 cases resolved'), findsOneWidget);
+    expect(find.text('PSI Shinde'), findsOneWidget);
+    expect(find.text('60 Pending'), findsOneWidget);
+    expect(find.text('Unassigned IO'), findsOneWidget);
+  });
+
+  testWidgets('a failed load shows Retry, not zeros', (tester) async {
+    await pump(tester, fail: true);
+    expect(find.text("Couldn't load the station's cases."), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+    expect(find.text('Total Crime'), findsNothing);
+  });
+}

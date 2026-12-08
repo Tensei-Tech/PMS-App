@@ -151,6 +151,10 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
       PoliceHierarchyHelper.adminLevelOf(auth.designation, auth.roleId) ==
       AdminLevel.stateAdmin;
 
+  /// Only a Station Head has a Badge / Buckle No.; District, Division and
+  /// City Admins are created without one.
+  bool get _asksBadge => _selectedRole == 'Station Head';
+
   /// A city (police commissionerate) admin works like a district admin; the
   /// city is kept as their district until cities get their own list.
   bool _isCityCaller(AuthProvider auth) =>
@@ -516,7 +520,7 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
         "password": _passwordCtrl.text.trim(),
         "full_name": _nameCtrl.text.trim(),
         "phone": _mobileCtrl.text.replaceAll(RegExp(r'\D'), ''),
-        "badge_number": _badgeCtrl.text.trim(),
+        "badge_number": _asksBadge ? _badgeCtrl.text.trim() : "",
         "designation": _selectedDesignation ?? "PI",
         "role_id":
             _selectedRole?.toLowerCase().replaceAll(" ", "_") ?? "officer",
@@ -922,7 +926,8 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
                             ),
                             const SizedBox(height: 10),
 
-                            // Mobile & Badge side-by-side
+                            // Mobile & Badge side-by-side (Badge only for a
+                            // Station Head: admins have none)
                             Row(
                               children: [
                                 Expanded(
@@ -955,26 +960,28 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
                                     ],
                                   ),
                                 ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  flex: 5,
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      _buildInputLabel('Badge / Buckle No.'),
-                                      TextFormField(
-                                        controller: _badgeCtrl,
-                                        style:
-                                            GoogleFonts.poppins(fontSize: 12.5),
-                                        decoration: _buildInputDecoration(
-                                          hintText: 'e.g. MH-1244',
-                                          prefixIcon: Icons.pin_outlined,
+                                if (_asksBadge) ...[
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    flex: 5,
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        _buildInputLabel('Badge / Buckle No.'),
+                                        TextFormField(
+                                          controller: _badgeCtrl,
+                                          style: GoogleFonts.poppins(
+                                              fontSize: 12.5),
+                                          decoration: _buildInputDecoration(
+                                            hintText: 'e.g. MH-1244',
+                                            prefixIcon: Icons.pin_outlined,
+                                          ),
                                         ),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
-                                ),
+                                ],
                               ],
                             ),
                             const SizedBox(height: 10),

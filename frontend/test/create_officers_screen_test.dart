@@ -1,5 +1,5 @@
 // Station Command Panel -> Create Officers: the rank list follows the Station
-// Head's rank, the page fits a laptop screen with no scrolling, a new
+// Head's rank (only ranks below it), the page fits a laptop screen with no scrolling, a new
 // officer is sent for the head's own station, and Approve activates an
 // officer on the same page.
 import 'dart:convert';
@@ -33,13 +33,36 @@ class _Head extends AuthProvider {
 void main() {
   setUpAll(() => GoogleFonts.config.allowRuntimeFetching = false);
 
-  test('a PI also gets API and PSI; others get the four pairs', () {
-    const pairs = ['ASI / WASI', 'HC / WHC', 'NPC / WNPC', 'PC / WPC'];
+  test('only the ranks below the head: PI, then API, then ASI, HC, NPC, PC',
+      () {
+    const pairs = ['ASI', 'HC', 'NPC', 'PC'];
     expect(stationOfficerRanks('PI'), ['API', 'PSI', ...pairs]);
-    expect(stationOfficerRanks('API'), pairs);
-    expect(stationOfficerRanks('PSI'), pairs);
+    expect(stationOfficerRanks('API'), ['PSI', ...pairs]);
+    expect(stationOfficerRanks('P.S.I.'), pairs);
+    expect(stationOfficerRanks(''), pairs);
     expect(designationForRank('HC / WHC'), 'HC');
     expect(designationForRank('API'), 'API');
+  });
+
+  test('the list groups by rank, API down to PC, keeping order inside', () {
+    final groups = groupOfficersByRank([
+      {'name': 'a', 'designation': 'PC'},
+      {'name': 'b', 'designation': 'PSI'},
+      {'name': 'c', 'designation': 'HC'},
+      {'name': 'd', 'designation': 'PSI'},
+      {'name': 'e', 'designation': ''},
+    ]);
+    expect(groups.map((g) => g.key), ['PSI', 'HC', 'PC', 'Other']);
+    expect(groups.first.value.map((o) => o['name']), ['b', 'd']);
+  });
+
+  test('a generated password is long enough and mixes letters, digits, symbol',
+      () {
+    final p = generateOfficerPassword();
+    expect(p.length, greaterThanOrEqualTo(8));
+    expect(p, matches(RegExp(r'[A-Z]')));
+    expect(p, matches(RegExp(r'\d')));
+    expect(p, contains('@'));
   });
 
   Future<List<http.Request>> pump(WidgetTester tester, String designation,
@@ -65,6 +88,7 @@ void main() {
           'name': body['full_name'],
           'designation': body['designation'],
           'badge_number': body['badge_number'],
+          'email': body['email'],
           'account_status': 'pending_approval',
         });
         return http.Response('{"account_status": "pending_approval"}', 202,
@@ -100,40 +124,92 @@ void main() {
     await openRanks(tester);
     expect(find.text('API'), findsWidgets);
     expect(find.text('PSI'), findsWidgets);
-    expect(find.text('PC / WPC'), findsWidgets);
+    expect(find.text('PC'), findsWidgets);
+    expect(find.textContaining('WPC'), findsNothing);
   });
 
-  testWidgets('API head: no API or PSI', (tester) async {
+  testWidgets('API head: PSI and the four base ranks, no API', (tester) async {
     await pump(tester, 'API');
+    expect(find.text('Station head: API'), findsOneWidget);
     await openRanks(tester);
-    expect(find.text('ASI / WASI'), findsWidgets);
-    expect(find.text('PSI'), findsNothing);
+    expect(find.text('Ranks below station head (API)'), findsWidgets);
+    expect(find.text('PSI'), findsWidgets);
+    expect(find.text('ASI'), findsWidgets);
     expect(find.text('API'), findsNothing);
+  });
+
+  testWidgets('page opened again: Recently added is grouped by rank',
+      (tester) async {
+    await pump(tester, 'PI', officers: [
+      {
+        'uid': '1',
+        'name': 'Asha Pc',
+        'designation': 'PC',
+        'account_status': 'active'
+      },
+      {
+        'uid': '2',
+        'name': 'Ravi Psi',
+        'designation': 'PSI',
+        'badge_number': '34',
+        'account_status': 'active'
+      },
+      {
+        'uid': '3',
+        'name': 'Mohan Psi',
+        'designation': 'PSI',
+        'account_status': 'pending_approval'
+      },
+    ]);
+    expect(find.text('Recently added'), findsOneWidget);
+    expect(find.text('PSI · 2'), findsOneWidget);
+    expect(find.text('PC · 1'), findsOneWidget);
+    expect(find.text('New'), findsNothing);
+    expect(find.text('Buckle 34'), findsOneWidget);
+    // PSI group above PC
+    expect(tester.getTopLeft(find.text('PSI · 2')).dy,
+        lessThan(tester.getTopLeft(find.text('PC · 1')).dy));
+    expect(tester.getTopLeft(find.text('Ravi Psi')).dy,
+        lessThan(tester.getTopLeft(find.text('Asha Pc')).dy));
   });
 
   testWidgets('create sends the head station; Approve makes it Active',
       (tester) async {
     final requests = await pump(tester, 'PI');
     await openRanks(tester);
-    await tester.tap(find.text('HC / WHC').last);
+    await tester.tap(find.text('HC').last);
     await tester.pumpAndSettle();
     final boxes = find.byType(TextFormField);
-    await tester.enterText(boxes.at(0), 'Ramesh K. Patil');
+    // Wide layout, row by row: name, mobile, personal email, buckle,
+    // government email, password
+    await tester.enterText(boxes.at(0), 'Suresh Pawar');
     await tester.enterText(boxes.at(1), '9876543210');
-    await tester.enterText(boxes.at(2), 'MH-1244');
+    await tester.enterText(boxes.at(2), 'ramesh.patil@gmail.com');
+    await tester.enterText(boxes.at(3), 'MH-1244');
     await tester.enterText(boxes.at(4), 'ramesh@mahapolice.gov.in');
-    await tester.tap(find.text('Create Officer Account'));
+    await tester.tap(find.text('Select gender'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Transgender').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Create account'));
     await tester.pumpAndSettle();
 
     final sent = jsonDecode(requests
         .firstWhere((r) => r.url.path.contains('/auth/register/'))
         .body) as Map;
     expect(sent['designation'], 'HC');
+    expect(sent['email'], 'ramesh@mahapolice.gov.in');
+    expect(sent['badge_number'], 'MH-1244');
+    expect(sent['gender'], 'Transgender');
+    expect(sent['personal_email'], 'ramesh.patil@gmail.com');
     expect(sent['role_id'], 'officer');
     expect(sent['station_name'], 'Sadar Police Station');
 
-    // It waits on this page with an Approve button
-    expect(find.text('Ramesh K. Patil'), findsOneWidget);
+    // It waits on this page, newest first and tagged New, with Approve
+    expect(find.text('Recently added'), findsOneWidget);
+    expect(find.text('Suresh Pawar'), findsOneWidget);
+    expect(find.text('New'), findsOneWidget);
+    expect(find.text('Buckle MH-1244'), findsOneWidget);
     await tester.tap(find.text('Approve'));
     await tester.pumpAndSettle();
     expect(
@@ -141,5 +217,30 @@ void main() {
         isTrue);
     expect(find.text('Approve'), findsNothing);
     expect(find.text('Active'), findsOneWidget);
+  });
+
+  testWidgets('a long Recently added list scrolls inside its pane',
+      (tester) async {
+    await pump(tester, 'PI', officers: [
+      for (var i = 0; i < 30; i++)
+        {
+          'uid': 'u$i',
+          'name': 'Officer $i',
+          'designation': i.isEven ? 'PC' : 'HC',
+          'badge_number': '${6000 + i}',
+          'email': 'o$i@mahapolice.gov.in',
+          'account_status': 'active',
+        }
+    ]);
+    // No "bottom overflowed" on a 1366 x 768 screen
+    expect(tester.takeException(), isNull);
+    final list = find.descendant(
+        of: find.byKey(const ValueKey('recently-added-list')),
+        matching: find.byType(Scrollable));
+    expect(tester.state<ScrollableState>(list).position.maxScrollExtent,
+        greaterThan(0));
+    await tester.drag(list, const Offset(0, -2000));
+    await tester.pumpAndSettle();
+    expect(find.text('Officer 28'), findsOneWidget);
   });
 }

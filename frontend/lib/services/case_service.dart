@@ -183,6 +183,50 @@ class CaseService {
     });
   }
 
+  /// Every case of a station (Crime Analytics): GET /api/cases/?station_name=
+  /// page by page (the server sends at most 100 a page). [stationId] is the
+  /// station, or 'ALL' for every station the server lets the officer see.
+  /// Null when they could not be loaded.
+  Future<List<ModuleRecord>?> fetchAllStationCases(
+    String stationId, {
+    int maxPages = 100,
+  }) async {
+    final records = <ModuleRecord>[];
+    try {
+      for (var page = 1; page <= maxPages; page++) {
+        final response = await _gate.run(() => _api.get(
+              ApiConfig.cases,
+              queryParameters: {
+                'station_name': stationId.trim(),
+                'page_size': '100',
+                'page': '$page',
+              },
+            ));
+        if (!response.isSuccess) return page == 1 ? null : records;
+        final data = response.data;
+        List<dynamic> list = const [];
+        var hasNext = false;
+        if (data is List) {
+          list = data;
+        } else if (data is Map) {
+          list = (data['results'] as List?) ?? (data['cases'] as List?) ?? [];
+          hasNext = data['next'] != null;
+        }
+        for (final item in list) {
+          if (item is Map) {
+            records.add(ModuleRecord.fromMap(
+                Map<String, dynamic>.from(item), item['id']?.toString()));
+          }
+        }
+        if (!hasNext) break;
+      }
+    } catch (e) {
+      if (kDebugMode) debugPrint('[CaseService] fetchAllStationCases: $e');
+      return records.isEmpty ? null : records;
+    }
+    return records;
+  }
+
   /// Cases the signed-in officer created: GET /api/cases/mine/?scope=
   /// ([scope] is 'all', 'pending' or 'disposal').
   Future<List<ModuleRecord>> fetchMyCases({String scope = 'all'}) async {
