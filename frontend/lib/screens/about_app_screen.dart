@@ -1,12 +1,12 @@
 // lib/screens/about_app_screen.dart
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../theme/app_theme.dart';
 import '../services/app_version.dart';
+import '../utils/company_contact.dart';
 
 class AboutAppScreen extends StatelessWidget {
   const AboutAppScreen({super.key});
@@ -291,38 +291,48 @@ class AboutAppScreen extends StatelessWidget {
       (
         icon: Icons.business_rounded,
         label: 'Developer',
-        value: 'Tensei Tech Pvt Ltd',
+        value: CompanyContact.name,
         color: AppColors.navyMid,
         onTap: () => _launchUrl(
               context,
-              'https://tenseitech.com/',
-              copyText: 'Tensei Tech Pvt Ltd',
+              CompanyContact.websiteUrl,
+              copyText: CompanyContact.name,
               label: 'Developer',
             ),
       ),
       (
-        icon: Icons.email_rounded,
-        label: 'Support',
-        value: 'gkutarmare@gmail.com',
+        icon: Icons.alternate_email_rounded,
+        label: 'Email',
+        value: CompanyContact.email,
         color: AppColors.infoBlue,
         onTap: () => _launchUrl(
               context,
-              kIsWeb
-                  ? 'https://mail.google.com/mail/?view=cm&fs=1&to=gkutarmare@gmail.com&su=PMS%20Inquiry'
-                  : 'mailto:gkutarmare@gmail.com?subject=PMS%20Inquiry',
-              copyText: 'gkutarmare@gmail.com',
+              CompanyContact.emailUri(subject: 'PMS Inquiry'),
+              copyText: CompanyContact.email,
               label: 'Email',
             ),
       ),
       (
+        icon: Icons.call_rounded,
+        label: 'Phone',
+        value: CompanyContact.phoneDisplay,
+        color: AppColors.successGreen,
+        onTap: () => _launchUrl(
+              context,
+              CompanyContact.phoneUri,
+              copyText: CompanyContact.phoneDisplay,
+              label: 'Phone',
+            ),
+      ),
+      (
         icon: Icons.language_rounded,
-        label: 'Portal',
-        value: 'https://tenseitech.com/',
+        label: 'Website',
+        value: CompanyContact.website,
         color: AppColors.goldPrimary,
         onTap: () => _launchUrl(
               context,
-              'https://tenseitech.com/',
-              copyText: 'https://tenseitech.com/',
+              CompanyContact.websiteUrl,
+              copyText: CompanyContact.websiteUrl,
               label: 'Website',
             ),
       ),
@@ -395,7 +405,7 @@ class AboutAppScreen extends StatelessWidget {
               ),
               child: Padding(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                 child: Row(
                   children: [
                     Icon(items[i].icon, size: 15, color: items[i].color),
@@ -528,7 +538,7 @@ class AboutAppScreen extends StatelessWidget {
       physics: const NeverScrollableScrollPhysics(),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: isWide ? 3 : 2,
-        mainAxisExtent: isWide ? 38 : 34,
+        mainAxisExtent: isWide ? 38 : 30,
         crossAxisSpacing: 6,
         mainAxisSpacing: 6,
       ),

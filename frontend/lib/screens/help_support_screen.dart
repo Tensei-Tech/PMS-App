@@ -1,6 +1,5 @@
 // lib/screens/help_support_screen.dart
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -8,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../services/app_version.dart';
 import '../theme/app_theme.dart';
+import '../utils/company_contact.dart';
 import '../widgets/modern_page_shell.dart';
 
 class HelpSupportScreen extends StatelessWidget {
@@ -83,55 +83,38 @@ class HelpSupportScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final supportTiles = [
       _buildSupportTile(
-        icon: Icons.email_rounded,
-        title: 'Email Support',
-        subtitle: 'gkutarmare@gmail.com',
-        badgeText: 'Gmail',
+        icon: Icons.alternate_email_rounded,
+        title: 'Email Us',
+        subtitle: CompanyContact.email,
         color: AppColors.infoBlue,
         onTap: () => _launchUri(
           context,
-          kIsWeb
-              ? 'https://mail.google.com/mail/?view=cm&fs=1&to=gkutarmare@gmail.com&su=PMS%20Support%20Request'
-              : 'mailto:gkutarmare@gmail.com?subject=PMS%20Support%20Request',
-          'gkutarmare@gmail.com',
-          'Gmail',
+          CompanyContact.emailUri(),
+          CompanyContact.email,
+          'Email',
         ),
       ),
       _buildSupportTile(
-        icon: Icons.phone_rounded,
-        title: 'Helpline Number',
-        subtitle: '+91 72490 39490',
-        badgeText: '24/7 Call',
+        icon: Icons.call_rounded,
+        title: 'Call Us',
+        subtitle: CompanyContact.phoneDisplay,
         color: AppColors.successGreen,
         onTap: () => _launchUri(
           context,
-          'tel:+917249039490',
-          '+91 72490 39490',
-          'Helpline',
-        ),
-      ),
-      _buildSupportTile(
-        icon: Icons.chat_rounded,
-        title: 'Chat on WhatsApp',
-        subtitle: 'Instant chat with support team',
-        badgeText: 'WhatsApp',
-        color: const Color(0xFF25D366),
-        onTap: () => _launchUri(
-          context,
-          'https://api.whatsapp.com/send?phone=919307583929&text=Hello%20PMS%20Support',
-          '+91 93075 83929',
-          'WhatsApp Chat',
+          CompanyContact.phoneUri,
+          CompanyContact.phoneDisplay,
+          'Phone',
         ),
       ),
       _buildSupportTile(
         icon: Icons.language_rounded,
         title: 'Official Website',
-        subtitle: 'tenseitech.com',
+        subtitle: CompanyContact.website,
         color: AppColors.navyMid,
         onTap: () => _launchUri(
           context,
-          'https://tenseitech.com/',
-          'https://tenseitech.com/',
+          CompanyContact.websiteUrl,
+          CompanyContact.websiteUrl,
           'Official Website',
         ),
       ),
@@ -149,8 +132,7 @@ class HelpSupportScreen extends StatelessWidget {
         children: [
           _buildSectionCard(
             title: 'Contact Support Channels',
-            subtitle:
-                'Reach out to our technical team through any channel below',
+            subtitle: 'Reach the Tensei Tech team through any channel below',
             icon: Icons.contact_support_rounded,
             accentColor: AppColors.navyMid,
             child: Column(
@@ -305,12 +287,16 @@ class HelpSupportScreen extends StatelessWidget {
           ),
           title: Row(
             children: [
-              Text(
-                title,
-                style: GoogleFonts.poppins(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.navyDark,
+              Flexible(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.poppins(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.navyDark,
+                  ),
                 ),
               ),
               if (badgeText != null && badgeText.isNotEmpty) ...[
@@ -338,6 +324,8 @@ class HelpSupportScreen extends StatelessWidget {
           ),
           subtitle: Text(
             subtitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: GoogleFonts.poppins(
               fontSize: 12.5,
               color: AppColors.lightSubText,

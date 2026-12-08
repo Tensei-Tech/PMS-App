@@ -14,6 +14,7 @@ import '../providers/auth_provider.dart';
 import '../services/api_config.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/module_hub_screen_app_bar.dart';
 
 /// The ranks a Station Head may create: only those below the head's own rank,
 /// shown as plain codes. A PI head gets API, PSI and the four base ranks; an
@@ -230,85 +231,104 @@ class _CreateOfficersScreenState extends State<CreateOfficersScreen> {
     final auth = context.watch<AuthProvider>();
     final station =
         auth.stationName.isNotEmpty ? auth.stationName : 'Police Station';
+    final head = stationHeadRank(auth.designation);
+    final compact = MediaQuery.sizeOf(context).width < 600;
     return Scaffold(
-      backgroundColor: const Color(0xFFF4F6F9),
-      appBar: AppBar(
-        title: Text(
-          'Create Officers · $station',
-          style: GoogleFonts.poppins(
-              fontSize: 16, fontWeight: FontWeight.w700, color: Colors.white),
-        ),
-        backgroundColor: AppColors.navyDark,
-        elevation: 0,
-        toolbarHeight: 48,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded,
-              color: Colors.white, size: 18),
-          onPressed: () => Navigator.pop(context),
-        ),
+      backgroundColor: AppColors.lightBg,
+      appBar: ModuleHubScreenAppBar(
+        title: compact ? 'Create Officers' : 'Create Officers · $station',
+        subtitle: compact ? station : 'Station Command Panel',
+        badgeLabel: head.isNotEmpty ? 'SHO · $head' : 'STATION',
       ),
       body: LayoutBuilder(builder: (context, constraints) {
-        final form = _formPane(station, auth.designation);
+        final wide =
+            constraints.maxWidth >= 980 && constraints.maxHeight >= 540;
+        final form = _formPane(station, auth.designation, compact: compact);
         // Wide: side by side; the officer list scrolls inside its own pane, so
-        // a long list never runs past the bottom. Narrow (phone): one under
-        // the other, and the page scrolls.
-        final wide = constraints.maxWidth >= 760;
+        // a long list never runs past the bottom. Narrower/shorter windows:
+        // stack inside a scrollable page so cards never overflow vertically.
         final list = _officersPane(scrollable: wide);
         if (wide) {
-          return Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(flex: 3, child: form),
-                const SizedBox(width: 12),
-                Expanded(flex: 2, child: list),
-              ],
+          return Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1180),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(flex: 3, child: form),
+                    const SizedBox(width: 20),
+                    Expanded(flex: 2, child: list),
+                  ],
+                ),
+              ),
             ),
           );
         }
+        final pad = compact ? 8.0 : 16.0;
         return SingleChildScrollView(
-          padding: const EdgeInsets.all(12),
-          child: Column(children: [form, const SizedBox(height: 12), list]),
+          padding: EdgeInsets.all(pad),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 920),
+              child: Column(
+                children: [form, SizedBox(height: pad), list],
+              ),
+            ),
+          ),
         );
       }),
     );
   }
 
   BoxDecoration get _paneBox => BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
+        color: AppColors.lightCard,
+        borderRadius: AppRadius.cardRadius,
+        border: Border.all(color: AppColors.lightBorder),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.navyDark.withValues(alpha: 0.05),
+            blurRadius: 14,
+            offset: const Offset(0, 4),
+          ),
+        ],
       );
 
-  static const _line = Color(0xFFE2E8F0);
-  static const _tint = Color(0xFFF8FAFC);
-  static const _accentBg = Color(0xFFE8EAF6);
+  static const _line = AppColors.lightBorder;
+  static const _tint = Color(0xFFF8FAFF);
+  static const _accentBg = Color(0xFFE8EEFF);
 
-  Widget _formPane(String station, String headDesignation) {
+  Widget _formPane(String station, String headDesignation,
+      {bool compact = false}) {
     final ranks = stationOfficerRanks(headDesignation);
     final head = stationHeadRank(headDesignation);
     final headKnown = const ['PI', 'API', 'PSI'].contains(head);
+    final textStyle = compact ? _compactText : _text;
 
     final left = [
       _field(
         'Full name',
         TextFormField(
           controller: _nameCtrl,
-          decoration: _input('Ramesh K. Patil', Icons.person_outline_rounded),
-          style: _text,
+          decoration: _input('Ramesh K. Patil', Icons.person_outline_rounded,
+              compact: compact),
+          style: textStyle,
           validator: (v) =>
               (v == null || v.trim().isEmpty) ? 'Enter the full name' : null,
         ),
+        compact: compact,
       ),
       _field(
-        'Rank / designation',
+        compact ? 'Rank' : 'Rank / designation',
         DropdownButtonFormField<String>(
           key: ValueKey('rank-${ranks.length}-$_rank'),
           initialValue: _rank,
           isExpanded: true,
-          decoration: _input('Select rank', Icons.shield_outlined),
-          style: _text,
+          decoration:
+              _input('Select rank', Icons.shield_outlined, compact: compact),
+          style: textStyle,
           items: [
             // Why some ranks are missing: only those below the head show
             if (headKnown)
@@ -323,14 +343,16 @@ class _CreateOfficersScreenState extends State<CreateOfficersScreen> {
           validator: (v) => v == null ? 'Select a rank' : null,
           onChanged: (v) => setState(() => _rank = v),
         ),
+        compact: compact,
       ),
       _field(
         'Buckle no.',
         TextFormField(
           controller: _buckleCtrl,
-          decoration: _input('MH-1244', Icons.badge_outlined),
-          style: _text,
+          decoration: _input('MH-1244', Icons.badge_outlined, compact: compact),
+          style: textStyle,
         ),
+        compact: compact,
       ),
       _field(
         'Gender',
@@ -338,14 +360,16 @@ class _CreateOfficersScreenState extends State<CreateOfficersScreen> {
           key: ValueKey('gender-$_gender'),
           initialValue: _gender,
           isExpanded: true,
-          decoration: _input('Select gender', Icons.wc_rounded),
-          style: _text,
+          decoration:
+              _input('Select gender', Icons.wc_rounded, compact: compact),
+          style: textStyle,
           items: [
             for (final g in officerGenders)
               DropdownMenuItem(value: g, child: Text(g)),
           ],
           onChanged: (v) => setState(() => _gender = v),
         ),
+        compact: compact,
       ),
     ];
 
@@ -356,21 +380,24 @@ class _CreateOfficersScreenState extends State<CreateOfficersScreen> {
           controller: _mobileCtrl,
           keyboardType: TextInputType.phone,
           maxLength: 10,
-          decoration: _input('98XXXXXXXX', Icons.phone_outlined)
-              .copyWith(counterText: ''),
-          style: _text,
+          decoration:
+              _input('98XXXXXXXX', Icons.phone_outlined, compact: compact)
+                  .copyWith(counterText: ''),
+          style: textStyle,
           validator: (v) => (v ?? '').replaceAll(RegExp(r'\D'), '').length == 10
               ? null
               : 'Enter 10 digits',
         ),
+        compact: compact,
       ),
       _field(
         'Personal email',
         TextFormField(
           controller: _personalEmailCtrl,
           keyboardType: TextInputType.emailAddress,
-          decoration: _input('name@gmail.com', Icons.mail_outline_rounded),
-          style: _text,
+          decoration: _input('name@gmail.com', Icons.mail_outline_rounded,
+              compact: compact),
+          style: textStyle,
           validator: (v) {
             final t = (v ?? '').trim();
             return t.isEmpty || (t.contains('@') && t.contains('.'))
@@ -378,27 +405,30 @@ class _CreateOfficersScreenState extends State<CreateOfficersScreen> {
                 : 'Enter a valid email';
           },
         ),
+        compact: compact,
       ),
       _field(
         'Government email / username',
         TextFormField(
           controller: _emailCtrl,
           keyboardType: TextInputType.emailAddress,
-          decoration:
-              _input('officer@mahapolice.gov.in', Icons.alternate_email),
-          style: _text,
+          decoration: _input('officer@mahapolice.gov.in', Icons.alternate_email,
+              compact: compact),
+          style: textStyle,
           validator: (v) => (v ?? '').contains('@') && (v ?? '').contains('.')
               ? null
               : 'Enter a valid email',
         ),
+        compact: compact,
       ),
       _field(
         'Initial password',
         TextFormField(
           controller: _passwordCtrl,
           obscureText: _hidePassword,
-          decoration:
-              _input('Initial password', Icons.lock_outline_rounded).copyWith(
+          decoration: _input('Initial password', Icons.lock_outline_rounded,
+                  compact: compact)
+              .copyWith(
             suffixIcon: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -426,13 +456,51 @@ class _CreateOfficersScreenState extends State<CreateOfficersScreen> {
               ],
             ),
           ),
-          style: _text,
+          style: textStyle,
           validator: (v) => (v == null || v.trim().length < 6)
               ? 'At least 6 characters'
               : null,
         ),
+        compact: compact,
       ),
     ];
+
+    final clearBtn = OutlinedButton(
+      onPressed: _submitting ? null : _clear,
+      style: OutlinedButton.styleFrom(
+        foregroundColor: AppColors.navyDark,
+        side: const BorderSide(color: AppColors.lightBorder),
+        minimumSize: Size(0, compact ? 38 : 40),
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadius.sm)),
+      ),
+      child: Text('Clear',
+          style:
+              GoogleFonts.poppins(fontSize: 13, fontWeight: FontWeight.w500)),
+    );
+
+    final createBtn = ElevatedButton.icon(
+      onPressed: _submitting ? null : _create,
+      style: ElevatedButton.styleFrom(
+        backgroundColor: AppColors.navyMid,
+        foregroundColor: Colors.white,
+        minimumSize: Size(0, compact ? 38 : 40),
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadius.sm)),
+      ),
+      icon: _submitting
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(
+                  strokeWidth: 2, color: Colors.white))
+          : const Icon(Icons.check_circle_outline_rounded, size: 18),
+      label: Text(
+        _submitting ? 'Creating...' : 'Create account',
+        style: GoogleFonts.poppins(fontSize: 13, fontWeight: FontWeight.w600),
+      ),
+    );
 
     return Container(
       decoration: _paneBox,
@@ -443,10 +511,11 @@ class _CreateOfficersScreenState extends State<CreateOfficersScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _formHeader(station, head),
+            _formHeader(station, head, compact: compact),
             if (_error != null)
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                padding: EdgeInsets.fromLTRB(
+                    compact ? 12 : 16, compact ? 8 : 12, compact ? 12 : 16, 0),
                 child: Container(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -462,13 +531,32 @@ class _CreateOfficersScreenState extends State<CreateOfficersScreen> {
                 ),
               ),
             LayoutBuilder(builder: (context, c) {
-              // Narrow: the two sections one under the other
+              // Narrow: stack sections, pairing short inputs cleanly on mobile
               if (c.maxWidth < 560) {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _section(1, 'Officer identity', left),
-                    _section(2, 'Contact and login', right, tinted: true),
+                    _section(
+                      1,
+                      'Officer identity',
+                      [
+                        left[0],
+                        _pair(left[1], left[2]),
+                        left[3],
+                      ],
+                      compact: compact,
+                    ),
+                    _section(
+                      2,
+                      'Contact and login',
+                      [
+                        _pair(right[0], right[1], leftFlex: 4, rightFlex: 6),
+                        right[2],
+                        right[3],
+                      ],
+                      tinted: true,
+                      compact: compact,
+                    ),
                   ],
                 );
               }
@@ -498,51 +586,28 @@ class _CreateOfficersScreenState extends State<CreateOfficersScreen> {
               ]);
             }),
             Container(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+              padding: EdgeInsets.fromLTRB(compact ? 12 : 16, compact ? 8 : 10,
+                  compact ? 12 : 16, compact ? 10 : 12),
               decoration: const BoxDecoration(
-                  border: Border(top: BorderSide(color: _line))),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  OutlinedButton(
-                    onPressed: _submitting ? null : _clear,
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: _ink,
-                      side: const BorderSide(color: Color(0xFFCBD5E1)),
-                      minimumSize: const Size(0, 40),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8)),
-                    ),
-                    child:
-                        Text('Clear', style: GoogleFonts.poppins(fontSize: 13)),
-                  ),
-                  const SizedBox(width: 8),
-                  ElevatedButton.icon(
-                    onPressed: _submitting ? null : _create,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.navyDark,
-                      foregroundColor: Colors.white,
-                      minimumSize: const Size(0, 40),
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8)),
-                    ),
-                    icon: _submitting
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(
-                                strokeWidth: 2, color: Colors.white))
-                        : const Icon(Icons.check_circle_outline_rounded,
-                            size: 18),
-                    label: Text(
-                      _submitting ? 'Creating...' : 'Create account',
-                      style: GoogleFonts.poppins(
-                          fontSize: 13, fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                ],
+                color: Color(0xFFF8FAFC),
+                border: Border(top: BorderSide(color: _line)),
               ),
+              child: compact
+                  ? Row(
+                      children: [
+                        Expanded(flex: 1, child: clearBtn),
+                        const SizedBox(width: 8),
+                        Expanded(flex: 2, child: createBtn),
+                      ],
+                    )
+                  : Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        clearBtn,
+                        const SizedBox(width: 8),
+                        createBtn,
+                      ],
+                    ),
             ),
           ],
         ),
@@ -551,106 +616,177 @@ class _CreateOfficersScreenState extends State<CreateOfficersScreen> {
   }
 
   /// Title on the left; the station and its head on the right
-  Widget _formHeader(String station, String head) => Container(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+  Widget _formHeader(String station, String head, {bool compact = false}) =>
+      Container(
+        padding: EdgeInsets.fromLTRB(compact ? 12 : 16, compact ? 9 : 12,
+            compact ? 12 : 16, compact ? 9 : 12),
         decoration: const BoxDecoration(
-            border: Border(bottom: BorderSide(color: _line))),
-        child: Row(children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-                color: _accentBg, borderRadius: BorderRadius.circular(9)),
-            child: const Icon(Icons.person_add_alt_1_outlined,
-                size: 20, color: AppColors.navyMid),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text('Create officer account',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.poppins(
-                    fontSize: 15, fontWeight: FontWeight.w600, color: _ink)),
-          ),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      const Icon(Icons.apartment_outlined,
-                          size: 13, color: AppColors.lightSubText),
-                      const SizedBox(width: 4),
-                      Flexible(
-                        child: Text(station,
+          color: Color(0xFFFAFBFD),
+          border: Border(bottom: BorderSide(color: _line)),
+        ),
+        child: compact
+            ? Row(children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    gradient: AppColors.primaryGradient,
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: const Icon(Icons.person_add_alt_1_rounded,
+                      size: 17, color: Colors.white),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Create officer account',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.poppins(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: _ink)),
+                      if (head.isNotEmpty)
+                        Text('Station head: $head',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: GoogleFonts.poppins(
-                                fontSize: 11.5, color: AppColors.lightSubText)),
-                      ),
-                    ]),
+                                fontSize: 10.5, color: AppColors.lightSubText)),
+                    ],
                   ),
-                  if (head.isNotEmpty) ...[
-                    const SizedBox(height: 3),
-                    Text('Station head: $head',
-                        style: GoogleFonts.poppins(
-                            fontSize: 10.5, color: AppColors.lightSubText)),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ]),
+                ),
+              ])
+            : Row(children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    gradient: AppColors.primaryGradient,
+                    borderRadius: BorderRadius.circular(10),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.navyMid.withValues(alpha: 0.2),
+                        blurRadius: 6,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: const Icon(Icons.person_add_alt_1_rounded,
+                      size: 20, color: Colors.white),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text('Create officer account',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.poppins(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: _ink)),
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 9, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: AppColors.lightBg,
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                                color:
+                                    AppColors.navyMid.withValues(alpha: 0.18)),
+                          ),
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            const Icon(Icons.local_police_outlined,
+                                size: 13, color: AppColors.navyMid),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(station,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.poppins(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.navyDark)),
+                            ),
+                          ]),
+                        ),
+                        if (head.isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          Text('Station head: $head',
+                              style: GoogleFonts.poppins(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: AppColors.lightSubText)),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ]),
       );
 
   /// A numbered section title: (1) Officer identity
-  Widget _sectionTitle(int n, String text) => Padding(
-        padding: const EdgeInsets.only(top: 14, bottom: 10),
+  Widget _sectionTitle(int n, String text, {bool compact = false}) => Padding(
+        padding:
+            EdgeInsets.only(top: compact ? 8 : 14, bottom: compact ? 6 : 10),
         child: Row(children: [
           Container(
-            width: 22,
-            height: 22,
+            width: compact ? 20 : 22,
+            height: compact ? 20 : 22,
             alignment: Alignment.center,
-            decoration:
-                const BoxDecoration(color: _accentBg, shape: BoxShape.circle),
+            decoration: const BoxDecoration(
+                color: AppColors.navyMid, shape: BoxShape.circle),
             child: Text('$n',
                 style: GoogleFonts.poppins(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.navyMid)),
+                    fontSize: compact ? 10.5 : 11,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white)),
           ),
           const SizedBox(width: 8),
           Text(text,
               style: GoogleFonts.poppins(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.lightSubText)),
+                  fontSize: compact ? 12 : 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.navyMid)),
         ]),
       );
 
   /// One section with its fields, for the narrow (stacked) layout
   Widget _section(int n, String title, List<Widget> fields,
-          {bool tinted = false}) =>
+          {bool tinted = false, bool compact = false}) =>
       Container(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+        padding: EdgeInsets.fromLTRB(
+            compact ? 12 : 16, 0, compact ? 12 : 16, compact ? 2 : 6),
         decoration: tinted
             ? const BoxDecoration(
                 color: _tint, border: Border(top: BorderSide(color: _line)))
             : null,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [_sectionTitle(n, title), ...fields],
+          children: [
+            _sectionTitle(n, title, compact: compact),
+            ...fields,
+          ],
         ),
+      );
+
+  Widget _pair(Widget a, Widget b, {int leftFlex = 5, int rightFlex = 5}) =>
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(flex: leftFlex, child: a),
+          const SizedBox(width: 8),
+          Expanded(flex: rightFlex, child: b),
+        ],
       );
 
   /// One row of the wide layout: a box from each section, side by side
@@ -669,34 +805,52 @@ class _CreateOfficersScreenState extends State<CreateOfficersScreen> {
       );
 
   TextStyle get _text => GoogleFonts.poppins(fontSize: 13, color: _ink);
+  TextStyle get _compactText =>
+      GoogleFonts.poppins(fontSize: 12.5, color: _ink);
 
-  InputDecoration _input(String hint, [IconData? icon]) => InputDecoration(
+  InputDecoration _input(String hint, IconData? icon, {bool compact = false}) =>
+      InputDecoration(
         hintText: hint,
-        hintStyle:
-            GoogleFonts.poppins(fontSize: 13, color: AppColors.lightSubText),
+        hintStyle: GoogleFonts.poppins(
+            fontSize: compact ? 12 : 12.5, color: Colors.grey.shade400),
         prefixIcon: icon == null
             ? null
-            : Icon(icon, size: 18, color: AppColors.lightSubText),
-        prefixIconConstraints:
-            const BoxConstraints(minWidth: 38, minHeight: 40),
+            : Icon(icon,
+                size: compact ? 16 : 18,
+                color: AppColors.navyMid.withValues(alpha: 0.8)),
+        prefixIconConstraints: compact
+            ? const BoxConstraints(minWidth: 32, minHeight: 34)
+            : const BoxConstraints(minWidth: 38, minHeight: 40),
         isDense: true,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+        contentPadding: EdgeInsets.symmetric(
+            horizontal: compact ? 8 : 10, vertical: compact ? 8 : 11),
         filled: true,
-        fillColor: Colors.white,
+        fillColor: const Color(0xFFF8FAFC),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
-          borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+          borderRadius: BorderRadius.circular(AppRadius.sm),
+          borderSide: const BorderSide(color: AppColors.lightBorder),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
-          borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+          borderRadius: BorderRadius.circular(AppRadius.sm),
+          borderSide: const BorderSide(color: AppColors.lightBorder),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AppRadius.sm),
+          borderSide: const BorderSide(color: AppColors.navyMid, width: 1.5),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AppRadius.sm),
+          borderSide: const BorderSide(color: AppColors.dangerRed),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AppRadius.sm),
+          borderSide: const BorderSide(color: AppColors.dangerRed, width: 1.5),
         ),
       );
 
   /// A label on one line over its box
-  Widget _field(String label, Widget box) => Padding(
-        padding: const EdgeInsets.only(bottom: 12),
+  Widget _field(String label, Widget box, {bool compact = false}) => Padding(
+        padding: EdgeInsets.only(bottom: compact ? 8 : 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -704,8 +858,10 @@ class _CreateOfficersScreenState extends State<CreateOfficersScreen> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: GoogleFonts.poppins(
-                    fontSize: 12, fontWeight: FontWeight.w600, color: _ink)),
-            const SizedBox(height: 5),
+                    fontSize: compact ? 11.5 : 12,
+                    fontWeight: FontWeight.w600,
+                    color: _ink)),
+            SizedBox(height: compact ? 3 : 5),
             box,
           ],
         ),
@@ -738,33 +894,48 @@ class _CreateOfficersScreenState extends State<CreateOfficersScreen> {
           Container(
             padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
             decoration: const BoxDecoration(
-                border: Border(bottom: BorderSide(color: _line))),
+              color: Color(0xFFFAFBFD),
+              border: Border(bottom: BorderSide(color: _line)),
+            ),
             child: Row(children: [
               Container(
-                width: 32,
-                height: 32,
+                width: 34,
+                height: 34,
                 decoration: BoxDecoration(
-                    color: _accentBg, borderRadius: BorderRadius.circular(8)),
-                child: const Icon(Icons.groups_outlined,
-                    size: 18, color: AppColors.navyMid),
+                  gradient: AppColors.primaryGradient,
+                  borderRadius: BorderRadius.circular(9),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.navyMid.withValues(alpha: 0.2),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: const Icon(Icons.groups_rounded,
+                    size: 18, color: Colors.white),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: Text('Recently added',
                     style: GoogleFonts.poppins(
                         fontSize: 15,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                         color: _ink)),
               ),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFF1F5F9),
+                  color: AppColors.goldPrimary.withValues(alpha: 0.16),
                   borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                      color: AppColors.goldPrimary.withValues(alpha: 0.35)),
                 ),
                 child: Text('${_officers.length}',
                     style: GoogleFonts.poppins(
-                        fontSize: 12, color: AppColors.lightSubText)),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.navyDark)),
               ),
             ]),
           ),
@@ -782,20 +953,57 @@ class _CreateOfficersScreenState extends State<CreateOfficersScreen> {
                 )
               else if (_officers.isEmpty)
                 Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Text('No officers added yet.',
-                      style: GoogleFonts.poppins(
-                          fontSize: 12, color: AppColors.lightSubText)),
+                  padding: EdgeInsets.symmetric(
+                      vertical: scrollable ? 42 : 14, horizontal: 12),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (scrollable) ...[
+                        Container(
+                          width: 46,
+                          height: 46,
+                          decoration: BoxDecoration(
+                            color: AppColors.lightBg,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: AppColors.lightBorder),
+                          ),
+                          child: const Icon(Icons.group_add_outlined,
+                              size: 22, color: AppColors.navyMid),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
+                      Text('No officers added yet.',
+                          textAlign: TextAlign.center,
+                          style: GoogleFonts.poppins(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: scrollable
+                                  ? AppColors.navyDark
+                                  : AppColors.lightSubText)),
+                      if (scrollable) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                            'New accounts created here appear ready for quick approval.',
+                            textAlign: TextAlign.center,
+                            style: GoogleFonts.poppins(
+                                fontSize: 11, color: AppColors.lightSubText)),
+                      ],
+                    ],
+                  ),
                 )
               else
                 ...rows,
             ],
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 4, 14, 12),
+          Container(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+            decoration: const BoxDecoration(
+              color: Color(0xFFF8FAFC),
+              border: Border(top: BorderSide(color: _line)),
+            ),
             child: Row(children: [
               const Icon(Icons.info_outline_rounded,
-                  size: 14, color: AppColors.lightSubText),
+                  size: 14, color: AppColors.navyMid),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(

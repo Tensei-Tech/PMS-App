@@ -195,13 +195,13 @@ class _AnalyticsPerformanceScreenState
                 pending: pendingCases.length,
                 disposed: disposedCases.length,
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: _gap),
               _buildEfficiencyCard(
                 total: totalCases,
                 disposed: disposedCases.length,
                 rateStr: disposalRate,
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: _gap),
               LayoutBuilder(
                 builder: (context, constraints) {
                   final breakdown = _buildCategoryBreakdown(filteredRecords);
@@ -211,29 +211,828 @@ class _AnalyticsPerformanceScreenState
                     isSenior: isSenior,
                   );
                   if (constraints.maxWidth >= 780) {
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(child: breakdown),
-                        const SizedBox(width: 14),
-                        Expanded(child: ioSection),
-                      ],
+                    // Same height side by side, so neither card leaves a
+                    // ragged gap under the other.
+                    return IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(child: breakdown),
+                          const SizedBox(width: _gap),
+                          Expanded(child: ioSection),
+                        ],
+                      ),
                     );
                   }
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       breakdown,
-                      const SizedBox(height: 12),
+                      const SizedBox(height: _gap),
                       ioSection,
                     ],
                   );
                 },
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: _gap),
             ],
           );
         },
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------ styling
+
+  static const double _gap = 16;
+  static const Color _border = Color(0xFFE2E8F0);
+  static const Color _muted = Color(0xFFF8FAFC);
+  static const Color _green = Color(0xFF2E7D32);
+  static final Color _amber = Colors.orange.shade800;
+  static const Color _red = Color(0xFFC62828);
+
+  /// Bar colors for the category list, in rank order.
+  static const List<Color> _palette = [
+    Color(0xFF3949AB),
+    Color(0xFF00897B),
+    Color(0xFFF9A825),
+    Color(0xFF8E24AA),
+    Color(0xFFE64A19),
+    Color(0xFF1E88E5),
+    Color(0xFF6D4C41),
+  ];
+
+  BoxDecoration _cardDecoration({Color? borderColor}) => BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: borderColor ?? _border),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.navyDark.withValues(alpha: 0.05),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      );
+
+  Widget _iconBox(IconData icon, Color color, {double size = 40}) => Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(size * 0.3),
+        ),
+        child: Icon(icon, size: size * 0.5, color: color),
+      );
+
+  Widget _sectionHeader({
+    required IconData icon,
+    required Color color,
+    required String title,
+    required String subtitle,
+    Widget? trailing,
+  }) =>
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _iconBox(icon, color),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: GoogleFonts.poppins(
+                    fontSize: 15,
+                    height: 1.3,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.navyDark,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: GoogleFonts.poppins(
+                    fontSize: 12,
+                    color: AppColors.lightSubText,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (trailing != null) ...[const SizedBox(width: 8), trailing],
+        ],
+      );
+
+  Widget _emptyNote(IconData icon, String text) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
+        decoration: BoxDecoration(
+          color: _muted,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: _border),
+        ),
+        child: Column(children: [
+          Icon(icon, size: 28, color: AppColors.navyMid.withValues(alpha: 0.4)),
+          const SizedBox(height: 8),
+          Text(
+            text,
+            textAlign: TextAlign.center,
+            style: GoogleFonts.poppins(
+                fontSize: 12.5, color: AppColors.lightSubText),
+          ),
+        ]),
+      );
+
+  // ---------------------------------------------------------------- KPIs
+
+  Widget _buildKpiRow({
+    required int total,
+    required int pending,
+    required int disposed,
+  }) {
+    final tiles = [
+      _buildMetricTile(
+        label: 'Total Crime',
+        value: '$total',
+        icon: Icons.folder_special_rounded,
+        color: AppColors.navyAccent,
+        subtitle: 'Registered',
+      ),
+      _buildMetricTile(
+        label: 'Pending',
+        value: '$pending',
+        icon: Icons.pending_actions_rounded,
+        color: _amber,
+        subtitle: 'Under Investigation',
+      ),
+      _buildMetricTile(
+        label: 'Disposed',
+        value: '$disposed',
+        icon: Icons.task_alt_rounded,
+        color: _green,
+        subtitle: 'Chargesheet/Court',
+      ),
+    ];
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final gap = constraints.maxWidth >= 560 ? _gap : 10.0;
+        return Row(
+          children: [
+            for (var i = 0; i < tiles.length; i++) ...[
+              if (i > 0) SizedBox(width: gap),
+              Expanded(child: tiles[i]),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildMetricTile({
+    required String label,
+    required String value,
+    required IconData icon,
+    required Color color,
+    required String subtitle,
+  }) {
+    return LayoutBuilder(builder: (context, c) {
+      final compact = c.maxWidth < 200;
+      return Container(
+        clipBehavior: Clip.antiAlias,
+        decoration: _cardDecoration(),
+        child: Stack(children: [
+          // Accent bar on the left edge.
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            child: Container(width: 4, color: color),
+          ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+                compact ? 14 : 20, compact ? 14 : 18, 14, compact ? 14 : 18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(children: [
+                  if (!compact) ...[
+                    _iconBox(icon, color, size: 34),
+                    const SizedBox(width: 10),
+                  ],
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.poppins(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.lightSubText,
+                      ),
+                    ),
+                  ),
+                ]),
+                SizedBox(height: compact ? 6 : 12),
+                Text(
+                  value,
+                  style: GoogleFonts.poppins(
+                    fontSize: compact ? 24 : 30,
+                    height: 1.1,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.navyDark,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Row(children: [
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration:
+                        BoxDecoration(color: color, shape: BoxShape.circle),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.poppins(
+                        fontSize: 11.5,
+                        color: AppColors.lightSubText,
+                      ),
+                    ),
+                  ),
+                ]),
+              ],
+            ),
+          ),
+        ]),
+      );
+    });
+  }
+
+  // ------------------------------------------------------- disposal rate
+
+  Widget _buildEfficiencyCard({
+    required int total,
+    required int disposed,
+    required String rateStr,
+  }) {
+    final rate = double.tryParse(rateStr) ?? 0.0;
+    final hasData = total > 0;
+    final color = !hasData
+        ? AppColors.navyMid
+        : rate >= 70
+            ? _green
+            : rate >= 40
+                ? _amber
+                : _red;
+    final verdict = !hasData
+        ? 'No cases yet'
+        : rate >= 70
+            ? 'On track'
+            : rate >= 40
+                ? 'Needs attention'
+                : 'Low clearance';
+
+    Widget legend(Color c, String text) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                  color: c, borderRadius: BorderRadius.circular(2)),
+            ),
+            const SizedBox(width: 6),
+            Text(text,
+                style: GoogleFonts.poppins(
+                    fontSize: 11.5, color: AppColors.lightSubText)),
+          ],
+        );
+
+    final disposedFlex = hasData ? disposed : 0;
+    final pendingFlex = hasData ? total - disposed : 1;
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: _cardDecoration(),
+      child: LayoutBuilder(builder: (context, c) {
+        final wide = c.maxWidth >= 620;
+
+        final headline = Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _iconBox(Icons.speed_rounded, color),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Disposal & Clearance Rate',
+                    style: GoogleFonts.poppins(
+                      fontSize: 15,
+                      height: 1.3,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.navyDark,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '$disposed of $total cases resolved',
+                    style: GoogleFonts.poppins(
+                      fontSize: 12,
+                      color: AppColors.lightSubText,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+
+        final figure = Column(
+          crossAxisAlignment:
+              wide ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+          children: [
+            Text(
+              '$rateStr%',
+              style: GoogleFonts.poppins(
+                fontSize: 28,
+                height: 1.1,
+                fontWeight: FontWeight.w800,
+                color: color,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Text(
+                verdict,
+                style: GoogleFonts.poppins(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: color,
+                ),
+              ),
+            ),
+          ],
+        );
+
+        // Disposed vs pending as one split bar.
+        final bar = ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: SizedBox(
+            height: 10,
+            child: Row(children: [
+              if (disposedFlex > 0)
+                Expanded(flex: disposedFlex, child: Container(color: _green)),
+              if (disposedFlex > 0 && pendingFlex > 0) const SizedBox(width: 2),
+              if (pendingFlex > 0)
+                Expanded(
+                  flex: pendingFlex,
+                  child: Container(
+                    color: hasData
+                        ? _amber.withValues(alpha: 0.35)
+                        : const Color(0xFFF1F5F9),
+                  ),
+                ),
+            ]),
+          ),
+        );
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (wide)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [Expanded(child: headline), figure],
+              )
+            else ...[
+              headline,
+              const SizedBox(height: 12),
+              figure,
+            ],
+            const SizedBox(height: 16),
+            bar,
+            const SizedBox(height: 10),
+            Wrap(spacing: 16, runSpacing: 6, children: [
+              legend(_green, 'Disposed'),
+              legend(_amber.withValues(alpha: 0.5), 'Pending'),
+            ]),
+          ],
+        );
+      }),
+    );
+  }
+
+  // ------------------------------------------------ category distribution
+
+  Widget _buildCategoryBreakdown(List<ModuleRecord> records) {
+    final Map<String, int> counts = {};
+    for (final r in records) {
+      final cat = r.firestoreCategoryDisplayName;
+      counts[cat] = (counts[cat] ?? 0) + 1;
+    }
+
+    final sortedEntries = counts.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    final top = sortedEntries.isEmpty ? 1 : sortedEntries.first.value;
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: _cardDecoration(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _sectionHeader(
+            icon: Icons.pie_chart_rounded,
+            color: AppColors.navyAccent,
+            title: 'Crime Category Distribution',
+            subtitle: sortedEntries.isEmpty
+                ? 'Cases by category'
+                : '${sortedEntries.length} '
+                    '${sortedEntries.length == 1 ? 'category' : 'categories'}'
+                    ' in this period',
+          ),
+          const SizedBox(height: 18),
+          if (sortedEntries.isEmpty)
+            _emptyNote(Icons.bar_chart_rounded,
+                'No records found for the selected filter.')
+          else
+            for (var i = 0; i < sortedEntries.length; i++)
+              _categoryRow(
+                name: sortedEntries[i].key,
+                count: sortedEntries[i].value,
+                share: records.isEmpty
+                    ? 0
+                    : sortedEntries[i].value / records.length,
+                // Bars scale to the biggest category so small ones still show.
+                fill: sortedEntries[i].value / top,
+                color: _palette[i % _palette.length],
+                last: i == sortedEntries.length - 1,
+              ),
+        ],
+      ),
+    );
+  }
+
+  Widget _categoryRow({
+    required String name,
+    required int count,
+    required double share,
+    required double fill,
+    required Color color,
+    required bool last,
+  }) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: last ? 0 : 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(children: [
+            Container(
+              width: 10,
+              height: 10,
+              decoration: BoxDecoration(
+                color: color,
+                borderRadius: BorderRadius.circular(3),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.poppins(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.navyDark,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '$count ${count == 1 ? 'case' : 'cases'}',
+              style: GoogleFonts.poppins(
+                fontSize: 12,
+                color: AppColors.lightSubText,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              constraints: const BoxConstraints(minWidth: 52),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Text(
+                '${(share * 100).toStringAsFixed(1)}%',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.poppins(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: color,
+                ),
+              ),
+            ),
+          ]),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: LinearProgressIndicator(
+              value: fill,
+              minHeight: 8,
+              backgroundColor: const Color(0xFFF1F5F9),
+              valueColor: AlwaysStoppedAnimation<Color>(color),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ------------------------------------------------------- IO pendency
+
+  Widget _buildIoPerformanceSection(
+    BuildContext context, {
+    required List<ModuleRecord> pendingCases,
+    required bool isSenior,
+  }) {
+    final Map<String, List<ModuleRecord>> ioCases = {};
+    for (final r in pendingCases) {
+      final io = r.assignedOfficer.trim().isNotEmpty
+          ? r.assignedOfficer.trim()
+          : 'Unassigned IO';
+      ioCases.putIfAbsent(io, () => []).add(r);
+    }
+    // Heaviest workload first.
+    final entries = ioCases.entries.toList()
+      ..sort((a, b) => b.value.length.compareTo(a.value.length));
+    final maxLoad = entries.isEmpty ? 1 : entries.first.value.length;
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: _cardDecoration(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _sectionHeader(
+            icon: Icons.people_alt_rounded,
+            color: AppColors.navyAccent,
+            title: 'Investigating Officer (IO) Pendency',
+            subtitle: 'Track workload and issue direct supervision reminders',
+          ),
+          const SizedBox(height: 18),
+          if (entries.isEmpty)
+            _emptyNote(Icons.task_alt_rounded, 'No active pending cases.')
+          else
+            for (var i = 0; i < entries.length; i++)
+              Padding(
+                padding:
+                    EdgeInsets.only(bottom: i == entries.length - 1 ? 0 : 12),
+                child: _ioCard(
+                  context,
+                  name: entries[i].key,
+                  cases: entries[i].value,
+                  load: entries[i].value.length / maxLoad,
+                  isSenior: isSenior,
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+
+  Widget _ioCard(
+    BuildContext context, {
+    required String name,
+    required List<ModuleRecord> cases,
+    required double load,
+    required bool isSenior,
+  }) {
+    final unassigned = name == 'Unassigned IO';
+    final initials = unassigned
+        ? ''
+        : name
+            .split(RegExp(r'\s+'))
+            .where((w) => w.isNotEmpty)
+            .take(2)
+            .map((w) => w[0].toUpperCase())
+            .join();
+    final shown = cases.take(3).toList();
+    final more = cases.length - shown.length;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: _border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+            child: Row(children: [
+              Container(
+                width: 38,
+                height: 38,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: unassigned ? _muted : null,
+                  border: unassigned ? Border.all(color: _border) : null,
+                  gradient: unassigned
+                      ? null
+                      : const LinearGradient(
+                          colors: [AppColors.navyAccent, AppColors.navyMid],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                ),
+                child: initials.isEmpty
+                    ? Icon(
+                        unassigned
+                            ? Icons.person_off_outlined
+                            : Icons.person_rounded,
+                        size: 18,
+                        color:
+                            unassigned ? AppColors.lightSubText : Colors.white,
+                      )
+                    : Text(
+                        initials,
+                        style: GoogleFonts.poppins(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.poppins(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.navyDark,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    // Workload relative to the busiest IO.
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        value: load,
+                        minHeight: 5,
+                        backgroundColor: const Color(0xFFF1F5F9),
+                        valueColor: AlwaysStoppedAnimation<Color>(_amber),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: _amber.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  '${cases.length} Pending',
+                  style: GoogleFonts.poppins(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: _amber,
+                  ),
+                ),
+              ),
+            ]),
+          ),
+          for (final c in shown) _caseRow(context, c, isSenior: isSenior),
+          if (more > 0)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: const BoxDecoration(
+                border: Border(top: BorderSide(color: Color(0xFFEEF2F6))),
+              ),
+              child: Text(
+                '+ $more more pending',
+                style: GoogleFonts.poppins(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.lightSubText,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _caseRow(BuildContext context, ModuleRecord c,
+      {required bool isSenior}) {
+    final number = c.caseNumber.isNotEmpty ? c.caseNumber : c.title;
+    final detail = c.caseNumber.isNotEmpty && c.title.trim().isNotEmpty
+        ? c.title.trim()
+        : c.firestoreCategoryDisplayName;
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => Navigator.push(
+          context,
+          AppTheme.fadeSlideRoute(page: ModuleRecordDetailScreen(record: c)),
+        ),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+          decoration: const BoxDecoration(
+            border: Border(top: BorderSide(color: Color(0xFFEEF2F6))),
+          ),
+          child: Row(children: [
+            _iconBox(Icons.description_outlined, AppColors.navyAccent,
+                size: 30),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Case $number',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.poppins(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.navyDark,
+                    ),
+                  ),
+                  if (detail.isNotEmpty)
+                    Text(
+                      detail,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.poppins(
+                        fontSize: 11.5,
+                        color: AppColors.lightSubText,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (isSenior)
+              Tooltip(
+                message: 'Send Reminder to IO',
+                child: Material(
+                  color: _amber.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () => SendReminderDialog.show(context, c),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 6),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(Icons.notifications_active_outlined,
+                            size: 15, color: _amber),
+                        const SizedBox(width: 4),
+                        Text(
+                          'Remind',
+                          style: GoogleFonts.poppins(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: _amber,
+                          ),
+                        ),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+            const SizedBox(width: 4),
+            const Icon(Icons.chevron_right_rounded,
+                size: 20, color: AppColors.lightSubText),
+          ]),
+        ),
       ),
     );
   }
@@ -255,594 +1054,5 @@ class _AnalyticsPerformanceScreenState
       }
       return true;
     }).toList();
-  }
-
-  Widget _buildKpiRow({
-    required int total,
-    required int pending,
-    required int disposed,
-  }) {
-    final tiles = [
-      _buildMetricTile(
-        label: 'Total Crime',
-        value: '$total',
-        icon: Icons.folder_special_rounded,
-        color: AppColors.navyDark,
-        subtitle: 'Registered',
-      ),
-      _buildMetricTile(
-        label: 'Pending',
-        value: '$pending',
-        icon: Icons.pending_actions_rounded,
-        color: AppColors.warningOrange,
-        subtitle: 'Under Investigation',
-      ),
-      _buildMetricTile(
-        label: 'Disposed',
-        value: '$disposed',
-        icon: Icons.check_circle_outline_rounded,
-        color: AppColors.successGreen,
-        subtitle: 'Chargesheet/Court',
-      ),
-    ];
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.maxWidth >= 560) {
-          return Row(
-            children: [
-              Expanded(child: tiles[0]),
-              const SizedBox(width: 14),
-              Expanded(child: tiles[1]),
-              const SizedBox(width: 14),
-              Expanded(child: tiles[2]),
-            ],
-          );
-        }
-
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            tiles[0],
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(child: tiles[1]),
-                const SizedBox(width: 10),
-                Expanded(child: tiles[2]),
-              ],
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _buildMetricTile({
-    required String label,
-    required String value,
-    required IconData icon,
-    required Color color,
-    required String subtitle,
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.navyDark.withValues(alpha: 0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(icon, size: 19, color: color),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.poppins(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.navyDark,
-                  ),
-                ),
-                Text(
-                  subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.poppins(
-                    fontSize: 11,
-                    color: AppColors.lightSubText,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            value,
-            style: GoogleFonts.poppins(
-              fontSize: 20,
-              fontWeight: FontWeight.w800,
-              color: color,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildEfficiencyCard({
-    required int total,
-    required int disposed,
-    required String rateStr,
-  }) {
-    final rate = double.tryParse(rateStr) ?? 0.0;
-    final hasData = total > 0;
-    final color = !hasData
-        ? AppColors.navyMid
-        : rate >= 70
-            ? AppColors.successGreen
-            : rate >= 40
-                ? AppColors.warningOrange
-                : AppColors.dangerRed;
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color:
-              hasData ? color.withValues(alpha: 0.35) : const Color(0xFFE2E8F0),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.navyDark.withValues(alpha: 0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Disposal & Clearance Rate',
-                      style: GoogleFonts.poppins(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.navyDark,
-                      ),
-                    ),
-                    Text(
-                      '$disposed of $total cases resolved',
-                      style: GoogleFonts.poppins(
-                        fontSize: 11.5,
-                        color: AppColors.lightSubText,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
-                  '$rateStr%',
-                  style: GoogleFonts.poppins(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                    color: color,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(6),
-            child: LinearProgressIndicator(
-              value: hasData ? disposed / total : 0.0,
-              minHeight: 8,
-              backgroundColor: const Color(0xFFF1F5F9),
-              valueColor: AlwaysStoppedAnimation<Color>(color),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCategoryBreakdown(List<ModuleRecord> records) {
-    final Map<String, int> counts = {};
-    for (final r in records) {
-      final cat = r.firestoreCategoryDisplayName;
-      counts[cat] = (counts[cat] ?? 0) + 1;
-    }
-
-    final sortedEntries = counts.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.navyDark.withValues(alpha: 0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: AppColors.navyMid.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                child: const Icon(
-                  Icons.pie_chart_rounded,
-                  size: 18,
-                  color: AppColors.navyDark,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Crime Category Distribution',
-                  style: GoogleFonts.poppins(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.navyDark,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          if (sortedEntries.isEmpty)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 14),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    Icons.bar_chart_rounded,
-                    size: 20,
-                    color: AppColors.navyMid.withValues(alpha: 0.55),
-                  ),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      'No records found for the selected filter.',
-                      style: GoogleFonts.poppins(
-                        fontSize: 12,
-                        color: AppColors.lightSubText,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            )
-          else
-            ...sortedEntries.map((e) {
-              final pct = records.isNotEmpty
-                  ? (e.value / records.length * 100).toStringAsFixed(1)
-                  : '0';
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Column(
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          e.key,
-                          style: GoogleFonts.poppins(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.navyDark,
-                          ),
-                        ),
-                        Text(
-                          '${e.value} cases ($pct%)',
-                          style: GoogleFonts.poppins(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.navyMid,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(4),
-                      child: LinearProgressIndicator(
-                        value:
-                            records.isNotEmpty ? e.value / records.length : 0.0,
-                        minHeight: 6,
-                        backgroundColor: AppColors.lightBg,
-                        valueColor: const AlwaysStoppedAnimation<Color>(
-                          AppColors.goldPrimary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildIoPerformanceSection(
-    BuildContext context, {
-    required List<ModuleRecord> pendingCases,
-    required bool isSenior,
-  }) {
-    final Map<String, List<ModuleRecord>> ioCases = {};
-    for (final r in pendingCases) {
-      final io = r.assignedOfficer.trim().isNotEmpty
-          ? r.assignedOfficer.trim()
-          : 'Unassigned IO';
-      ioCases.putIfAbsent(io, () => []).add(r);
-    }
-
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.navyDark.withValues(alpha: 0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: AppColors.navyMid.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                child: const Icon(
-                  Icons.people_alt_rounded,
-                  size: 18,
-                  color: AppColors.navyDark,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Investigating Officer (IO) Pendency',
-                      style: GoogleFonts.poppins(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.navyDark,
-                      ),
-                    ),
-                    Text(
-                      'Track workload and issue direct supervision reminders',
-                      style: GoogleFonts.poppins(
-                        fontSize: 11.5,
-                        color: AppColors.lightSubText,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          if (ioCases.isEmpty)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 14),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    Icons.task_alt_rounded,
-                    size: 20,
-                    color: AppColors.navyMid.withValues(alpha: 0.55),
-                  ),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      'No active pending cases.',
-                      style: GoogleFonts.poppins(
-                        fontSize: 12,
-                        color: AppColors.lightSubText,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            )
-          else
-            ...ioCases.entries.map((entry) {
-              final ioName = entry.key;
-              final cases = entry.value;
-
-              return Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.lightBg,
-                  borderRadius: BorderRadius.circular(AppRadius.md),
-                  border: Border.all(color: AppColors.lightBorder),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        CircleAvatar(
-                          radius: 14,
-                          backgroundColor: AppColors.navyMid.withValues(
-                            alpha: 0.1,
-                          ),
-                          child: const Icon(
-                            Icons.person_rounded,
-                            size: 16,
-                            color: AppColors.navyDark,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            ioName,
-                            style: GoogleFonts.poppins(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.navyDark,
-                            ),
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.warningOrange.withValues(
-                              alpha: 0.15,
-                            ),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Text(
-                            '${cases.length} Pending',
-                            style: GoogleFonts.poppins(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.warningOrange,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    ...cases.take(3).map((c) {
-                      return Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: InkWell(
-                                onTap: () {
-                                  Navigator.push(
-                                    context,
-                                    AppTheme.fadeSlideRoute(
-                                      page: ModuleRecordDetailScreen(record: c),
-                                    ),
-                                  );
-                                },
-                                child: Text(
-                                  '• ${c.caseNumber.isNotEmpty ? c.caseNumber : c.title}',
-                                  style: GoogleFonts.poppins(
-                                    fontSize: 11.5,
-                                    color: AppColors.navyMid,
-                                    decoration: TextDecoration.underline,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ),
-                            if (isSenior)
-                              IconButton(
-                                icon: const Icon(
-                                  Icons.notifications_active_outlined,
-                                  size: 18,
-                                  color: AppColors.warningOrange,
-                                ),
-                                tooltip: 'Send Reminder to IO',
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(
-                                  minWidth: 36,
-                                  minHeight: 36,
-                                ),
-                                onPressed: () {
-                                  SendReminderDialog.show(context, c);
-                                },
-                              ),
-                          ],
-                        ),
-                      );
-                    }),
-                  ],
-                ),
-              );
-            }),
-        ],
-      ),
-    );
   }
 }

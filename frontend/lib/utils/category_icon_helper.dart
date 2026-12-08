@@ -358,6 +358,33 @@ class CategoryIconHelper {
     );
   }
 
+  /// Builds an icon badge sized to fill a category card's available slot.
+  static Widget buildCardBadge(
+    String category, {
+    required double maxHeight,
+    required Color iconColor,
+    required Color backgroundColor,
+    double verticalPadding = 24,
+    double minBoxSize = 40,
+    double maxBoxSize = 50,
+    double borderRadius = 11,
+  }) {
+    final boxSize = (maxHeight - verticalPadding).clamp(minBoxSize, maxBoxSize);
+    return Container(
+      width: boxSize,
+      height: boxSize,
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        borderRadius: BorderRadius.circular(borderRadius),
+      ),
+      child: buildWidget(
+        category,
+        size: boxSize * 0.68,
+        color: iconColor,
+      ),
+    );
+  }
+
   /// Legacy builder for IconData instances.
   static Widget buildIcon(
     IconData icon, {

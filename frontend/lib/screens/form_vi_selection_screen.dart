@@ -159,6 +159,35 @@ class _FormVISelectionScreenState extends State<FormVISelectionScreen> {
 
   String _tabLabel(String category) => _tabLabels[category] ?? category;
 
+  // Search over the case-type tiles.
+  final TextEditingController _categorySearch = TextEditingController();
+  String _categoryQuery = '';
+
+  /// The tiles to show for the current search ("All" is hidden while typing).
+  List<String> _searchedCategories(List<String> categories) {
+    final q = _categoryQuery.trim().toLowerCase();
+    if (q.isEmpty) return categories;
+    return categories.where((c) {
+      if (c == FormVISelectionScreen.allFilterLabel) return false;
+      final label = _tabLabel(c);
+      final translated = TranslationHelper.translate(context, label);
+      return c.toLowerCase().contains(q) ||
+          label.toLowerCase().contains(q) ||
+          translated.toLowerCase().contains(q);
+    }).toList();
+  }
+
+  void _clearCategorySearch() {
+    _categorySearch.clear();
+    if (_categoryQuery.isNotEmpty) setState(() => _categoryQuery = '');
+  }
+
+  @override
+  void dispose() {
+    _categorySearch.dispose();
+    super.dispose();
+  }
+
   List<String> get _filterOptions =>
       _apiCategories.isNotEmpty ? _apiCategories : kFormVICaseCategories;
 
@@ -916,6 +945,89 @@ class _FormVISelectionScreenState extends State<FormVISelectionScreen> {
     );
   }
 
+  Widget _buildCategorySearchField(BuildContext context) {
+    return SizedBox(
+      height: 42,
+      child: TextField(
+        key: const Key('form-vi-category-search'),
+        controller: _categorySearch,
+        onChanged: (v) => setState(() => _categoryQuery = v),
+        textInputAction: TextInputAction.search,
+        style: GoogleFonts.poppins(fontSize: 13, color: AppColors.navyDark),
+        decoration: InputDecoration(
+          hintText: TranslationHelper.translate(context, 'Search case type'),
+          hintStyle: GoogleFonts.poppins(
+            fontSize: 13,
+            color: const Color(0xFF94A3B8),
+          ),
+          prefixIcon: const Icon(Icons.search_rounded,
+              size: 20, color: AppColors.navyMid),
+          suffixIcon: _categoryQuery.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: 'Clear search',
+                  icon: const Icon(Icons.close_rounded,
+                      size: 18, color: AppColors.lightSubText),
+                  onPressed: _clearCategorySearch,
+                ),
+          filled: true,
+          fillColor: Colors.white,
+          isDense: true,
+          contentPadding: const EdgeInsets.symmetric(vertical: 10),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: AppColors.navyMid, width: 1.4),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNoCategoryMatch(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Container(
+            width: 56,
+            height: 56,
+            decoration: BoxDecoration(
+              color: AppColors.navyMid.withValues(alpha: 0.08),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(Icons.search_off_rounded,
+                size: 28, color: AppColors.navyMid),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'No case type matches "${_categoryQuery.trim()}"',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.poppins(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: AppColors.navyDark,
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextButton.icon(
+            onPressed: _clearCategorySearch,
+            icon: const Icon(Icons.close_rounded, size: 16),
+            label: Text('Clear search',
+                style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
+          ),
+        ]),
+      ),
+    );
+  }
+
   Widget _buildPresetChip({
     required String label,
     required bool isSelected,
@@ -1590,10 +1702,11 @@ class _FormVISelectionScreenState extends State<FormVISelectionScreen> {
             if (_selectedCategory == null) ...[
               if (_isLoadingCategory)
                 const LinearProgressIndicator(minHeight: 2),
-              if (_categoryBreadcrumb.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-                  child: Row(
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+                child: LayoutBuilder(builder: (context, constraints) {
+                  final showTitle = _categoryBreadcrumb.isEmpty;
+                  final title = Row(
                     children: [
                       const Icon(
                         Icons.grid_view_rounded,
@@ -1625,17 +1738,42 @@ class _FormVISelectionScreenState extends State<FormVISelectionScreen> {
                         ),
                       ],
                     ],
-                  ),
-                ),
+                  );
+                  final search = _buildCategorySearchField(context);
+                  if (constraints.maxWidth < 600) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (showTitle) ...[title, const SizedBox(height: 10)],
+                        search,
+                      ],
+                    );
+                  }
+                  return Row(children: [
+                    if (showTitle) Expanded(child: title) else const Spacer(),
+                    const SizedBox(width: 12),
+                    SizedBox(width: 320, child: search),
+                  ]);
+                }),
+              ),
               Expanded(
-                child: _CategoryGridView(
-                  categories: _currentDisplayCategories,
-                  labels: _tabLabels,
-                  records: statusRecords,
-                  getDescendantNames: _getDescendantCategoryNames,
-                  onCategorySelected: _handleCategoryTap,
-                  statusTabName: _selectedStatusTab.name,
-                ),
+                child: Builder(builder: (context) {
+                  final shown = _searchedCategories(_currentDisplayCategories);
+                  if (shown.isEmpty && _categoryQuery.trim().isNotEmpty) {
+                    return _buildNoCategoryMatch(context);
+                  }
+                  return _CategoryGridView(
+                    categories: shown,
+                    labels: _tabLabels,
+                    records: statusRecords,
+                    getDescendantNames: _getDescendantCategoryNames,
+                    onCategorySelected: (c) {
+                      _clearCategorySearch();
+                      _handleCategoryTap(c);
+                    },
+                    statusTabName: _selectedStatusTab.name,
+                  );
+                }),
               ),
             ] else ...[
               Container(
@@ -2110,75 +2248,68 @@ class _CategoryGridCardState extends State<_CategoryGridCard> {
               widget.onTap();
             },
             borderRadius: BorderRadius.circular(12),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: Row(
-                children: [
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: widget.isAll
-                          ? AppColors.navyMid.withValues(alpha: 0.08)
-                          : (hasCases
-                              ? AppColors.navyMid.withValues(alpha: 0.08)
-                              : const Color(0xFFF1F5F9)),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: CategoryIconHelper.buildWidget(
+            child: LayoutBuilder(
+              builder: (context, constraints) => Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                child: Row(
+                  children: [
+                    CategoryIconHelper.buildCardBadge(
                       widget.isAll
                           ? 'all'
                           : (widget.rawCategory ?? widget.category),
-                      size: 20,
-                      color: widget.isAll
+                      maxHeight: constraints.maxHeight,
+                      iconColor: widget.isAll || hasCases
                           ? AppColors.navyMid
-                          : (hasCases
-                              ? AppColors.navyMid
-                              : AppColors.lightSubText),
+                          : AppColors.lightSubText,
+                      backgroundColor: widget.isAll || hasCases
+                          ? AppColors.navyMid.withValues(alpha: 0.08)
+                          : const Color(0xFFF1F5F9),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(
-                          widget.category,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.poppins(
-                            fontSize: 12.0,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.navyDark,
-                            height: 1.15,
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            widget.category,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.poppins(
+                              fontSize: 12.0,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.navyDark,
+                              height: 1.15,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          widget.count == 1
-                              ? '1 case'
-                              : '${widget.count} cases',
-                          style: GoogleFonts.poppins(
-                            fontSize: 11,
-                            color: hasCases
-                                ? AppColors.navyMid
-                                : AppColors.lightSubText,
-                            fontWeight:
-                                hasCases ? FontWeight.w600 : FontWeight.w400,
+                          const SizedBox(height: 2),
+                          Text(
+                            widget.count == 1
+                                ? '1 case'
+                                : '${widget.count} cases',
+                            style: GoogleFonts.poppins(
+                              fontSize: 11,
+                              color: hasCases
+                                  ? AppColors.navyMid
+                                  : AppColors.lightSubText,
+                              fontWeight:
+                                  hasCases ? FontWeight.w600 : FontWeight.w400,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 4),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    size: 16,
-                    color:
-                        _hovered ? AppColors.navyMid : const Color(0xFFCBD5E1),
-                  ),
-                ],
+                    const SizedBox(width: 4),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 16,
+                      color: _hovered
+                          ? AppColors.navyMid
+                          : const Color(0xFFCBD5E1),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
