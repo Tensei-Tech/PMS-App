@@ -10,7 +10,7 @@ import '../modules/core/models/base_record.dart';
 import '../services/case_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/dynamic_form/dynamic_form_screen.dart';
-import 'module_record_detail_screen.dart';
+import '../widgets/view_case_card.dart';
 
 class ClassificationListScreen extends StatefulWidget {
   final String classificationType;
@@ -412,14 +412,7 @@ class _ClassificationListScreenState extends State<ClassificationListScreen> {
                                         ),
                                       ),
                                       onTap: () {
-                                        Navigator.push(
-                                          context,
-                                          AppTheme.fadeSlideRoute(
-                                            page: ModuleRecordDetailScreen(
-                                              record: c,
-                                            ),
-                                          ),
-                                        );
+                                        openCaseDetail(context, c);
                                       },
                                     ),
                                   ),

@@ -1778,7 +1778,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 physics: const BouncingScrollPhysics(),
                 children: [
                   // ── ROLE-BASED UNIFIED ADMIN PANEL ──
-                  if (PoliceHierarchyHelper.hasAdminAuthority(
+                  // Station staff get "My Station" (their station's officers
+                  // and staff); admins and station heads get "Admin Panel".
+                  if (PoliceHierarchyHelper.seesMyStation(
+                      auth.designation, auth.roleId, auth.stationName)) ...[
+                    _drawerItem(
+                      Icons.local_police_rounded,
+                      MenuLocalizations.get(lang, 'myStation'),
+                      () => Navigator.push(
+                        context,
+                        AppTheme.fadeSlideRoute(page: const MyStationScreen()),
+                      ),
+                    ),
+                  ] else if (PoliceHierarchyHelper.hasAdminAuthority(
                       auth.designation, auth.roleId)) ...[
                     _drawerItem(
                       Icons.admin_panel_settings_rounded,
@@ -1788,17 +1800,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       () => Navigator.push(
                         context,
                         AppTheme.fadeSlideRoute(page: const AdminPanelScreen()),
-                      ),
-                    ),
-                  ] else if (auth.stationName.trim().isNotEmpty) ...[
-                    // Station staff without admin rights: their own
-                    // station's officers and staff.
-                    _drawerItem(
-                      Icons.local_police_rounded,
-                      MenuLocalizations.get(lang, 'myStation'),
-                      () => Navigator.push(
-                        context,
-                        AppTheme.fadeSlideRoute(page: const MyStationScreen()),
                       ),
                     ),
                   ],
@@ -1919,8 +1920,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ),
                     ),
                   ],
-                  if (MediaQuery.of(context).size.width <
-                      Breakpoints.tablet) ...[
+                  // My Cases: on phones for everyone, and on every screen
+                  // for the station head and staff (anyone at a station).
+                  if (MediaQuery.of(context).size.width < Breakpoints.tablet ||
+                      auth.stationName.trim().isNotEmpty) ...[
                     _drawerItem(
                       Icons.folder_shared_outlined,
                       MenuLocalizations.get(lang, 'myCases'),
