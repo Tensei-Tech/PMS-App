@@ -249,9 +249,12 @@ class _CreateOfficersScreenState extends State<CreateOfficersScreen> {
       ),
       body: LayoutBuilder(builder: (context, constraints) {
         final form = _formPane(station, auth.designation);
-        final list = _officersPane();
-        // Wide: side by side, no scrolling. Narrow (phone): one under the other.
-        if (constraints.maxWidth >= 760) {
+        // Wide: side by side; the officer list scrolls inside its own pane, so
+        // a long list never runs past the bottom. Narrow (phone): one under
+        // the other, and the page scrolls.
+        final wide = constraints.maxWidth >= 760;
+        final list = _officersPane(scrollable: wide);
+        if (wide) {
           return Padding(
             padding: const EdgeInsets.all(12),
             child: Row(
@@ -708,7 +711,7 @@ class _CreateOfficersScreenState extends State<CreateOfficersScreen> {
         ),
       );
 
-  Widget _officersPane() {
+  Widget _officersPane({bool scrollable = false}) {
     final fresh = _addedThisVisit.isNotEmpty;
     final rows = <Widget>[];
     if (fresh) {
@@ -765,31 +768,28 @@ class _CreateOfficersScreenState extends State<CreateOfficersScreen> {
               ),
             ]),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (_loadingOfficers)
-                  const Padding(
-                    padding: EdgeInsets.all(16),
-                    child: Center(
-                        child: SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2))),
-                  )
-                else if (_officers.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    child: Text('No officers added yet.',
-                        style: GoogleFonts.poppins(
-                            fontSize: 12, color: AppColors.lightSubText)),
-                  )
-                else
-                  ...rows,
-              ],
-            ),
+          _listBody(
+            scrollable: scrollable,
+            children: [
+              if (_loadingOfficers)
+                const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Center(
+                      child: SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2))),
+                )
+              else if (_officers.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Text('No officers added yet.',
+                      style: GoogleFonts.poppins(
+                          fontSize: 12, color: AppColors.lightSubText)),
+                )
+              else
+                ...rows,
+            ],
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 4, 14, 12),
@@ -806,6 +806,27 @@ class _CreateOfficersScreenState extends State<CreateOfficersScreen> {
             ]),
           ),
         ],
+      ),
+    );
+  }
+
+  /// The rows of Recently added; in the wide layout they scroll inside the
+  /// pane (header and note stay put) instead of overflowing the screen.
+  Widget _listBody({required bool scrollable, required List<Widget> children}) {
+    const padding = EdgeInsets.fromLTRB(12, 8, 12, 2);
+    if (!scrollable) {
+      return Padding(
+        padding: padding,
+        child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+      );
+    }
+    return Flexible(
+      child: ListView(
+        key: const ValueKey('recently-added-list'),
+        shrinkWrap: true,
+        padding: padding,
+        children: children,
       ),
     );
   }

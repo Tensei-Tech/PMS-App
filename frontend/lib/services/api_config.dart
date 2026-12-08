@@ -118,6 +118,8 @@ class ApiConfig {
   static String get caseRemindersSeen => '$baseUrl/cases/reminders/seen/';
   static String get caseReminderSend => '$baseUrl/cases/reminders/send/';
   static String get broadcastSend => '$baseUrl/cases/broadcasts/send/';
+  static String get broadcastRecipients =>
+      '$baseUrl/cases/broadcasts/recipients/';
   static String get master => '$baseUrl/master/';
   static String get uiConfig => '${master}ui-config/'; // master ends with '/'
   static String get masterStates => '$baseUrl/master/states/';

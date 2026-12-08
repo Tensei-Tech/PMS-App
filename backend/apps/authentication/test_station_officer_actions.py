@@ -7,6 +7,7 @@ sign in and is turned away on their next request until activated again.
 from django.contrib.auth.hashers import make_password
 from rest_framework import status
 
+from apps.core.tenancy import TenantContext
 from apps.authentication.test_security_holes import SecurityTestBase, _officer, _officer_headers, _save_everywhere
 from apps.stations.models import PoliceStation
 from apps.users.models import OfficerProfile, TransferRequest
@@ -125,7 +126,10 @@ class StationOfficerActionsTests(SecurityTestBase):
         response = self.client.post(url, {'to_station_name': 'kothrud police station', 'reason': 'Order 12/2026'},
                                     format='json', **_officer_headers(self.head))
         self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
-        transfer = TransferRequest.objects.get(requested_by_uid=self.officer.uid)
+        # The request saves it in the state's schema; read it there (on PostgreSQL
+        # the test itself runs in public).
+        with TenantContext('maharashtra'):
+            transfer = TransferRequest.objects.get(requested_by_uid=self.officer.uid)
         self.assertEqual((transfer.status, transfer.from_station_name, transfer.to_station_name, transfer.to_district,
                           transfer.reason), ('pending', STATION, 'Kothrud Police Station', 'Pune', 'Order 12/2026'))
         # The officer stays here until it is approved, and one request at a time

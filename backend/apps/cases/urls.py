@@ -5,6 +5,7 @@ from apps.cases.views import (
     MyCaseRemindersSeenView,
     SendCaseReminderView,
     SendBroadcastView,
+    BroadcastRecipientsView,
     DetectedCasesView,
     IOWiseDetectedView,
     TimeWiseDetectedView,
@@ -86,6 +87,7 @@ urlpatterns = [
     path('reminders/seen/', MyCaseRemindersSeenView.as_view(), name='my-case-reminders-seen'),
     path('reminders/send/', SendCaseReminderView.as_view(), name='send-case-reminder'),
     path('broadcasts/send/', SendBroadcastView.as_view(), name='send-broadcast'),
+    path('broadcasts/recipients/', BroadcastRecipientsView.as_view(), name='broadcast-recipients'),
     path('disposal/<str:pk>/remind/', DisposalRemindIOView.as_view(), name='disposal-remind-io'),
     path('disposal/<str:pk>/action/', DisposalRemindIOView.as_view(), name='disposal-action'),
     

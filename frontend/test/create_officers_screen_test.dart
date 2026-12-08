@@ -218,4 +218,29 @@ void main() {
     expect(find.text('Approve'), findsNothing);
     expect(find.text('Active'), findsOneWidget);
   });
+
+  testWidgets('a long Recently added list scrolls inside its pane',
+      (tester) async {
+    await pump(tester, 'PI', officers: [
+      for (var i = 0; i < 30; i++)
+        {
+          'uid': 'u$i',
+          'name': 'Officer $i',
+          'designation': i.isEven ? 'PC' : 'HC',
+          'badge_number': '${6000 + i}',
+          'email': 'o$i@mahapolice.gov.in',
+          'account_status': 'active',
+        }
+    ]);
+    // No "bottom overflowed" on a 1366 x 768 screen
+    expect(tester.takeException(), isNull);
+    final list = find.descendant(
+        of: find.byKey(const ValueKey('recently-added-list')),
+        matching: find.byType(Scrollable));
+    expect(tester.state<ScrollableState>(list).position.maxScrollExtent,
+        greaterThan(0));
+    await tester.drag(list, const Offset(0, -2000));
+    await tester.pumpAndSettle();
+    expect(find.text('Officer 28'), findsOneWidget);
+  });
 }
