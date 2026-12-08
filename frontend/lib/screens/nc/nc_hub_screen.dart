@@ -513,7 +513,7 @@ class _NcHubScreenState extends State<NcHubScreen>
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.poppins(
-                    fontSize: 9.5,
+                    fontSize: 10.0,
                     fontWeight: FontWeight.w500,
                     color: const Color(0xFF64748B),
                     height: 1.1,
@@ -530,7 +530,7 @@ class _NcHubScreenState extends State<NcHubScreen>
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: GoogleFonts.poppins(
-                fontSize: 11.5,
+                fontSize: 12.0,
                 fontWeight: FontWeight.w600,
                 color: valueColor ?? AppColors.navyDark,
                 height: 1.15,

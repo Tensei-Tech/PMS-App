@@ -507,9 +507,9 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
                     ),
                     child: LayoutBuilder(
                       builder: (context, constraints) {
-                        // Two fields per line once a card is wide enough,
-                        // so cards in a 3-column row still pair fields
-                        final isWide = constraints.maxWidth > 340;
+                        // Two fields per line on tablet/desktop once wide enough;
+                        // phones keep a full-width single column for scanning.
+                        final isWide = !isCompact && constraints.maxWidth > 340;
                         // Date (and short text, e.g. a Reason) fields that
                         // open when a checkbox is ticked (depends_on_field_key
                         // = the checkbox) are drawn inside the checkbox's
@@ -823,7 +823,7 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
                               .toList();
                           if (!isWide) {
                             return Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: fields.map((f) {
                                 return Padding(
                                   padding: EdgeInsets.only(bottom: rowSpacing),

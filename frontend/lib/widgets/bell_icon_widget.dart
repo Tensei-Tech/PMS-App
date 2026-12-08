@@ -416,13 +416,6 @@ class _BellIconWidgetState extends State<BellIconWidget>
                           color: AppColors.dangerRed,
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(color: Colors.white, width: 1.5),
-                          boxShadow: [
-                            BoxShadow(
-                              color: AppColors.dangerRed.withValues(alpha: 0.4),
-                              blurRadius: 6,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
                         ),
                         alignment: Alignment.center,
                         child: Text(

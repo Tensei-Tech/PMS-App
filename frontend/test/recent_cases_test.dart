@@ -87,6 +87,19 @@ void main() {
           isFalse);
       await tester.tap(find.text('CR/1796200446365'));
       expect(opened, isTrue);
+
+      if (headings) {
+        final headerContainer = tester.widget<Container>(
+          find
+              .ancestor(
+                of: find.text('Crime No.'),
+                matching: find.byType(Container),
+              )
+              .first,
+        );
+        final headerDec = headerContainer.decoration as BoxDecoration;
+        expect(headerDec.color, const Color(0xFFF8FAFC));
+      }
     });
   }
 }
