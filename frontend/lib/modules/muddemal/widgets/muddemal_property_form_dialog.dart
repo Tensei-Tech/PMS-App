@@ -355,6 +355,7 @@ class _MuddemalPropertyFormDialogState
   /// fields no other section of the list names; never the Recovered
   /// Property part
   List<_FieldSpec> _sectionListFields(Map section) {
+    if (_widgetList(section) != null) return const []; // the widget has them
     final listKey = '${section['form_list'] ?? ''}'.trim();
     final defs = listKey.isEmpty ? null : _formLists[listKey];
     if (defs == null || defs.length < 2) return const [];
@@ -379,6 +380,62 @@ class _MuddemalPropertyFormDialogState
           _FieldSpec.fromListField(
               d, listKey, type, required.contains(d.fieldKey)),
     ];
+  }
+
+  // ── A case form list drawn with its own widget (form_list_widget) ───────
+
+  /// The section's list (the list first, then its fields) when the section
+  /// draws it with the case form's own widget, as the Theft form does
+  List<DynamicFieldDef>? _widgetList(Map section) {
+    if (section['form_list_widget'] != true) return null;
+    final defs = _formLists['${section['form_list'] ?? ''}'.trim()];
+    return defs == null || defs.length < 2 ? null : defs;
+  }
+
+  /// Sections drawing a list with its widget, with their list
+  Iterable<(Map, List<DynamicFieldDef>)> get _widgetSections sync* {
+    for (final s in _sections) {
+      final defs = _widgetList(s);
+      if (defs != null) yield (s, defs);
+    }
+  }
+
+  List<Map<String, dynamic>> _widgetRows(String listKey) => [
+        for (final r
+            in (_values[listKey] is List ? _values[listKey] as List : const []))
+          if (r is Map) Map<String, dynamic>.from(r),
+      ];
+
+  /// form_list_required: the list needs an item with a type
+  bool _widgetListMissing(Map section, List<DynamicFieldDef> defs) {
+    if (section['form_list_required'] != true) return false;
+    final typeKey = '${defs.first.fieldConfig?['type_field'] ?? ''}';
+    return !_widgetRows(defs.first.fieldKey)
+        .any((r) => typeKey.isEmpty || '${r[typeKey] ?? ''}'.trim().isNotEmpty);
+  }
+
+  /// Whether an item shows a field, as the Theft form decides it
+  static bool _rowShows(DynamicFieldDef group, List<DynamicFieldDef> fields,
+      DynamicFieldDef f, Map row,
+      [int depth = 0]) {
+    final config = group.fieldConfig ?? const {};
+    final typeKey = '${config['type_field'] ?? ''}';
+    var type = '${row[typeKey] ?? ''}'.trim();
+    if (type.isEmpty) type = '${config['untyped_as'] ?? ''}'.trim();
+    final showFor = f.fieldConfig?['show_for_types'];
+    if (showFor is List) {
+      return showFor
+          .any((t) => '$t'.trim().toLowerCase() == type.toLowerCase());
+    }
+    final parentKey = f.dependsOnFieldKey?.trim() ?? '';
+    if (parentKey.isEmpty) return true;
+    final raw = parentKey == typeKey ? type : row[parentKey];
+    if (raw == null || depth > 5) return false;
+    final parent = fields.where((p) => p.fieldKey == parentKey).firstOrNull;
+    if (parent != null && !_rowShows(group, fields, parent, row, depth + 1)) {
+      return false;
+    }
+    return dependsOnValueMatches(raw, f.dependsOnValue);
   }
 
   /// As the Theft form shows a list field for the item's type
@@ -787,6 +844,35 @@ class _MuddemalPropertyFormDialogState
       payload.putIfAbsent('unit_value', () => value);
       payload.putIfAbsent('total_item_value', () => value);
     }
+    // Lists drawn with their widget: every item, as the case form keeps
+    // them; Description is the items' names and Total Value their values
+    for (final (_, defs) in _widgetSections) {
+      final group = defs.first;
+      final fields = defs.skip(1).toList();
+      final rows = _widgetRows(group.fieldKey);
+      if (rows.isEmpty) continue;
+      extra[group.fieldKey] = rows;
+      final config = group.fieldConfig ?? const {};
+      final names = [
+        for (final r in rows)
+          if ('${r[config['name_field']] ?? ''}'.trim().isNotEmpty)
+            '${r[config['name_field']]}'.trim()
+          else if ('${r[config['type_field']] ?? ''}'.trim().isNotEmpty)
+            '${r[config['type_field']]}'.trim(),
+      ];
+      final value = rows.fold<double>(
+          0,
+          (sum, r) =>
+              sum +
+              fields
+                  .where((f) =>
+                      f.fieldConfig?['sum_value'] == true &&
+                      _rowShows(group, fields, f, r))
+                  .fold<double>(0, (s, f) => s + _amount(r[f.fieldKey])));
+      payload.putIfAbsent('description', () => names.join(', '));
+      payload.putIfAbsent('unit_value', () => value);
+      payload.putIfAbsent('total_item_value', () => value);
+    }
     payload['extra_fields'] = extra;
 
     bool ok;
@@ -839,7 +925,8 @@ class _MuddemalPropertyFormDialogState
     final laid = [
       for (final f in fields) f.listKey == null ? f : f.onRow(1000 + n++ ~/ 2),
     ];
-    return laid.isEmpty ? null : laid;
+    // A list drawn with its widget always has something to show
+    return laid.isEmpty && _widgetList(section) == null ? null : laid;
   }
 
   /// A titled section opens a tab; an untitled one (e.g. Remarks) joins the
@@ -859,10 +946,14 @@ class _MuddemalPropertyFormDialogState
   }
 
   bool _tabHasMissing(({String title, List<Map> sections}) tab) =>
-      tab.sections.any((s) => (_shownFields(s) ?? const []).any((f) =>
-          f.required &&
-          f.type != 'checkbox' &&
-          '${_values[f.key] ?? ''}'.trim().isEmpty));
+      tab.sections.any((s) {
+        final defs = _widgetList(s);
+        if (defs != null && _widgetListMissing(s, defs)) return true;
+        return (_shownFields(s) ?? const []).any((f) =>
+            f.required &&
+            f.type != 'checkbox' &&
+            '${_values[f.key] ?? ''}'.trim().isEmpty);
+      });
 
   void _goTo(int tab) => setState(() => _tab = tab);
 
@@ -1137,7 +1228,46 @@ class _MuddemalPropertyFormDialogState
     for (final section in tab.sections) {
       final isCategory = section['kind'] == 'category_fields';
       final fields = _shownFields(section) ?? const <_FieldSpec>[];
-      if (isCategory && provider.isFieldsLoading) {
+      final widgetList = _widgetList(section);
+      if (widgetList != null) {
+        // The case form's own list and widget, as on the Theft form:
+        // items grouped by type, "Add ... — select type", recovery
+        final group = widgetList.first;
+        final missing = _triedSubmit && _widgetListMissing(section, widgetList);
+        children.add(Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DynamicRepeatingGroupWidget(
+                key: ValueKey('widget_list_${group.fieldKey}'),
+                fieldDef: group,
+                childFields: widgetList.skip(1).toList(),
+                // The very list it last reported: a new copy on every build
+                // would make it start its rows over
+                value: _values[group.fieldKey],
+                formValues: _values,
+                onChanged: (rows) =>
+                    setState(() => _values[group.fieldKey] = rows),
+              ),
+              if (missing)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6, left: 4),
+                  child: Text(
+                    _text('required_message').isEmpty
+                        ? '${group.fieldLabel} is required'
+                        : _text('required_message')
+                            .replaceAll('{label}', group.fieldLabel),
+                    style: GoogleFonts.poppins(
+                        fontSize: 12, color: AppColors.dangerRed),
+                  ),
+                ),
+            ],
+          ),
+        ));
+        children.addAll(_rows(fields));
+      } else if (isCategory && provider.isFieldsLoading) {
         children.add(const Padding(
           padding: EdgeInsets.symmetric(vertical: 20),
           child: Center(child: CircularProgressIndicator()),
