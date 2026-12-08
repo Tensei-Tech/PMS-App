@@ -24,7 +24,7 @@ except ImportError:
     getSampleStyleSheet = ParagraphStyle = None
 
 from apps.core.tenancy import TenantContext
-from apps.crimetab.case_access import is_case_creator
+from apps.crimetab.case_access import can_edit_record
 from apps.crimetab.views_mpda import MpdaNumberedCanvas, resolve_pdf_dept_title
 from apps.crimetab.models.history_sheeter import (
     HistorySheeter,
@@ -771,7 +771,7 @@ class HistorySheeterDetailView(APIView):
             if not hs:
                 not_found_msg = get_module_setting('history_sheeter', 'not_found_message') or 'Record not found.'
                 return Response({'error': not_found_msg}, status=status.HTTP_404_NOT_FOUND)
-            if not is_case_creator(user, hs):
+            if not can_edit_record(user, hs):
                 return Response({'error': 'You can edit only the records you created.'}, status=status.HTTP_403_FORBIDDEN)
 
             raw_data = request.data

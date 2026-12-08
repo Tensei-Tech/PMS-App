@@ -40,9 +40,11 @@ class AdHubScreen extends StatefulWidget {
 
 class _AdHubScreenState extends State<AdHubScreen>
     with SingleTickerProviderStateMixin {
-  /// Edit shows only on records the signed-in officer created.
-  bool _isOwn(Map<String, dynamic> item) => PoliceRbacHelper.isCreatedBy(
+  /// Edit shows on records the signed-in officer created, and on every
+  /// record of their station for its station head.
+  bool _canEdit(Map<String, dynamic> item) => PoliceRbacHelper.canEdit(
         item['created_by']?.toString(),
+        item['station_name']?.toString(),
         Provider.of<AuthProvider>(context, listen: false),
       );
 
@@ -1064,7 +1066,7 @@ class _AdHubScreenState extends State<AdHubScreen>
                 label: viewLabel,
                 onTap: () => _openView(item),
               ),
-              if (_isOwn(item)) ...[
+              if (_canEdit(item)) ...[
                 const SizedBox(width: 6),
                 _buildCompactActionButton(
                   context: context,

@@ -1,7 +1,7 @@
 """
-A case is edited or deleted only by the officer who created it, whatever their
-role. Station heads, district admins and other officers of the same station
-can open the case but get it read-only.
+A case is edited by the officer who created it, or by the head of its station
+(whatever their rank: PI, API or PSI). Other officers of the station and admins
+above it (district, master) open it read-only. Only the creator deletes it.
 """
 import jwt
 
@@ -54,17 +54,28 @@ class CaseEditCreatorOnlyTests(TestCase):
         client.credentials(HTTP_X_STATE_CODE='MH', HTTP_AUTHORIZATION=f'Bearer {token}')
         return client
 
-    def test_only_the_creator_may_edit_or_delete(self):
+    def test_the_creator_and_the_station_head_may_edit_only_the_creator_deletes(self):
         self.assertTrue(can_edit_case(self.creator, self.case))
         self.assertTrue(can_delete_case(self.creator, self.case))
-        for other in (self.colleague, self.head, self.district, self.master):
+        self.assertTrue(can_edit_case(self.head, self.case))
+        self.assertFalse(can_delete_case(self.head, self.case))
+        for other in (self.colleague, self.district, self.master):
             self.assertFalse(can_edit_case(other, self.case), other.role_id)
             self.assertFalse(can_delete_case(other, self.case), other.role_id)
+
+    def test_a_station_head_edits_only_their_own_station(self):
+        other_head = self._officer('other-head', 'Kalmeshwar', role='station_head')
+        self.assertFalse(can_edit_case(other_head, self.case))
+        # Whatever the head's rank, the role makes the head
+        for rank in ('PI', 'API', 'PSI'):
+            self.head.designation = rank
+            self.assertTrue(can_edit_case(self.head, self.case), rank)
 
     def test_a_case_without_a_creator_is_read_only(self):
         self.case.created_by = ''
         self.case.save()
         self.assertFalse(can_edit_case(self.creator, self.case))
+        self.assertTrue(can_edit_case(self.head, self.case))  # the head still edits it
 
     def test_the_creator_loses_the_right_outside_their_stations(self):
         self.case.station_name = 'Elsewhere'
@@ -72,7 +83,7 @@ class CaseEditCreatorOnlyTests(TestCase):
         self.assertFalse(can_edit_case(self.creator, self.case))
 
     def test_others_cannot_edit_or_delete_through_the_api(self):
-        for other in (self.colleague, self.head, self.district):
+        for other in (self.colleague, self.district):
             client = self._client(other)
             response = client.put(f'/api/cases/{self.case.id}/', {'title': 'HACKED'}, format='json')
             self.assertEqual(response.status_code, 403, (other.role_id, response.content))
@@ -80,6 +91,14 @@ class CaseEditCreatorOnlyTests(TestCase):
             self.assertEqual(response.status_code, 403, (other.role_id, response.content))
         self.case.refresh_from_db()
         self.assertEqual(self.case.title, 'ORIGINAL')
+
+    def test_the_station_head_edits_but_cannot_delete_through_the_api(self):
+        client = self._client(self.head)
+        response = client.put(f'/api/cases/{self.case.id}/', {'title': 'BY HEAD'}, format='json')
+        self.assertEqual(response.status_code, 200, response.content)
+        self.case.refresh_from_db()
+        self.assertEqual((self.case.title, self.case.created_by), ('BY HEAD', 'creator'))
+        self.assertEqual(client.delete(f'/api/cases/{self.case.id}/').status_code, 403)
 
     def test_the_creator_edits_and_deletes_through_the_api(self):
         client = self._client(self.creator)

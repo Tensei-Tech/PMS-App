@@ -147,14 +147,35 @@ def is_case_creator(user, record):
     return bool(name) and creator.lower() == name
 
 
+def is_station_head_of(user, station_name):
+    """Whether [user] is the head of [station_name]: a station-level role
+    (station head, whatever their rank: PI, API or PSI), posted there."""
+    from apps.authentication.approval_scope import STATION, role_level
+    if role_level(getattr(user, 'role_id', '')) != STATION:
+        return False
+    station = (station_name or '').strip().lower()
+    return bool(station) and station in {s.lower() for s in _own_stations(user)}
+
+
+def can_edit_record(user, record):
+    """
+    Editing a station's records (a case, an N.C., an RTI, ...): its station
+    head edits every record of the station; every other officer of the station
+    (PSI, ASI, HC, NPC, PC, ...) sees them all but edits only the records they
+    created. Officers above the station (division, district, state) have them
+    read-only unless they created the record.
+    """
+    station = getattr(record, 'station_name', '')
+    if not can_access_station(user, station):
+        return False
+    return is_station_head_of(user, station) or is_case_creator(user, record)
+
+
 def can_edit_case(user, case):
-    """
-    Every role, officer to admin: a case is edited only by the officer who
-    created it. Everyone else who can see it has it read-only.
-    """
-    return can_access_station(user, case.station_name) and is_case_creator(user, case)
+    """See can_edit_record."""
+    return can_edit_record(user, case)
 
 
 def can_delete_case(user, case):
-    """Same rule as editing: only the officer who created a case deletes it."""
+    """Only the officer who created a case deletes it (the station head too)."""
     return can_access_station(user, case.station_name) and is_case_creator(user, case)

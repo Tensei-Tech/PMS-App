@@ -66,7 +66,8 @@ void main() {
   });
 
   Future<List<http.Request>> pump(WidgetTester tester, String designation,
-      {List<Map<String, dynamic>> officers = const []}) async {
+      {List<Map<String, dynamic>> officers = const [],
+      Size size = const Size(1366, 768)}) async {
     final requests = <http.Request>[];
     final list = [...officers];
     ApiService().setAuthToken('test-token');
@@ -98,8 +99,8 @@ void main() {
           headers: {'content-type': 'application/json'});
     });
     addTearDown(() => ApiService.clientForTesting = null);
-    // A laptop screen
-    tester.view.physicalSize = const Size(1366, 768);
+    // A laptop screen unless told otherwise
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(ChangeNotifierProvider<AuthProvider>.value(
@@ -118,14 +119,44 @@ void main() {
   testWidgets('PI head: API and PSI in the list; fits without scrolling',
       (tester) async {
     await pump(tester, 'PI');
-    // The page itself does not scroll (and nothing overflows)
-    expect(find.byType(SingleChildScrollView), findsNothing);
+    // The form fits: its scroll (there for short windows) has nothing to do
+    final formScroll = find
+        .descendant(
+            of: find.byKey(const ValueKey('create-officer-form-scroll')),
+            matching: find.byType(Scrollable))
+        .first;
+    expect(
+        tester.state<ScrollableState>(formScroll).position.maxScrollExtent, 0);
     expect(find.text('Sadar Police Station'), findsOneWidget);
     await openRanks(tester);
     expect(find.text('API'), findsWidgets);
     expect(find.text('PSI'), findsWidgets);
     expect(find.text('PC'), findsWidgets);
     expect(find.textContaining('WPC'), findsNothing);
+  });
+
+  testWidgets('a short window: the form scrolls instead of overflowing',
+      (tester) async {
+    await pump(tester, 'PI', size: const Size(1366, 560));
+    // Empty form + Create account: error lines make every box taller
+    await tester.tap(find.text('Create account'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter the full name'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    final formScroll = find
+        .descendant(
+            of: find.byKey(const ValueKey('create-officer-form-scroll')),
+            matching: find.byType(Scrollable))
+        .first;
+    final position = tester.state<ScrollableState>(formScroll).position;
+    expect(position.maxScrollExtent, greaterThan(0));
+    // The buttons can be reached
+    await tester.drag(formScroll, const Offset(0, -600));
+    await tester.pumpAndSettle();
+    expect(position.pixels, position.maxScrollExtent);
+    final button = tester.getRect(find.text('Create account'));
+    expect(button.bottom, lessThanOrEqualTo(560));
   });
 
   testWidgets('API head: PSI and the four base ranks, no API', (tester) async {
@@ -234,9 +265,11 @@ void main() {
     ]);
     // No "bottom overflowed" on a 1366 x 768 screen
     expect(tester.takeException(), isNull);
-    final list = find.descendant(
-        of: find.byKey(const ValueKey('recently-added-list')),
-        matching: find.byType(Scrollable));
+    final list = find
+        .descendant(
+            of: find.byKey(const ValueKey('recently-added-list')),
+            matching: find.byType(Scrollable))
+        .first;
     expect(tester.state<ScrollableState>(list).position.maxScrollExtent,
         greaterThan(0));
     await tester.drag(list, const Offset(0, -2000));

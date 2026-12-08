@@ -260,7 +260,15 @@ class _CreateOfficersScreenState extends State<CreateOfficersScreen> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(flex: 3, child: form),
+                // A short window (or error lines under the boxes) makes the
+                // form taller than the screen: then the form scrolls too.
+                Expanded(
+                  flex: 3,
+                  child: SingleChildScrollView(
+                    key: const ValueKey('create-officer-form-scroll'),
+                    child: form,
+                  ),
+                ),
                 const SizedBox(width: 12),
                 Expanded(flex: 2, child: list),
               ],

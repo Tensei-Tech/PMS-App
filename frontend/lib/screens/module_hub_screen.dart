@@ -123,10 +123,19 @@ class ModuleHubScreen extends StatefulWidget {
 }
 
 class _ModuleHubScreenState extends State<ModuleHubScreen> {
-  /// Edit and Delete show only on cases the signed-in officer created.
+  /// Edit shows on cases the signed-in officer created, and on every case of
+  /// their station for its station head.
   bool _canChange(ModuleRecord record) =>
       !widget.readOnly &&
       PoliceRbacHelper.canEditRecord(
+        record,
+        Provider.of<AuthProvider>(context, listen: false),
+      );
+
+  /// Delete shows only on cases the signed-in officer created.
+  bool _canDelete(ModuleRecord record) =>
+      !widget.readOnly &&
+      PoliceRbacHelper.canDeleteRecord(
         record,
         Provider.of<AuthProvider>(context, listen: false),
       );
@@ -2578,7 +2587,7 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
                           ),
                   ));
             }),
-            if (_canChange(record)) ...[
+            if (_canDelete(record)) ...[
               Container(width: 1, height: 24, color: AppColors.lightBorder),
               _actionBtn(Icons.delete_outline_rounded, 'Delete',
                   AppColors.warningOrange, () {
@@ -3211,7 +3220,7 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
                       label: 'PDF',
                       onTap: () => _handlePdf(ctx, record),
                     ),
-                    if (_canChange(record)) ...[
+                    if (_canDelete(record)) ...[
                       const SizedBox(width: 6),
                       _buildCompactIconBtn(
                         icon: Icons.delete_outline_rounded,
