@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:khakhi_diary/modules/core/models/base_record.dart';
 import 'package:khakhi_diary/providers/auth_provider.dart';
 import 'package:khakhi_diary/screens/analytics_performance_screen.dart';
 import 'package:khakhi_diary/services/api_service.dart';
@@ -22,6 +23,36 @@ class _Head extends AuthProvider {
   @override
   String get stationName => 'Kamptee Police Station';
 }
+
+class _Hc extends AuthProvider {
+  @override
+  String get uid => 'hc-uid';
+  @override
+  String get designation => 'HC';
+  @override
+  String get roleId => 'officer';
+  @override
+  String get stationName => 'Kamptee Police Station';
+}
+
+ModuleRecord _record(String id, {String createdBy = '', String? ioUid}) =>
+    ModuleRecord(
+      id: id,
+      moduleKey: 'form_1_5',
+      title: 'Murder',
+      caseNumber: id,
+      description: '',
+      complainant: '',
+      accused: '',
+      location: '',
+      incidentDate: DateTime(2026, 12, 1),
+      priority: 'High',
+      status: 'Open',
+      assignedOfficer: '',
+      createdBy: createdBy,
+      assignedOfficerUid: ioUid,
+      stationName: 'Kamptee Police Station',
+    );
 
 Map<String, dynamic> _case(int i, String status, String io) => {
       'id': 'c$i',
@@ -102,5 +133,28 @@ void main() {
     expect(find.text("Couldn't load the station's cases."), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);
     expect(find.text('Total Crime'), findsNothing);
+  });
+
+  group('Station staff see only their own cases', () {
+    final records = [
+      _record('mine', createdBy: 'hc-uid'),
+      _record('my-io', createdBy: 'head-uid', ioUid: 'hc-uid'),
+      _record('head', createdBy: 'head-uid'),
+      _record('other', createdBy: 'psi-uid', ioUid: 'psi-uid'),
+    ];
+
+    test('an HC gets the cases they created or are the I.O. of', () {
+      final ids = AnalyticsPerformanceScreen.casesFor(records, _Hc())
+          .map((r) => r.id)
+          .toList();
+      expect(ids, ['mine', 'my-io']);
+    });
+
+    test('the station head still gets every station case', () {
+      final ids = AnalyticsPerformanceScreen.casesFor(records, _Head())
+          .map((r) => r.id)
+          .toList();
+      expect(ids, ['mine', 'my-io', 'head', 'other']);
+    });
   });
 }

@@ -815,6 +815,31 @@ class StationCreatedOfficersView(views.APIView):
         return Response(data, status=status.HTTP_200_OK)
 
 
+class MyStationStaffView(views.APIView):
+    """
+    GET /api/auth/my-station/staff/: the active officers and staff of the
+    logged-in person's own (main) station, for the My Station page. Every
+    station officer may read it; it never lists another station.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        from django.db.models.functions import Lower, Trim
+        from apps.authentication.approval_scope import STATION_ROLES
+        station = (getattr(request.user, 'station_name', '') or '').strip()
+        if not station:
+            return Response({'station_name': '', 'people': []}, status=status.HTTP_200_OK)
+        rows = (OfficerProfile.objects.annotate(st=Lower(Trim('station_name')))
+                .filter(st=station.lower(), account_status='active')
+                .exclude(name__isnull=True).exclude(name='')
+                .order_by('name')
+                .values('uid', 'name', 'designation', 'role_id'))
+        people = [{'uid': r['uid'], 'name': r['name'], 'designation': r['designation'] or '',
+                   'is_station_head': (r['role_id'] or '').strip().lower() in STATION_ROLES}
+                  for r in rows]
+        return Response({'station_name': station, 'people': people}, status=status.HTTP_200_OK)
+
+
 # What a Station Head may set an officer's role to from Officer Details: only
 # roles below their own (station_head / station_admin are their own level).
 STATION_OFFICER_ROLES = ('officer',)
