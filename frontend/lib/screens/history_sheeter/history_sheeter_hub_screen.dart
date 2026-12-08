@@ -41,9 +41,11 @@ class HistorySheeterHubScreen extends StatefulWidget {
 
 class _HistorySheeterHubScreenState extends State<HistorySheeterHubScreen>
     with SingleTickerProviderStateMixin {
-  /// Edit shows only on records the signed-in officer created.
-  bool _isOwn(Map<String, dynamic> item) => PoliceRbacHelper.isCreatedBy(
+  /// Edit shows on records the signed-in officer created, and on every
+  /// record of their station for its station head.
+  bool _canEdit(Map<String, dynamic> item) => PoliceRbacHelper.canEdit(
         item['created_by']?.toString(),
+        item['station_name']?.toString(),
         Provider.of<AuthProvider>(context, listen: false),
       );
 
@@ -638,7 +640,7 @@ class _HistorySheeterHubScreenState extends State<HistorySheeterHubScreen>
     final headers = (_config['chart_headers'] as Map?) ?? {};
     final actionLabels = (_config['action_labels'] as Map?) ?? {};
     final viewLabel = _getConfigString(actionLabels, 'view', fallback: 'View');
-    final editLabel = _isOwn(item)
+    final editLabel = _canEdit(item)
         ? _getConfigString(actionLabels, 'edit', fallback: 'Edit')
         : '';
     final pdfLabel = _getConfigString(actionLabels, 'pdf', fallback: 'PDF');
@@ -1225,7 +1227,7 @@ class _HistorySheeterHubScreenState extends State<HistorySheeterHubScreen>
 
     final actionLabels = (_config['action_labels'] as Map?) ?? {};
     final editLabel =
-        _isOwn(item) ? _getConfigString(actionLabels, 'edit') : '';
+        _canEdit(item) ? _getConfigString(actionLabels, 'edit') : '';
     final viewLabel = _getConfigString(actionLabels, 'view');
     final pdfLabel = _getConfigString(actionLabels, 'pdf');
 

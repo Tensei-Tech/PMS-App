@@ -632,18 +632,19 @@ class _ModuleRecordDetailScreenState extends State<ModuleRecordDetailScreen> {
               icon: Icons.notifications_active_rounded,
               onPressed: () => SendReminderDialog.show(context, _record),
             ),
-          if (canEdit) ...[
+          if (canEdit)
             actionBtn(
               label: 'Edit Record',
               icon: Icons.edit_note_rounded,
               onPressed: () => _openEdit(context, moduleLabel),
             ),
+          // Only the creator deletes (the station head edits, not deletes)
+          if (PoliceRbacHelper.canDeleteRecord(_record, auth))
             actionBtn(
               label: 'Delete',
               icon: Icons.delete_outline_rounded,
               onPressed: () => _confirmDeleteRecord(),
             ),
-          ],
           if (_record.status != 'Transferred Out')
             actionBtn(
               label: 'Transfer Case',
