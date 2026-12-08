@@ -241,11 +241,12 @@ class _CreateOfficersScreenState extends State<CreateOfficersScreen> {
         badgeLabel: head.isNotEmpty ? 'SHO · $head' : 'STATION',
       ),
       body: LayoutBuilder(builder: (context, constraints) {
-        final wide =
-            constraints.maxWidth >= 980 && constraints.maxHeight >= 540;
+        // Side by side whenever it is wide enough; on a short window the
+        // form scrolls inside its own pane.
+        final wide = constraints.maxWidth >= 980;
         final form = _formPane(station, auth.designation, compact: compact);
         // Wide: side by side; the officer list scrolls inside its own pane, so
-        // a long list never runs past the bottom. Narrower/shorter windows:
+        // a long list never runs past the bottom. Narrower windows:
         // stack inside a scrollable page so cards never overflow vertically.
         final list = _officersPane(scrollable: wide);
         if (wide) {
@@ -258,7 +259,15 @@ class _CreateOfficersScreenState extends State<CreateOfficersScreen> {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(flex: 3, child: form),
+                    // A short window (or error lines under the boxes) makes
+                    // the form taller than the screen: then the form scrolls.
+                    Expanded(
+                      flex: 3,
+                      child: SingleChildScrollView(
+                        key: const ValueKey('create-officer-form-scroll'),
+                        child: form,
+                      ),
+                    ),
                     const SizedBox(width: 20),
                     Expanded(flex: 2, child: list),
                   ],

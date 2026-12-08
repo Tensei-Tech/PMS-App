@@ -16,6 +16,7 @@ import 'pending_approvals_screen.dart';
 import 'state_admin_hierarchy_screen.dart';
 import 'division_admin_hierarchy_screen.dart';
 import 'district_admin_hierarchy_screen.dart';
+import 'my_station_screen.dart';
 import 'station_admin_panel_screen.dart';
 import 'state_audit_log_screen.dart';
 import 'division_audit_log_screen.dart';
@@ -85,6 +86,16 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     // If caller is Station Head / Station Admin, render Station Command Panel
     if (isStationAdmin) {
       return const StationAdminPanelScreen();
+    }
+
+    // Station officers and staff (role officer, PC to PSI, posted at a
+    // station) see only their own station's officers and staff.
+    if (!isStateAdmin &&
+        !isDivAdmin &&
+        !isDistrictAdmin &&
+        PoliceHierarchyHelper.isStationStaff(auth.roleId) &&
+        auth.stationName.trim().isNotEmpty) {
+      return const MyStationScreen();
     }
 
     // A district or city admin creates Division Admins (sub-divisions of

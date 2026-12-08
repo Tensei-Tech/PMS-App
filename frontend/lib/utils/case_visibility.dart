@@ -1,5 +1,5 @@
 // lib/utils/case_visibility.dart
-// Per-designation case visibility resolver + record filtering (Phase 1).
+// Case visibility resolver + record filtering.
 
 import '../modules/core/models/base_record.dart';
 import '../providers/auth_provider.dart';
@@ -10,45 +10,24 @@ enum CaseVisibilityMode { ownCasesOnly, stationWide }
 class CaseVisibility {
   CaseVisibility._();
 
-  /// Ranks defaulting to own-cases-only (unless granted or senior).
-  static const List<String> ownCasesDefaultDesignations = [
-    'PC',
-    'NPC',
-    'HC',
-    'PN',
-    'ASI',
-  ];
-
   /// Ranks defaulting to station-wide dashboard view.
   static const List<String> stationWideDefaultDesignations = [
     ...SeniorOfficerRoles.multiLocationDesignations,
   ];
 
-  static bool _matches(String? designation, List<String> list) {
-    if (designation == null || designation.trim().isEmpty) return false;
-    final d = designation.trim().toLowerCase();
-    return list.any((r) => r.toLowerCase() == d);
-  }
-
   /// Single source of truth for visibility mode.
+  ///
+  /// Every officer sees all cases of their own station: PC to PI read the
+  /// whole station, and who may edit a case is decided separately
+  /// (PoliceRbacHelper.canEdit: the creator or the station head). The
+  /// server already sends only the officer's station(s), and
+  /// [isRecordVisible] still drops records of any other station.
   static CaseVisibilityMode resolveMode({
     required String designation,
     required bool stationCaseViewGranted,
     required bool isViewingOtherStation,
   }) {
-    if (SeniorOfficerRoles.canSwitchLocation(designation)) {
-      return CaseVisibilityMode.stationWide;
-    }
-    if (isViewingOtherStation) {
-      return CaseVisibilityMode.stationWide;
-    }
-    if (stationCaseViewGranted) {
-      return CaseVisibilityMode.stationWide;
-    }
-    if (_matches(designation, stationWideDefaultDesignations)) {
-      return CaseVisibilityMode.stationWide;
-    }
-    return CaseVisibilityMode.ownCasesOnly;
+    return CaseVisibilityMode.stationWide;
   }
 
   /// Admin roles supervise every case of their area. The server already

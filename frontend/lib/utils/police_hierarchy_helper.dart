@@ -366,6 +366,11 @@ class PoliceHierarchyHelper {
         isDistrictAdmin(designation, roleId);
   }
 
+  /// A plain station account (PC to PI without an admin role): role
+  /// 'officer'. With no role at all the designation still decides.
+  static bool isStationStaff(String? roleId) =>
+      (roleId ?? '').trim().toLowerCase() == 'officer';
+
   static bool canSendAlerts(String? designation, String? roleId) {
     return isStateSuperAdmin(designation, roleId) ||
         isDistrictAdmin(designation, roleId) ||
