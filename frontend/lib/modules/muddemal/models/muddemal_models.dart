@@ -108,6 +108,9 @@ class MuddemalPropertyItem {
   final String remarks;
   final Map<String, dynamic> extraFields;
   final Map<String, dynamic> categoryAttributes;
+
+  /// The property as the server sent it, so a form can read any field by key
+  final Map<String, dynamic> raw;
   final String actSection;
   final String natureOfCrime;
   final String ioName;
@@ -162,6 +165,7 @@ class MuddemalPropertyItem {
     required this.remarks,
     this.extraFields = const {},
     this.categoryAttributes = const {},
+    this.raw = const {},
     this.actSection = 'IPC / BNS',
     this.natureOfCrime = '',
     this.ioName = '—',
@@ -281,6 +285,7 @@ class MuddemalPropertyItem {
           ? Map<String, dynamic>.from(json['extra_fields'] as Map)
           : const {},
       categoryAttributes: cleanCategoryAttrs,
+      raw: json,
       actSection: json['act_section']?.toString() ?? 'IPC / BNS',
       natureOfCrime: json['nature_of_crime']?.toString() ?? '',
       ioName: json['io_name']?.toString() ?? '—',

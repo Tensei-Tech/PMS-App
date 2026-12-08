@@ -380,6 +380,13 @@ class MuddemalProvider extends BaseModuleProvider {
   List<DynamicFieldDef> _currentCategoryFields = [];
   List<DynamicFieldDef> get currentCategoryFields => _currentCategoryFields;
 
+  /// The case form list the current type borrows (e.g. the Theft form's
+  /// stolen property list): the list first, then its fields; [] if none.
+  /// Nullable so a hot reload onto an older provider reads it safely.
+  Map<String, List<DynamicFieldDef>>? _formListCache;
+  List<DynamicFieldDef>? _currentFormList;
+  List<DynamicFieldDef> get currentFormList => _currentFormList ?? const [];
+
   // Cross-module discovered properties
   List<DiscoveredSourceProperty> _discoveredProperties = [];
   List<DiscoveredSourceProperty> get discoveredProperties =>
@@ -582,6 +589,24 @@ class MuddemalProvider extends BaseModuleProvider {
     notifyListeners();
   }
 
+  /// Registers the Add Property form offers: the station's, of every year, so
+  /// the dashboard's year filter cannot empty the form's list.
+  List<MuddemalRegisterHeader>? _formRegisters;
+  List<MuddemalRegisterHeader> get formRegisters {
+    final own = _formRegisters;
+    return own != null && own.isNotEmpty ? own : _registers;
+  }
+
+  Future<void> loadFormRegisters() async {
+    try {
+      _formRegisters =
+          await _muddemalApi.fetchRegisters(stationName: _filterStation);
+    } catch (e) {
+      debugPrint('[MuddemalProvider] loadFormRegisters error: $e');
+    }
+    notifyListeners();
+  }
+
   /// 3. Select a Register and optionally filter its properties
   void selectRegister(MuddemalRegisterHeader register,
       {bool filterProperties = false}) {
@@ -641,19 +666,24 @@ class MuddemalProvider extends BaseModuleProvider {
 
   /// 5. Load dynamic field schema for category (cached)
   Future<List<DynamicFieldDef>> loadCategoryFields(String categoryCode) async {
+    final formLists = _formListCache ??= {};
     if (_categoryFieldCache.containsKey(categoryCode)) {
       _currentCategoryFields = _categoryFieldCache[categoryCode]!;
+      _currentFormList = formLists[categoryCode] ?? const [];
       notifyListeners();
       return _currentCategoryFields;
     }
 
     _isFieldsLoading = true;
+    _currentFormList = const [];
     notifyListeners();
 
     try {
-      final fields = await _muddemalApi.fetchCategoryFields(categoryCode);
-      _categoryFieldCache[categoryCode] = fields;
-      _currentCategoryFields = fields;
+      final schema = await _muddemalApi.fetchCategoryFields(categoryCode);
+      _categoryFieldCache[categoryCode] = schema.fields;
+      formLists[categoryCode] = schema.formList;
+      _currentCategoryFields = schema.fields;
+      _currentFormList = schema.formList;
     } catch (e) {
       debugPrint('[MuddemalProvider] loadCategoryFields error: $e');
     } finally {
@@ -681,8 +711,10 @@ class MuddemalProvider extends BaseModuleProvider {
     notifyListeners();
 
     try {
-      // Ensure register exists
-      if (_activeRegister == null || _activeRegister!.id == 0) {
+      // The register picked in the form wins; else the active one, made if needed
+      final picked = data['muddemal_record'];
+      if (picked == null &&
+          (_activeRegister == null || _activeRegister!.id == 0)) {
         final regData = {
           'station_name':
               _filterStation.isNotEmpty ? _filterStation : 'Station',
@@ -699,7 +731,7 @@ class MuddemalProvider extends BaseModuleProvider {
         }
       }
 
-      data['muddemal_record'] = _activeRegister?.id;
+      data['muddemal_record'] = picked ?? _activeRegister?.id;
 
       final newProp = await _muddemalApi.createProperty(data);
       if (newProp != null) {
@@ -848,8 +880,7 @@ class MuddemalProvider extends BaseModuleProvider {
       {int? year, int? month, String? district, String? station}) async {
     _statementYear = year ?? _statementYear;
     _statementMonth = month ?? _statementMonth;
-    _statementStation =
-        station ?? (district != null ? '' : _statementStation);
+    _statementStation = station ?? (district != null ? '' : _statementStation);
     _statementDistrict = district ?? _statementDistrict;
     final request = ++_statementRequest;
     _isStatementLoading = true;

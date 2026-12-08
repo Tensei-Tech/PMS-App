@@ -50,17 +50,22 @@ class MuddemalApiService {
     return [];
   }
 
-  /// 3. Fetch dynamic fields for a specific category
-  Future<List<DynamicFieldDef>> fetchCategoryFields(String categoryCode) async {
+  /// 3. Fetch dynamic fields for a specific category: its own fields, and the
+  /// case form list it borrows (the list first, then the list's fields)
+  Future<({List<DynamicFieldDef> fields, List<DynamicFieldDef> formList})>
+      fetchCategoryFields(String categoryCode) async {
     final res = await _api.get('$_base/categories/$categoryCode/fields/');
-    if (res.isSuccess && res.data is Map && res.data['fields'] is List) {
-      final rawList = res.data['fields'] as List;
-      return rawList
-          .whereType<Map>()
-          .map((m) => DynamicFieldDef.fromJson(Map<String, dynamic>.from(m)))
-          .toList();
+    List<DynamicFieldDef> parse(Object? raw) => (raw is List ? raw : const [])
+        .whereType<Map>()
+        .map((m) => DynamicFieldDef.fromJson(Map<String, dynamic>.from(m)))
+        .toList();
+    if (res.isSuccess && res.data is Map) {
+      return (
+        fields: parse(res.data['fields']),
+        formList: parse(res.data['form_list']),
+      );
     }
-    return [];
+    return (fields: <DynamicFieldDef>[], formList: <DynamicFieldDef>[]);
   }
 
   /// 4. Fetch Muddemal Registers

@@ -124,6 +124,16 @@ class MuddemalConfigView(MuddemalTenantMixin, APIView):
         from apps.muddemal.serializers import MuddemalPropertyCategorySerializer
         config_dict['categories'] = MuddemalPropertyCategorySerializer(cats, many=True).data
 
+        # Case form lists the property form's sections show (section form_list,
+        # e.g. the Theft form's 'theft_stolen_props'): list first, then its fields
+        from apps.muddemal.services.form_list_service import form_list_fields
+        form = config_dict.get('property_form')
+        list_keys = {
+            s.get('form_list') for s in (form.get('sections') or [])
+            if isinstance(s, dict) and s.get('form_list')
+        } if isinstance(form, dict) else set()
+        config_dict['form_lists'] = {k: form_list_fields(k) for k in sorted(list_keys)}
+
         return Response({
             'success': True,
             'configs': config_dict,
@@ -155,12 +165,16 @@ class MuddemalCategoryViewSet(MuddemalTenantMixin, viewsets.ReadOnlyModelViewSet
         ).order_by('display_order', 'id')
 
         serializer = MuddemalFieldDefinitionSerializer(fields, many=True)
+        rules = category.applicable_property_rules if isinstance(category.applicable_property_rules, dict) else {}
+        from apps.muddemal.services.form_list_service import form_list_fields
         return Response({
             'success': True,
             'category_code': category.category_code,
             'category_name': category.category_name,
             'rules': category.applicable_property_rules,
             'fields': serializer.data,
+            # The case form list this type borrows (rules.form_list): list first, then its fields
+            'form_list': form_list_fields(rules.get('form_list') or ''),
         })
 
 

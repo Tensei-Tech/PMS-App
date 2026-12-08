@@ -6,20 +6,24 @@ import '../../../theme/app_theme.dart';
 import '../../../widgets/monthly_crime_comparative_table.dart'
     show showReportCasesDialog;
 
-/// The police "Stolen and Recovered Property" statement: crime heads down the
-/// side, two periods across, in two tables (year / month, then both years up
-/// to the month). Case counts open the cases behind them.
+/// The police "Stolen and Recovered Property" statement in one table: crime
+/// heads down the side, then four periods across (the month, the same month
+/// last year, and both years up to the month). Case counts open the cases
+/// behind them.
 class StolenRecoveredStatement extends StatelessWidget {
   final Map report;
 
   const StolenRecoveredStatement({super.key, required this.report});
 
-  static const _minWidth = 1060.0;
-  static const _srWidth = 44.0;
-  static const _particularWidth = 150.0;
+  /// Below this the table scrolls sideways; above it, it fits the screen
+  static const _minWidth = 1100.0;
+  static const _srWidth = 40.0;
+  static const _particularWidth = 130.0;
   static const _valueFlex = [10, 10, 9, 18, 18, 9];
   static const _headings = ['Reg.', 'Det.', '%', 'Stolen', 'Recovered', '%'];
   static const _border = BorderSide(color: Color(0xFFCBD5E1));
+
+  /// This year's periods cream, last year's blue
   static const _periodColors = [Color(0xFFFDF6E7), Color(0xFFEEF2FF)];
 
   @override
@@ -48,9 +52,7 @@ class StolenRecoveredStatement extends StatelessWidget {
                   ),
                 ),
               ),
-              _table(context, periods, rows, 0),
-              const SizedBox(height: 16),
-              _table(context, periods, rows, 2),
+              _table(context, periods, rows),
             ],
           ),
         ),
@@ -58,9 +60,7 @@ class StolenRecoveredStatement extends StatelessWidget {
     });
   }
 
-  /// The table of periods [first] and [first] + 1.
-  Widget _table(
-      BuildContext context, List<String> periods, List<Map> rows, int first) {
+  Widget _table(BuildContext context, List<String> periods, List<Map> rows) {
     return Container(
       decoration: const BoxDecoration(
         color: Colors.white,
@@ -75,15 +75,15 @@ class StolenRecoveredStatement extends StatelessWidget {
               children: [
                 _cell('Sr.\nNo', width: _srWidth, bold: true),
                 _cell('Particular', width: _particularWidth, bold: true),
-                for (var i = 0; i < 2; i++)
+                for (var i = 0; i < periods.length; i++)
                   Expanded(
                     child: Column(
                       children: [
                         Expanded(
-                          child: _cell(periods[first + i],
+                          child: _cell(periods[i],
                               bold: true,
                               fontSize: 13,
-                              background: _periodColors[i]),
+                              background: _periodColors[i % 2]),
                         ),
                         Expanded(
                           child: Row(
@@ -95,7 +95,7 @@ class StolenRecoveredStatement extends StatelessWidget {
                                   child: _cell(_headings[c],
                                       bold: true,
                                       color: AppColors.dangerRed,
-                                      background: _periodColors[i]),
+                                      background: _periodColors[i % 2]),
                                 ),
                             ],
                           ),
@@ -106,13 +106,13 @@ class StolenRecoveredStatement extends StatelessWidget {
               ],
             ),
           ),
-          for (final row in rows) _row(context, periods, row, first),
+          for (final row in rows) _row(context, periods, row),
         ],
       ),
     );
   }
 
-  Widget _row(BuildContext context, List<String> periods, Map row, int first) {
+  Widget _row(BuildContext context, List<String> periods, Map row) {
     final particular = row['particular'].toString();
     final srNo = row['sr_no'].toString();
     final kind = row['kind'];
@@ -139,11 +139,11 @@ class StolenRecoveredStatement extends StatelessWidget {
                 color: color,
                 alignment: Alignment.centerLeft),
           ],
-          for (var i = 0; i < 2; i++)
+          for (var i = 0; i < periods.length; i++)
             Expanded(
-              child: _values(context, row['values'][first + i] as Map,
-                  '$particular • ${periods[first + i]}', bold, color,
-                  background: _periodColors[i]),
+              child: _values(context, row['values'][i] as Map,
+                  '$particular • ${periods[i]}', bold, color,
+                  background: _periodColors[i % 2]),
             ),
         ],
       ),
@@ -198,20 +198,26 @@ class StolenRecoveredStatement extends StatelessWidget {
     final cell = Container(
       width: width,
       alignment: alignment,
-      padding: const EdgeInsets.symmetric(horizontal: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 4),
       decoration: BoxDecoration(
         color: background,
         border: const Border(right: _border, bottom: _border),
       ),
-      child: Text(
-        text,
-        textAlign: TextAlign.center,
-        style: GoogleFonts.poppins(
-          fontSize: fontSize,
-          fontWeight: bold || onTap != null ? FontWeight.w700 : FontWeight.w500,
-          color: color,
-          height: 1.2,
-          decoration: onTap == null ? null : TextDecoration.underline,
+      // Narrow columns shrink a long amount instead of cutting it off
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: alignment,
+        child: Text(
+          text,
+          textAlign: TextAlign.center,
+          style: GoogleFonts.poppins(
+            fontSize: fontSize,
+            fontWeight:
+                bold || onTap != null ? FontWeight.w700 : FontWeight.w500,
+            color: color,
+            height: 1.2,
+            decoration: onTap == null ? null : TextDecoration.underline,
+          ),
         ),
       ),
     );

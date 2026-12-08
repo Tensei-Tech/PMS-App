@@ -1,17 +1,229 @@
-// ignore_for_file: deprecated_member_use, prefer_const_constructors
+// ignore_for_file: deprecated_member_use
 // lib/modules/muddemal/widgets/muddemal_property_form_dialog.dart
-// Schema-driven dynamic property addition/editing dialog.
-// Categories, dropdown options, and custom fields are 100% backend-driven.
+// Add / Edit Property form, drawn entirely from the backend's `property_form`
+// config (see backend migration muddemal 0006): titles, buttons, sections,
+// fields, labels, rows, defaults and where each value is saved. The chosen
+// Type of Property adds its own fields (MuddemalFieldDefinition).
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
 
+import '../../../services/dynamic_options_service.dart';
 import '../../../theme/app_theme.dart';
 import '../../../widgets/dynamic_form/dynamic_field_model.dart';
+import '../../../widgets/dynamic_form/dynamic_repeating_group_widget.dart';
 import '../models/muddemal_models.dart';
 import '../providers/muddemal_provider.dart';
+
+/// One field of the form, from the config or from a Type of Property.
+class _FieldSpec {
+  final String key;
+  final String label;
+  final String type;
+  final bool required;
+  final bool extra; // saved in extra_fields, not in a column
+  final int? row;
+  final int flex;
+  final String? defaultValue;
+  final List<String> options;
+  final String? optionsSource;
+  final String? compute;
+  final String? showIfField;
+  final List<String> showIfValues;
+  final String? hint;
+  final String? icon;
+  final bool searchable; // choices picked from a list with a search box
+  final bool hidden; // kept and sent, never shown (e.g. the Muddemal category)
+
+  // A field of a case form list (section form_list, e.g. the Theft form's
+  // stolen property): its value is kept in that list's one item
+  final String? listKey;
+  final String? optionsUrl; // dropdown choices from /api/options/...
+  final String? dependsOnKey;
+  final String? dependsOnValue;
+  final List<String>? showForTypes; // field_config show_for_types
+  final List<String> productOf; // field_config product_of
+  final bool sumValue; // field_config sum_value: part of the item's value
+  final bool pickerOther; // type_pickers other: a box to type any value
+  final String? pickerOtherLabel;
+
+  const _FieldSpec({
+    required this.key,
+    required this.label,
+    required this.type,
+    this.required = false,
+    this.extra = true,
+    this.row,
+    this.flex = 1,
+    this.defaultValue,
+    this.options = const [],
+    this.optionsSource,
+    this.compute,
+    this.showIfField,
+    this.showIfValues = const [],
+    this.hint,
+    this.icon,
+    this.searchable = false,
+    this.hidden = false,
+    this.listKey,
+    this.optionsUrl,
+    this.dependsOnKey,
+    this.dependsOnValue,
+    this.showForTypes,
+    this.productOf = const [],
+    this.sumValue = false,
+    this.pickerOther = false,
+    this.pickerOtherLabel,
+  });
+
+  /// A case form list's field as the Theft form shows it for the item's
+  /// [type]: that type's label (type_labels) and, where it has one, its
+  /// picker (type_pickers: notes, animals, wires, ...) as a dropdown.
+  factory _FieldSpec.fromListField(
+      DynamicFieldDef f, String listKey, String type, bool required) {
+    final config = f.fieldConfig ?? const <String, dynamic>{};
+    String? forType(Object? byType) {
+      if (byType is! Map) return null;
+      final v = byType[type];
+      return v == null ? null : '$v';
+    }
+
+    final pickers = config['type_pickers'];
+    final picker =
+        pickers is Map && pickers[type] is Map ? pickers[type] as Map : null;
+    final choices = <String>[
+      for (final e in (picker?['choices'] as List? ?? const []))
+        if (e is List && e.length == 2 && e[1] is List)
+          // An animal and its words, saved as the Theft form saves them
+          for (final w in e[1] as List) '${e[0]} · $w'
+        else if ('$e'.trim().isNotEmpty)
+          '$e'.trim(),
+    ];
+    final label = (forType(config['type_labels']) ?? f.fieldLabel)
+        .replaceFirst(RegExp(r'^\s*\d+\.\s*'), '') // no "1. " numbering
+        .trim();
+    final src = f.optionsSource?.trim() ?? '';
+    final showFor = config['show_for_types'];
+    final productOf = config['product_of'];
+
+    return _FieldSpec(
+      key: f.fieldKey,
+      label: label,
+      type: picker != null
+          ? 'picker'
+          : switch (f.fieldType) {
+              'checkbox' => 'checkbox',
+              'date' => 'date',
+              'number' => 'number',
+              'textarea' => 'textarea',
+              'dropdown' => 'dropdown',
+              _ => 'text',
+            },
+      required: required,
+      options: picker != null ? choices : f.options,
+      optionsUrl: picker == null && src.startsWith('/') ? src : null,
+      listKey: listKey,
+      dependsOnKey: f.dependsOnFieldKey,
+      dependsOnValue: f.dependsOnValue,
+      showForTypes:
+          showFor is List ? [for (final t in showFor) '$t'.trim()] : null,
+      productOf:
+          productOf is List ? [for (final k in productOf) '$k'] : const [],
+      sumValue: config['sum_value'] == true,
+      pickerOther: picker?['other'] == true,
+      pickerOtherLabel: picker?['other_label']?.toString(),
+      hint: picker?['other_hint']?.toString(),
+    );
+  }
+
+  /// The same field on line [row] of its section
+  _FieldSpec onRow(int row) => _FieldSpec(
+        key: key,
+        label: label,
+        type: type,
+        required: required,
+        extra: extra,
+        row: row,
+        flex: flex,
+        defaultValue: defaultValue,
+        options: options,
+        optionsSource: optionsSource,
+        compute: compute,
+        showIfField: showIfField,
+        showIfValues: showIfValues,
+        hint: hint,
+        icon: icon,
+        searchable: searchable,
+        hidden: hidden,
+        listKey: listKey,
+        optionsUrl: optionsUrl,
+        dependsOnKey: dependsOnKey,
+        dependsOnValue: dependsOnValue,
+        showForTypes: showForTypes,
+        productOf: productOf,
+        sumValue: sumValue,
+        pickerOther: pickerOther,
+        pickerOtherLabel: pickerOtherLabel,
+      );
+
+  factory _FieldSpec.fromConfig(Map f) {
+    final showIf = f['show_if'] is Map ? f['show_if'] as Map : const {};
+    return _FieldSpec(
+      key: '${f['key'] ?? ''}',
+      label: '${f['label'] ?? f['key'] ?? ''}',
+      type: '${f['type'] ?? 'text'}'.toLowerCase(),
+      required: f['required'] == true,
+      extra: f['store'] != 'column',
+      row: f['row'] is num ? (f['row'] as num).toInt() : null,
+      flex: f['flex'] is num ? (f['flex'] as num).toInt() : 1,
+      defaultValue: f['default']?.toString(),
+      options: f['options'] is List
+          ? (f['options'] as List).map((e) => '$e').toList()
+          : const [],
+      optionsSource: f['options_source']?.toString(),
+      compute: f['compute']?.toString(),
+      showIfField: showIf['field']?.toString(),
+      showIfValues: showIf['in'] is List
+          ? (showIf['in'] as List).map((e) => '$e'.toUpperCase()).toList()
+          : const [],
+      hint: f['hint']?.toString(),
+      icon: f['icon']?.toString(),
+      searchable: f['searchable'] == true,
+      hidden: f['hidden'] == true,
+    );
+  }
+
+  /// A Type of Property's own field: always kept in extra_fields.
+  factory _FieldSpec.fromCategoryField(DynamicFieldDef f) {
+    final label = f.fieldLabel.trim().isNotEmpty
+        ? f.fieldLabel.trim()
+        : f.fieldKey
+            .split('_')
+            .where((w) => w.isNotEmpty)
+            .map((w) => '${w[0].toUpperCase()}${w.substring(1)}')
+            .join(' ');
+    return _FieldSpec(
+      key: f.fieldKey,
+      label: label,
+      type: f.fieldType,
+      required: f.isRequired,
+      defaultValue:
+          f.defaultValue ?? f.fieldConfig?['default_value']?.toString(),
+      options: f.options,
+    );
+  }
+
+  bool get isText => const {
+        'text',
+        'textarea',
+        'number',
+        'decimal',
+        'date',
+        'picker'
+      }.contains(type);
+}
 
 class MuddemalPropertyFormDialog extends StatefulWidget {
   final MuddemalPropertyItem? existingProperty;
@@ -27,252 +239,685 @@ class _MuddemalPropertyFormDialogState
     extends State<MuddemalPropertyFormDialog> {
   final _formKey = GlobalKey<FormState>();
 
-  int? _selectedRegisterId;
-  String? _selectedCategoryCode;
-  final _descriptionCtrl = TextEditingController();
-  final _quantityCtrl = TextEditingController(text: '1');
-  String? _selectedUnit;
-  final _unitValueCtrl = TextEditingController(text: '0');
-  final _totalItemValueCtrl = TextEditingController(text: '0');
-  final _ownerNameCtrl = TextEditingController();
-  final _seizedFromCtrl = TextEditingController();
-  final _seizureDateCtrl = TextEditingController();
-  String? _selectedStatus;
-  bool _fslRequired = false;
-  final _remarksCtrl = TextEditingController();
-  final _otherPropertyTypeCtrl = TextEditingController();
-
-  // Dynamic category-specific field values and controllers
-  final Map<String, TextEditingController> _dynamicControllers = {};
-  final Map<String, dynamic> _dynamicValues = {};
-
+  /// Every field's value by key; text fields also have a controller
+  final Map<String, dynamic> _values = {};
+  final Map<String, TextEditingController> _controllers = {};
+  bool _initialised = false;
   bool _isSubmitting = false;
+
+  bool get _editing => widget.existingProperty != null;
 
   @override
   void initState() {
     super.initState();
-    _seizureDateCtrl.text = DateFormat('yyyy-MM-dd').format(DateTime.now());
-
-    if (widget.existingProperty != null) {
-      final p = widget.existingProperty!;
-      _selectedRegisterId = p.muddemalRecordId;
-      _selectedCategoryCode = p.categoryCode;
-      _descriptionCtrl.text = p.description;
-      _quantityCtrl.text = p.quantity.toString();
-      _selectedUnit = p.unit;
-      _unitValueCtrl.text = p.unitValue.toString();
-      _totalItemValueCtrl.text = p.totalItemValue.toString();
-      _ownerNameCtrl.text = p.ownerName;
-      _seizedFromCtrl.text = p.seizedFrom;
-      _seizureDateCtrl.text = p.seizureDate ?? '';
-      _selectedStatus = p.propertyStatus;
-      _fslRequired = p.fslRequired;
-      _remarksCtrl.text = p.remarks;
-
-      if (p.categoryAttributes.isNotEmpty) {
-        _dynamicValues.addAll(p.categoryAttributes);
-        p.categoryAttributes.forEach((key, val) {
-          _dynamicControllers[key] =
-              TextEditingController(text: val?.toString() ?? '');
-        });
-      }
-    }
-
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final provider = context.read<MuddemalProvider>();
-      if (_selectedRegisterId == null && provider.registers.isNotEmpty) {
-        setState(() {
-          _selectedRegisterId =
-              provider.activeRegister?.id ?? provider.registers.first.id;
-        });
-      }
-      if (_selectedCategoryCode == null && provider.categories.isNotEmpty) {
-        setState(() {
-          _selectedCategoryCode = provider.categories.first.categoryCode;
-        });
-      }
-      if (_selectedCategoryCode != null) {
-        _onCategoryChanged(_selectedCategoryCode!);
+      _initialise();
+      if (!_editing) {
+        context
+            .read<MuddemalProvider>()
+            .loadFormRegisters()
+            .then((_) => _pickDefaultRegister());
       }
     });
-
-    _quantityCtrl.addListener(_recalculateTotal);
-    _unitValueCtrl.addListener(_recalculateTotal);
   }
 
-  void _recalculateTotal() {
-    final qty = double.tryParse(_quantityCtrl.text.trim()) ?? 1.0;
-    final unitVal = double.tryParse(_unitValueCtrl.text.trim()) ?? 0.0;
-    final total = qty * unitVal;
-    if (total > 0) {
-      _totalItemValueCtrl.text = total.toStringAsFixed(2);
-    }
-  }
-
-  void _onCategoryChanged(String categoryCode) {
-    setState(() {
-      _selectedCategoryCode = categoryCode;
-    });
-
+  /// The active register if the list has it, else the first; never replaces a pick.
+  void _pickDefaultRegister() {
+    if (!mounted) return;
     final provider = context.read<MuddemalProvider>();
-    provider.loadCategoryFields(categoryCode).then((fields) {
-      if (mounted) {
-        setState(() {
-          for (final f in fields) {
-            if (!_dynamicControllers.containsKey(f.fieldKey)) {
-              _dynamicControllers[f.fieldKey] = TextEditingController(
-                text: _dynamicValues[f.fieldKey]?.toString() ??
-                    f.fieldConfig?['default_value']?.toString() ??
-                    '',
-              );
-            }
-          }
-        });
-      }
-    });
+    final f = _configFields.where((f) => f.type == 'register').firstOrNull;
+    final list = provider.formRegisters;
+    if (f == null || list.isEmpty) return;
+    final current = _values[f.key];
+    if (list.any((r) => r.id == current)) return;
+    final active = provider.activeRegister?.id;
+    setState(() => _values[f.key] =
+        list.any((r) => r.id == active) ? active : list.first.id);
   }
 
   @override
   void dispose() {
-    _descriptionCtrl.dispose();
-    _quantityCtrl.dispose();
-    _unitValueCtrl.dispose();
-    _totalItemValueCtrl.dispose();
-    _ownerNameCtrl.dispose();
-    _seizedFromCtrl.dispose();
-    _seizureDateCtrl.dispose();
-    _remarksCtrl.dispose();
-    for (final c in _dynamicControllers.values) {
+    for (final c in _controllers.values) {
       c.dispose();
     }
     super.dispose();
   }
 
-  Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+  // ── Config ──────────────────────────────────────────────────────────────
 
-    setState(() => _isSubmitting = true);
+  Map get _form {
+    final raw = context.read<MuddemalProvider>().configs['property_form'];
+    return raw is Map ? raw : const {};
+  }
 
-    // Collect category-specific dynamic extra fields
-    final extraFields = <String, dynamic>{};
-    _dynamicControllers.forEach((key, ctrl) {
-      if (ctrl.text.trim().isNotEmpty) {
-        extraFields[key] = ctrl.text.trim();
-      }
-    });
-    // Add dropdown/boolean values
-    _dynamicValues.forEach((key, val) {
-      if (!extraFields.containsKey(key) && val != null) {
-        extraFields[key] = val;
-      }
-    });
+  String _text(String key) => '${_form[key] ?? ''}';
 
-    final provider = context.read<MuddemalProvider>();
-    final matchedCategory = provider.categories
-        .where(
-          (c) => c.categoryCode == _selectedCategoryCode,
-        )
-        .firstOrNull;
+  String _message(String key) {
+    final messages = _form['messages'];
+    return messages is Map ? '${messages[key] ?? ''}' : '';
+  }
 
-    final seizureDateVal = _seizureDateCtrl.text.trim();
+  List<Map> get _sections => [
+        for (final s in (_form['sections'] as List? ?? const []))
+          if (s is Map && !(_editing && s['hide_on_edit'] == true)) s,
+      ];
 
-    final payload = <String, dynamic>{
-      'category_code': _selectedCategoryCode,
-      if (matchedCategory != null) 'property_category': matchedCategory.id,
-      'description': _descriptionCtrl.text.trim(),
-      'quantity': double.tryParse(_quantityCtrl.text.trim()) ?? 1.0,
-      'unit': _selectedUnit ??
-          (provider.measurementUnits.isNotEmpty
-              ? provider.measurementUnits.first
-              : ''),
-      'unit_value': double.tryParse(_unitValueCtrl.text.trim()) ?? 0.0,
-      'total_item_value':
-          double.tryParse(_totalItemValueCtrl.text.trim()) ?? 0.0,
-      'owner_name': _ownerNameCtrl.text.trim(),
-      'seized_from': _seizedFromCtrl.text.trim(),
-      'seizure_date': seizureDateVal.isEmpty ? null : seizureDateVal,
-      'property_status': _selectedStatus ??
-          (provider.propertyStatuses.isNotEmpty
-              ? provider.propertyStatuses.first
-              : ''),
-      'fsl_required': _fslRequired,
-      'remarks': _remarksCtrl.text.trim(),
-      'extra_fields': extraFields,
+  List<_FieldSpec> _sectionFields(Map section) => [
+        for (final f in (section['fields'] as List? ?? const []))
+          if (f is Map) _FieldSpec.fromConfig(f),
+        ..._sectionListFields(section),
+      ];
+
+  // ── Case form lists shown as sections (section form_list) ──────────────
+
+  Object? _formListsRaw;
+  Map<String, List<DynamicFieldDef>> _formListsParsed = const {};
+
+  /// The config's form_lists: each list first, then its fields
+  Map<String, List<DynamicFieldDef>> get _formLists {
+    final raw = context.read<MuddemalProvider>().configs['form_lists'];
+    if (!identical(raw, _formListsRaw)) {
+      _formListsRaw = raw;
+      _formListsParsed = {
+        if (raw is Map)
+          for (final e in raw.entries)
+            '${e.key}': [
+              for (final m in (e.value is List ? e.value as List : const []))
+                if (m is Map)
+                  DynamicFieldDef.fromJson(Map<String, dynamic>.from(m)),
+            ],
+      };
+    }
+    return _formListsParsed;
+  }
+
+  Map<String, dynamic> _listConfig(String listKey) =>
+      _formLists[listKey]?.firstOrNull?.fieldConfig ?? const {};
+
+  String? _listTypeKey(String listKey) {
+    final k = '${_listConfig(listKey)['type_field'] ?? ''}'.trim();
+    return k.isEmpty ? null : k;
+  }
+
+  /// The item's type; none picked yet shows the list's untyped_as fields
+  String _listType(String listKey) {
+    final k = _listTypeKey(listKey);
+    final t = k == null ? '' : '${_values[k] ?? ''}'.trim();
+    return t.isNotEmpty
+        ? t
+        : '${_listConfig(listKey)['untyped_as'] ?? ''}'.trim();
+  }
+
+  static List<String> _strings(Object? raw) =>
+      [for (final e in (raw is List ? raw : const [])) '$e'];
+
+  /// The list's fields this section shows: its form_list_keys, or the
+  /// fields no other section of the list names; never the Recovered
+  /// Property part
+  List<_FieldSpec> _sectionListFields(Map section) {
+    final listKey = '${section['form_list'] ?? ''}'.trim();
+    final defs = listKey.isEmpty ? null : _formLists[listKey];
+    if (defs == null || defs.length < 2) return const [];
+    final only = section['form_list_keys'] is List
+        ? _strings(section['form_list_keys']).toSet()
+        : null;
+    final claimed = <String>{
+      for (final s in (_form['sections'] as List? ?? const []))
+        if (s is Map &&
+            s['form_list'] == listKey &&
+            s['form_list_keys'] is List)
+          ..._strings(s['form_list_keys']),
     };
+    final required = _strings(section['form_list_required']).toSet();
+    final type = _listType(listKey);
+    return [
+      for (final d in defs.skip(1))
+        if (d.fieldConfig?['part'] != 'recovery' &&
+            (only != null
+                ? only.contains(d.fieldKey)
+                : !claimed.contains(d.fieldKey)))
+          _FieldSpec.fromListField(
+              d, listKey, type, required.contains(d.fieldKey)),
+    ];
+  }
 
-    if (widget.existingProperty != null) {
-      if (widget.existingProperty!.muddemalRecordId > 0) {
-        payload['muddemal_record'] = widget.existingProperty!.muddemalRecordId;
-      }
-    } else if (_selectedRegisterId != null) {
-      payload['muddemal_record'] = _selectedRegisterId;
+  /// As the Theft form shows a list field for the item's type
+  bool _listFieldVisible(_FieldSpec f) {
+    final listKey = f.listKey!;
+    final type = _listType(listKey).toLowerCase();
+    if (f.showForTypes != null) {
+      return f.showForTypes!.any((t) => t.toLowerCase() == type);
     }
-
-    bool ok = false;
-    if (widget.existingProperty != null) {
-      ok = await provider.updateProperty(widget.existingProperty!.id, payload);
-      if (ok) {
-        provider.loadProperties();
-      }
-    } else {
-      final res = await provider.addProperty(payload);
-      ok = (res != null);
-      if (ok) {
-        provider.loadProperties();
-      }
+    final parentKey = f.dependsOnKey?.trim() ?? '';
+    if (parentKey.isEmpty) return true;
+    // Fields of a type (Other Property Type, Metal...) wait for the type pick
+    final raw = _values[parentKey];
+    if (raw == null) return false;
+    final parent = _configFields
+        .where((p) => p.key == parentKey && p.listKey == listKey)
+        .firstOrNull;
+    if (parent != null && parent.key != f.key && !_listFieldVisible(parent)) {
+      return false;
     }
+    return dependsOnValueMatches(raw, f.dependsOnValue);
+  }
 
-    if (mounted) {
-      setState(() => _isSubmitting = false);
-      if (ok) {
-        Navigator.pop(context, true);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              widget.existingProperty != null
-                  ? 'Property updated successfully.'
-                  : 'Property registered in Muddemal with verified UID.',
-            ),
-            backgroundColor: AppColors.successGreen,
-          ),
-        );
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(provider.errorMessage ?? 'Submission failed.'),
-            backgroundColor: AppColors.dangerRed,
-          ),
-        );
-      }
+  /// Dropdown choices from an options route, as they arrive
+  final Map<String, List<String>> _urlOptions = {};
+
+  void _loadUrlOptions() {
+    final urls = {
+      for (final f in _configFields)
+        if (f.optionsUrl != null) f.optionsUrl!
+    };
+    for (final url in urls.where((u) => !_urlOptions.containsKey(u))) {
+      _urlOptions[url] = const [];
+      DynamicOptionsService().fetchOptions(url).then((opts) {
+        if (mounted) setState(() => _urlOptions[url] = opts);
+      }).catchError((_) {});
     }
   }
+
+  /// Picker fields with "Other" chosen, before anything is typed
+  final Set<String> _pickerOther = {};
+  static const String _otherChoice = '\u0000other';
+
+  static final RegExp _plainAmount = RegExp(r'^\s*₹?\s*\d[\d,]*(\.\d+)?\s*$');
+
+  /// First number in a value ("₹50,000 / USD 500" -> 50000)
+  static double _amount(dynamic v) {
+    final m = RegExp(r'\d[\d,]*(\.\d+)?').firstMatch('${v ?? ''}');
+    return m == null
+        ? 0
+        : double.tryParse(m.group(0)!.replaceAll(',', '')) ?? 0;
+  }
+
+  /// The list's one item, of its fields shown now
+  Map<String, dynamic> _listRow(String listKey) {
+    final row = <String, dynamic>{};
+    for (final f in _configFields) {
+      if (f.listKey != listKey || !_listFieldVisible(f)) continue;
+      final v = _values[f.key];
+      if (f.type == 'checkbox') {
+        if (v == true) row[f.key] = true;
+      } else if ('${v ?? ''}'.trim().isNotEmpty) {
+        row[f.key] = '$v'.trim();
+      }
+    }
+    return row;
+  }
+
+  List<_FieldSpec> get _configFields =>
+      [for (final s in _sections) ..._sectionFields(s)];
+
+  /// The type's own fields, shown also when it borrows a case form list
+  List<_FieldSpec> get _categoryFields => context
+      .read<MuddemalProvider>()
+      .currentCategoryFields
+      .map(_FieldSpec.fromCategoryField)
+      .toList();
+
+  /// The case form list the type borrows (e.g. the Theft form's stolen
+  /// property list): the list first, then its fields
+  List<DynamicFieldDef> get _formList =>
+      context.read<MuddemalProvider>().currentFormList;
+
+  /// The borrowed list's one item, as the Theft form's widget keeps it
+  List<Map<String, dynamic>> get _formListRows {
+    final raw = _formList.isEmpty ? null : _values[_formList.first.fieldKey];
+    return [
+      for (final r in (raw is List ? raw : const []))
+        if (r is Map) Map<String, dynamic>.from(r),
+    ];
+  }
+
+  /// The item's name and value fill in Description and Total Value when
+  /// those are still empty or were filled from the item before.
+  void _onFormListChanged(List<Map<String, dynamic>> rows) {
+    final group = _formList.first;
+    final config = group.fieldConfig ?? const {};
+    final row = rows.firstOrNull ?? const <String, dynamic>{};
+    final valueKeys = {
+      for (final f in _formList.skip(1))
+        if (f.fieldConfig?['sum_value'] == true) f.fieldKey,
+    };
+    final name = '${row[config['name_field']] ?? ''}'.trim();
+    final value = valueKeys.fold<double>(
+        0,
+        (sum, k) =>
+            sum +
+            (double.tryParse('${row[k] ?? ''}'.replaceAll(',', '')) ?? 0));
+
+    setState(() {
+      _values[group.fieldKey] = rows;
+      for (final (key, text) in [
+        ('description', name),
+        ('total_item_value', value > 0 ? value.toStringAsFixed(2) : ''),
+      ]) {
+        final f = _configFields.where((f) => f.key == key).firstOrNull;
+        if (f == null || text.isEmpty) continue;
+        final current = '${_values[key] ?? ''}'.trim();
+        final filled = _filledFromItem[key];
+        if (current.isEmpty ||
+            current == filled ||
+            (key == 'total_item_value' &&
+                (double.tryParse(current) ?? 0) == 0)) {
+          _setValue(f, text);
+          _filledFromItem[key] = text;
+        }
+      }
+    });
+  }
+
+  /// What Description / Total Value were last filled with from the item
+  final Map<String, String> _filledFromItem = {};
+
+  // ── Values ──────────────────────────────────────────────────────────────
+
+  void _initialise() {
+    final provider = context.read<MuddemalProvider>();
+    if (_initialised || _form.isEmpty) return; // done, or still loading
+    final p = widget.existingProperty;
+
+    for (final f in _configFields) {
+      dynamic value;
+      if (p != null) {
+        value = switch (f.type) {
+          'register' => p.muddemalRecordId,
+          'category' => p.categoryCode,
+          _ when f.listKey != null => _savedListItem(p, f.listKey!)[f.key],
+          _ => f.extra ? p.categoryAttributes[f.key] : p.raw[f.key],
+        };
+      } else {
+        value = switch (f.type) {
+          'register' => provider.activeRegister?.id ??
+              provider.formRegisters.firstOrNull?.id,
+          'category' => provider.categories
+                  .where((c) => c.categoryCode == f.defaultValue)
+                  .firstOrNull
+                  ?.categoryCode ??
+              provider.categories.firstOrNull?.categoryCode,
+          _ => f.defaultValue == 'today'
+              ? DateFormat('yyyy-MM-dd').format(DateTime.now())
+              : f.defaultValue,
+        };
+        if (value == null && f.type == 'dropdown' && f.required) {
+          value = _options(f).keys.firstOrNull;
+        }
+      }
+      _setValue(f, value);
+    }
+    if (p != null) {
+      // The Type of Property's own answers, before its fields arrive
+      p.categoryAttributes.forEach((k, v) => _values.putIfAbsent(k, () => v));
+    }
+
+    setState(() => _initialised = true);
+    _loadUrlOptions();
+    if (p == null) _pickDefaultRegister();
+    final category = _categoryCode;
+    if (category != null) _loadCategoryFields(category);
+  }
+
+  /// A saved property's item of a case form list (extra_fields[list][0])
+  static Map _savedListItem(MuddemalPropertyItem p, String listKey) {
+    final raw = p.categoryAttributes[listKey];
+    final first = raw is List ? raw.firstOrNull : null;
+    return first is Map ? first : const {};
+  }
+
+  void _setValue(_FieldSpec f, dynamic value) {
+    if (f.type == 'checkbox') {
+      _values[f.key] = value == true ||
+          const {'true', 'yes', '1'}.contains('$value'.trim().toLowerCase());
+    } else if (f.isText) {
+      final text = value == null ? '' : '$value';
+      _values[f.key] = text;
+      final ctrl = _controllers.putIfAbsent(f.key, TextEditingController.new);
+      if (ctrl.text != text) ctrl.text = text;
+    } else {
+      _values[f.key] = value;
+    }
+  }
+
+  String? get _categoryCode {
+    final f = _configFields.where((f) => f.type == 'category').firstOrNull;
+    final v = f == null ? null : _values[f.key];
+    return v?.toString();
+  }
+
+  /// The config's `fields_from` on the category fields section: every type
+  /// then shows that one type's fields instead of its own.
+  String? get _fieldsFrom {
+    for (final s in _sections) {
+      final from = '${s['fields_from'] ?? ''}'.trim();
+      if (s['kind'] == 'category_fields' && from.isNotEmpty) return from;
+    }
+    return null;
+  }
+
+  void _loadCategoryFields(String code) {
+    context
+        .read<MuddemalProvider>()
+        .loadCategoryFields(_fieldsFrom ?? code)
+        .then((fields) {
+      if (!mounted) return;
+      setState(() {
+        for (final f in fields.map(_FieldSpec.fromCategoryField)) {
+          final existing = _values[f.key];
+          _setValue(f, existing ?? f.defaultValue);
+          if (_values[f.key] == null && f.type == 'dropdown' && f.required) {
+            _values[f.key] = f.options.firstOrNull;
+          }
+        }
+      });
+    });
+  }
+
+  void _onChanged(_FieldSpec f, dynamic value) {
+    setState(() {
+      final before = _values[f.key];
+      _values[f.key] = value;
+      if (f.type == 'category' && value != null) {
+        _loadCategoryFields('$value');
+      }
+      final listKey = f.listKey;
+      if (listKey != null) {
+        // A new type is a new item: the old type's answers go
+        if (f.key == _listTypeKey(listKey) && '$before' != '$value') {
+          for (final t in _configFields) {
+            if (t.listKey == listKey && t.key != f.key) _setValue(t, null);
+          }
+          _pickerOther.clear();
+        }
+        _fillProducts(listKey, f.key);
+      }
+      // Fill in fields computed from this one, e.g. Quantity x Unit Value
+      for (final target in _configFields.where((t) => t.compute != null)) {
+        final parts = target.compute!.split('*').map((s) => s.trim()).toList();
+        if (!parts.contains(f.key)) continue;
+        final product = parts.fold<double>(
+            1, (acc, k) => acc * (double.tryParse('${_values[k]}') ?? 0));
+        if (product > 0) _setValue(target, product.toStringAsFixed(2));
+      }
+    });
+  }
+
+  /// field_config product_of, as in the Theft form: Cash note x count fills
+  /// in the total once each is a plain amount; it can still be typed over
+  void _fillProducts(String listKey, String changedKey) {
+    for (final t in _configFields) {
+      if (t.listKey != listKey || !t.productOf.contains(changedKey)) continue;
+      if (!_listFieldVisible(t)) continue;
+      var product = 1.0;
+      var ok = true;
+      for (final k in t.productOf) {
+        final v = '${_values[k] ?? ''}';
+        if (!_plainAmount.hasMatch(v)) {
+          ok = false;
+          break;
+        }
+        product *= _amount(v);
+      }
+      if (!ok) continue;
+      final inr = NumberFormat.decimalPattern('en_IN');
+      _setValue(
+          t,
+          product == product.roundToDouble()
+              ? '₹${inr.format(product.round())}'
+              : '₹${inr.format(product)}');
+    }
+  }
+
+  bool _visible(_FieldSpec f) {
+    if (f.listKey != null) return _listFieldVisible(f);
+    if (f.showIfField == null) return true;
+    final values = <String>{'${_values[f.showIfField]}'.toUpperCase()};
+    // A Type of Property also matches by its name
+    final source =
+        _configFields.where((s) => s.key == f.showIfField).firstOrNull;
+    if (source?.type == 'category') {
+      final cat = context
+          .read<MuddemalProvider>()
+          .categories
+          .where((c) => c.categoryCode == _values[f.showIfField])
+          .firstOrNull;
+      if (cat != null) values.add(cat.categoryName.trim().toUpperCase());
+    }
+    return f.showIfValues.any(values.contains);
+  }
+
+  /// Dropdown choices: {value sent: label shown}
+  Map<String, String> _options(_FieldSpec f) {
+    if (f.optionsUrl != null) {
+      final opts = f.options.isNotEmpty
+          ? f.options
+          : (_urlOptions[f.optionsUrl] ?? const <String>[]);
+      return {for (final o in opts) o: o};
+    }
+    if (f.optionsSource == null) return {for (final o in f.options) o: o};
+    final raw = context.read<MuddemalProvider>().configs[f.optionsSource];
+    return {
+      for (final o in (raw is List ? raw : const []))
+        if (o is Map)
+          '${o['code'] ?? o['value'] ?? o['label']}':
+              '${o['label'] ?? o['code'] ?? o['value']}'
+        else
+          '$o': '$o',
+    };
+  }
+
+  dynamic _payloadValue(_FieldSpec f) {
+    final v = _values[f.key];
+    return switch (f.type) {
+      'number' => int.tryParse('${v ?? ''}'.trim()) ??
+          (double.tryParse('${v ?? ''}'.trim()) ?? 0).round(),
+      'decimal' => double.tryParse('${v ?? ''}'.trim()) ?? 0.0,
+      'checkbox' => v == true,
+      'date' => '${v ?? ''}'.trim().isEmpty ? null : '$v'.trim(),
+      'text' || 'textarea' => '${v ?? ''}'.trim(),
+      _ => v,
+    };
+  }
+
+  // ── Submit ──────────────────────────────────────────────────────────────
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _isSubmitting = true);
+
+    final provider = context.read<MuddemalProvider>();
+    final payload = <String, dynamic>{};
+    final extra = <String, dynamic>{};
+
+    for (final f in _configFields.where(_visible)) {
+      if (f.listKey != null) continue; // kept in the list's item, below
+      final value = _payloadValue(f);
+      // Editing keeps its register; with none picked the provider makes one
+      if (f.type == 'register' && (_editing || value == null)) continue;
+      if (f.type == 'category') {
+        payload['category_code'] = value;
+        final cat = provider.categories
+            .where((c) => c.categoryCode == value)
+            .firstOrNull;
+        if (cat != null) payload['property_category'] = cat.id;
+      } else if (f.extra) {
+        if (value != null && '$value'.isNotEmpty) extra[f.key] = value;
+      } else {
+        payload[f.key] = value;
+      }
+    }
+    for (final f in _categoryFields) {
+      final value = _payloadValue(f);
+      if (value != null && '$value'.isNotEmpty) extra[f.key] = value;
+    }
+    final rows = _formListRows;
+    if (rows.isNotEmpty) extra[_formList.first.fieldKey] = rows;
+    // Case form lists shown as sections: one item each, as the case form
+    // keeps it; Description and Total Value come from it unless the form
+    // asks for them itself
+    for (final listKey in {
+      for (final f in _configFields)
+        if (f.listKey != null) f.listKey!
+    }) {
+      final row = _listRow(listKey);
+      if (row.isEmpty) continue;
+      extra[listKey] = [row];
+      final typeKey = _listTypeKey(listKey);
+      final type = '${row[typeKey] ?? ''}';
+      final name = '${row[_listConfig(listKey)['name_field']] ?? ''}';
+      final other = _configFields
+          .where((f) =>
+              f.listKey == listKey &&
+              f.dependsOnKey == typeKey &&
+              f.type == 'text' &&
+              row.containsKey(f.key))
+          .map((f) => '${row[f.key]}')
+          .firstOrNull;
+      final kind = (other ?? '').isNotEmpty ? other! : type;
+      payload.putIfAbsent(
+          'description',
+          () => [
+                if (name.isNotEmpty) name,
+                if (kind.isNotEmpty && kind != name) kind,
+              ].join(' · '));
+      final value = _configFields
+          .where((f) => f.listKey == listKey && f.sumValue)
+          .fold<double>(0, (s, f) => s + _amount(row[f.key]));
+      payload.putIfAbsent('unit_value', () => value);
+      payload.putIfAbsent('total_item_value', () => value);
+    }
+    payload['extra_fields'] = extra;
+
+    bool ok;
+    if (_editing) {
+      final p = widget.existingProperty!;
+      if (p.muddemalRecordId > 0) {
+        payload['muddemal_record'] = p.muddemalRecordId;
+      }
+      ok = await provider.updateProperty(p.id, payload);
+    } else {
+      ok = await provider.addProperty(payload) != null;
+    }
+    if (ok) provider.loadProperties();
+
+    if (!mounted) return;
+    setState(() => _isSubmitting = false);
+    if (ok) {
+      Navigator.pop(context, true);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(_message(_editing ? 'updated' : 'added')),
+        backgroundColor: AppColors.successGreen,
+      ));
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(provider.errorMessage ?? _message('failed')),
+        backgroundColor: AppColors.dangerRed,
+      ));
+    }
+  }
+
+  // ── Tabs ────────────────────────────────────────────────────────────────
+
+  /// The tab shown; the sections as tabs, like the common case form
+  int _tab = 0;
+
+  /// After a Submit with missing answers, tabs with one show a red mark
+  bool _triedSubmit = false;
+
+  /// What a section shows now, or null when it has nothing to show
+  List<_FieldSpec>? _shownFields(Map section) {
+    if (section['kind'] == 'category_fields') return _categoryFields;
+    final provider = context.read<MuddemalProvider>();
+    final fields = _sectionFields(section)
+        .where((f) => !f.hidden)
+        .where(_visible)
+        .where((f) => f.type != 'register' || provider.formRegisters.isNotEmpty)
+        .toList();
+    // A case form list's fields two to a line, in their order
+    var n = 0;
+    final laid = [
+      for (final f in fields) f.listKey == null ? f : f.onRow(1000 + n++ ~/ 2),
+    ];
+    return laid.isEmpty ? null : laid;
+  }
+
+  /// A titled section opens a tab; an untitled one (e.g. Remarks) joins the
+  /// tab before it.
+  List<({String title, List<Map> sections})> get _tabs {
+    final out = <({String title, List<Map> sections})>[];
+    for (final s in _sections) {
+      if (_shownFields(s) == null) continue;
+      final title = '${s['title'] ?? ''}'.trim();
+      if (title.isEmpty && out.isNotEmpty) {
+        out.last.sections.add(s);
+      } else {
+        out.add((title: title, sections: [s]));
+      }
+    }
+    return out;
+  }
+
+  bool _tabHasMissing(({String title, List<Map> sections}) tab) =>
+      tab.sections.any((s) => (_shownFields(s) ?? const []).any((f) =>
+          f.required &&
+          f.type != 'checkbox' &&
+          '${_values[f.key] ?? ''}'.trim().isEmpty));
+
+  void _goTo(int tab) => setState(() => _tab = tab);
+
+  /// Submit checks every tab: the first with a missing answer opens, with
+  /// its boxes marked.
+  void _onSubmitPressed() {
+    final tabs = _tabs;
+    final bad = tabs.indexWhere(_tabHasMissing);
+    setState(() {
+      _triedSubmit = true;
+      if (bad >= 0) _tab = bad;
+    });
+    if (bad >= 0) {
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => _formKey.currentState?.validate());
+      return;
+    }
+    _submit();
+  }
+
+  String _navText(String key, String fallback) {
+    final t = _text(key);
+    return t.isEmpty ? fallback : t;
+  }
+
+  // ── Build ───────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<MuddemalProvider>();
-    final categories = provider.categories;
-    final units = provider.measurementUnits;
-    final statuses = provider.propertyStatuses;
-    final currentFields = provider.currentCategoryFields;
+    if (!_initialised && _form.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_initialised) _initialise();
+      });
+    }
 
-    final selectedReg = provider.registers
-            .where((r) => r.id == _selectedRegisterId)
+    final registerId = _values[
+        _configFields.where((f) => f.type == 'register').firstOrNull?.key];
+    final selectedReg = provider.formRegisters
+            .where((r) =>
+                r.id ==
+                (registerId ?? widget.existingProperty?.muddemalRecordId))
             .firstOrNull ??
         provider.activeRegister;
-    final headerTitle = widget.existingProperty != null
-        ? 'Edit Muddemal Property (${() {
-            try {
-              final d = widget.existingProperty!.displayCrNumber;
-              if (d.isNotEmpty) return d;
-            } catch (_) {}
-            final u = widget.existingProperty!.propertyUid;
-            final match = RegExp(r'(CR-[0-9A-Za-z]+/\d{4})').firstMatch(u);
-            return match != null ? match.group(1)! : u;
-          }()})'
-        : 'Add Property to Muddemal Register';
-    final headerSubtitle = selectedReg != null
+
+    var title = _text(_editing ? 'title_edit' : 'title_add');
+    final cr = widget.existingProperty?.displayCrNumber ?? '';
+    if (_editing && cr.isNotEmpty) title = '$title ($cr)';
+    final subtitle = selectedReg != null
         ? 'CR: ${selectedReg.crNumberSnapshot} | ${selectedReg.stationName}'
         : provider.fillDynamicInfoLabel;
+
+    final ready = _form.isNotEmpty && _initialised;
+    final tabs = ready ? _tabs : const <({String title, List<Map> sections})>[];
+    final current = tabs.isEmpty ? 0 : _tab.clamp(0, tabs.length - 1);
 
     return Scaffold(
       backgroundColor: AppColors.lightBg,
@@ -287,21 +932,14 @@ class _MuddemalPropertyFormDialogState
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              headerTitle,
-              style: GoogleFonts.poppins(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: AppColors.navyDark,
-              ),
-            ),
-            Text(
-              headerSubtitle,
-              style: GoogleFonts.poppins(
-                fontSize: 11,
-                color: AppColors.lightSubText,
-              ),
-            ),
+            Text(title,
+                style: GoogleFonts.poppins(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.navyDark)),
+            Text(subtitle,
+                style: GoogleFonts.poppins(
+                    fontSize: 11, color: AppColors.lightSubText)),
           ],
         ),
         bottom: const PreferredSize(
@@ -312,392 +950,728 @@ class _MuddemalPropertyFormDialogState
       body: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 960),
-          child: Form(
-            key: _formKey,
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(20),
+          constraints: const BoxConstraints(maxWidth: 1100),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(4, 16, 4, 12),
+            child: Form(
+              key: _formKey,
+              child: tabs.isEmpty
+                  ? Padding(
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: _arrowGutter),
+                      child: _formNotReady(provider),
+                    )
+                  : _folderTabPanel(tabs, current, provider),
+            ),
+          ),
+        ),
+      ),
+      bottomNavigationBar: tabs.isEmpty ? null : _footer(tabs.length, current),
+    );
+  }
+
+  Widget _formNotReady(MuddemalProvider provider) {
+    if (_form.isNotEmpty || provider.configs.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    // The database has no `property_form` (run the muddemal migrations).
+    // Its own messages live in that config, so this one line cannot.
+    return _note('The property form is not set up yet.');
+  }
+
+  static const double _tabHeight = 42;
+  static const double _arrowGutter = 38;
+
+  /// The common case form's folder tabs: the open tab solid navy, the box
+  /// below it, round ‹ › arrows at the sides.
+  Widget _folderTabPanel(List<({String title, List<Map> sections})> tabs,
+      int current, MuddemalProvider provider) {
+    final isDesktop = MediaQuery.sizeOf(context).width >= 1000;
+    const radius = Radius.circular(10);
+
+    Widget tab(int j) {
+      final selected = j == current;
+      final error = _triedSubmit && _tabHasMissing(tabs[j]);
+      return Padding(
+        padding: const EdgeInsets.only(right: 4),
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: Material(
+            color: selected ? AppColors.navyMid : const Color(0xFFEFF2F7),
+            shape: RoundedRectangleBorder(
+              borderRadius: const BorderRadius.vertical(top: radius),
+              side: BorderSide(
+                color: selected ? AppColors.navyMid : const Color(0xFFE2E8F0),
+              ),
+            ),
+            child: InkWell(
+              borderRadius: const BorderRadius.vertical(top: radius),
+              onTap: () => _goTo(j),
               child: Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.lightBorder),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                height: _tabHeight,
+                padding: EdgeInsets.symmetric(horizontal: isDesktop ? 16 : 12),
+                alignment: Alignment.center,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    // SECTION 0: Linked Case / Register (Backend Database)
-                    if (widget.existingProperty == null &&
-                        provider.registers.isNotEmpty) ...[
-                      _buildSectionHeader(
-                          '0. Linked Case / CR Register (Backend Database)'),
-                      const SizedBox(height: 8),
-                      DropdownButtonFormField<int>(
-                        value: provider.registers
-                                .any((r) => r.id == _selectedRegisterId)
-                            ? _selectedRegisterId
-                            : provider.registers.first.id,
-                        decoration: _inputDecoration(
-                          label: 'Select Case / CR Register *',
-                          icon: Icons.folder_shared_rounded,
-                        ),
-                        style: GoogleFonts.poppins(
-                            fontSize: 13, color: AppColors.lightText),
-                        items: provider.registers.map((r) {
-                          return DropdownMenuItem<int>(
-                            value: r.id,
-                            child: Text(
-                              '${r.crNumberSnapshot} (${r.registerNo}) - ${r.stationName}',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          );
-                        }).toList(),
-                        onChanged: (val) {
-                          if (val != null) {
-                            setState(() => _selectedRegisterId = val);
-                          }
-                        },
+                    Text(
+                      tabs[j].title,
+                      style: GoogleFonts.poppins(
+                        fontSize: 12.5,
+                        fontWeight:
+                            selected ? FontWeight.w600 : FontWeight.w500,
+                        color:
+                            selected ? Colors.white : const Color(0xFF64748B),
                       ),
-                      const SizedBox(height: 20),
+                    ),
+                    if (error) ...[
+                      const SizedBox(width: 6),
+                      Icon(Icons.error_rounded,
+                          size: 15,
+                          color: selected ? Colors.white : AppColors.dangerRed),
                     ],
-
-                    // SECTION 1: Category Selection
-                    _buildSectionHeader(
-                        '1. ${provider.propertyCategoryLabel} (Backend-Driven)'),
-                    const SizedBox(height: 8),
-                    if (categories.isEmpty)
-                      const Center(child: CircularProgressIndicator())
-                    else
-                      DropdownButtonFormField<String>(
-                        value: _selectedCategoryCode ??
-                            (categories.isNotEmpty
-                                ? categories.first.categoryCode
-                                : null),
-                        decoration: _inputDecoration(
-                          label: provider.selectPropertyCategoryLabel,
-                          icon: Icons.category_rounded,
-                        ),
-                        style: GoogleFonts.poppins(
-                            fontSize: 14, color: AppColors.lightText),
-                        items: categories.map((c) {
-                          return DropdownMenuItem<String>(
-                            value: c.categoryCode,
-                            child: Text(c.categoryName),
-                          );
-                        }).toList(),
-                        onChanged: (val) {
-                          if (val != null) _onCategoryChanged(val);
-                        },
-                      ),
-                    if (_selectedCategoryCode?.toUpperCase() == 'OTHER' ||
-                        categories.any((c) =>
-                            c.categoryCode == _selectedCategoryCode &&
-                            c.categoryName.trim().toLowerCase() ==
-                                'other')) ...[
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: _otherPropertyTypeCtrl,
-                        decoration: _inputDecoration(
-                          label: 'Specify Other Property Type *',
-                          icon: Icons.edit_note_rounded,
-                        ),
-                        onChanged: (val) =>
-                            _dynamicValues['other_property_type'] = val,
-                        validator: (v) => (v == null || v.trim().isEmpty)
-                            ? 'Please specify the property type'
-                            : null,
-                      ),
-                    ],
-                    const SizedBox(height: 20),
-
-                    // SECTION 2: General & Valuation Info
-                    _buildSectionHeader(
-                        '2. General & Automatic Valuation Details'),
-                    const SizedBox(height: 10),
-                    TextFormField(
-                      controller: _descriptionCtrl,
-                      decoration: _inputDecoration(
-                        label: 'Description / Item Title *',
-                        icon: Icons.description_rounded,
-                      ),
-                      validator: (v) => (v == null || v.trim().isEmpty)
-                          ? 'Description is required'
-                          : null,
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Expanded(
-                          flex: 3,
-                          child: TextFormField(
-                            controller: _quantityCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: _inputDecoration(
-                              label: 'Quantity *',
-                              icon: Icons.format_list_numbered_rounded,
-                            ),
-                            validator: (v) => (v == null || v.trim().isEmpty)
-                                ? 'Enter quantity'
-                                : null,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          flex: 3,
-                          child: DropdownButtonFormField<String>(
-                            value: units.contains(_selectedUnit)
-                                ? _selectedUnit
-                                : (units.isNotEmpty ? units.first : null),
-                            decoration: _inputDecoration(
-                              label: 'Unit *',
-                              icon: Icons.straighten_rounded,
-                            ),
-                            items: units
-                                .map((u) =>
-                                    DropdownMenuItem(value: u, child: Text(u)))
-                                .toList(),
-                            onChanged: (v) {
-                              if (v != null) {
-                                setState(() => _selectedUnit = v);
-                              }
-                            },
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          flex: 3,
-                          child: TextFormField(
-                            controller: _unitValueCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: _inputDecoration(
-                              label: 'Unit Value (₹)',
-                              icon: Icons.currency_rupee_rounded,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          flex: 4,
-                          child: TextFormField(
-                            controller: _totalItemValueCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: _inputDecoration(
-                              label: 'Total Value (₹) *',
-                              icon: Icons.account_balance_wallet_rounded,
-                              hint: 'Quantity x Unit Value or Valuation',
-                            ),
-                            validator: (v) => (v == null || v.trim().isEmpty)
-                                ? 'Valuation is required'
-                                : null,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextFormField(
-                            controller: _ownerNameCtrl,
-                            decoration: _inputDecoration(
-                              label: 'Owner Name',
-                              icon: Icons.person_rounded,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: TextFormField(
-                            controller: _seizedFromCtrl,
-                            decoration: _inputDecoration(
-                              label: 'Seized / Recovered From',
-                              icon: Icons.location_on_rounded,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextFormField(
-                            controller: _seizureDateCtrl,
-                            decoration: _inputDecoration(
-                              label: 'Seizure Date (YYYY-MM-DD)',
-                              icon: Icons.calendar_today_rounded,
-                            ),
-                            onTap: () async {
-                              final dt = await showDatePicker(
-                                context: context,
-                                initialDate: DateTime.now(),
-                                firstDate: DateTime(2000),
-                                lastDate: DateTime(2100),
-                              );
-                              if (dt != null) {
-                                _seizureDateCtrl.text =
-                                    DateFormat('yyyy-MM-dd').format(dt);
-                              }
-                            },
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: DropdownButtonFormField<String>(
-                            value: statuses.contains(_selectedStatus)
-                                ? _selectedStatus
-                                : (statuses.isNotEmpty ? statuses.first : null),
-                            decoration: _inputDecoration(
-                              label: 'Property Status *',
-                              icon: Icons.shield_rounded,
-                            ),
-                            items: statuses
-                                .map((s) =>
-                                    DropdownMenuItem(value: s, child: Text(s)))
-                                .toList(),
-                            onChanged: (v) {
-                              if (v != null) {
-                                setState(() => _selectedStatus = v);
-                              }
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: AppColors.navyMid.withOpacity(0.04),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                            color: AppColors.navyMid.withOpacity(0.15)),
-                      ),
-                      child: Row(
-                        children: [
-                          Checkbox(
-                            value: _fslRequired,
-                            activeColor: AppColors.navyMid,
-                            onChanged: (v) =>
-                                setState(() => _fslRequired = v ?? false),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Forensic Science Laboratory (FSL) examination required for this property',
-                              style: GoogleFonts.poppins(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w500,
-                                color: AppColors.navyDark,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-
-                    // SECTION 3: Dynamic Category-Specific Fields
-                    _buildSectionHeader(
-                      '3. ${provider.categorySpecificInfoLabel} ($_selectedCategoryCode)',
-                    ),
-                    const SizedBox(height: 10),
-                    if (provider.isFieldsLoading)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 20),
-                        child: Center(child: CircularProgressIndicator()),
-                      )
-                    else if (currentFields.isEmpty)
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: Colors.amber.withOpacity(0.08),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          'Standard fields apply for this category. Additional fields are loaded dynamically.',
-                          style: GoogleFonts.poppins(
-                              fontSize: 12, color: AppColors.lightSubText),
-                        ),
-                      )
-                    else
-                      ...currentFields.map((f) => _buildDynamicField(f)),
-
-                    const SizedBox(height: 14),
-                    TextFormField(
-                      controller: _remarksCtrl,
-                      maxLines: 2,
-                      decoration: _inputDecoration(
-                        label: 'Remarks / Custody Notes',
-                        icon: Icons.notes_rounded,
-                      ),
-                    ),
                   ],
                 ),
               ),
             ),
           ),
         ),
-      ),
-      bottomNavigationBar: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          border: Border(top: BorderSide(color: AppColors.lightBorder)),
+      );
+    }
+
+    Widget arrow(IconData icon, VoidCallback? onTap) => Padding(
+          padding: const EdgeInsets.only(top: 7),
+          child: Material(
+            color: Colors.white,
+            shape: CircleBorder(
+              side: BorderSide(
+                color: onTap == null
+                    ? const Color(0xFFE2E8F0)
+                    : AppColors.lightBorder,
+              ),
+            ),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: onTap,
+              child: SizedBox(
+                width: 28,
+                height: 28,
+                child: Icon(
+                  icon,
+                  size: 20,
+                  color: onTap == null
+                      ? const Color(0xFFCBD5E1)
+                      : AppColors.navyMid,
+                ),
+              ),
+            ),
+          ),
+        );
+
+    final panel = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+          height: _tabHeight,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [for (var j = 0; j < tabs.length; j++) tab(j)],
+            ),
+          ),
         ),
-        child: SafeArea(
-          top: false,
-          child: Center(
-            heightFactor: 1,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 960),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+        // Only as tall as the open tab; a long one scrolls inside
+        Flexible(
+          child: Container(
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              border: Border.all(color: AppColors.lightBorder),
+              borderRadius: const BorderRadius.only(
+                topRight: radius,
+                bottomLeft: radius,
+                bottomRight: radius,
+              ),
+            ),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 6),
+              child: _tabBody(tabs[current], provider),
+            ),
+          ),
+        ),
+      ],
+    );
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: _arrowGutter,
+          child: current > 0
+              ? Align(
+                  alignment: Alignment.topLeft,
+                  child: arrow(
+                      Icons.chevron_left_rounded, () => _goTo(current - 1)),
+                )
+              : const SizedBox.shrink(),
+        ),
+        Expanded(child: panel),
+        SizedBox(
+          width: _arrowGutter,
+          child: Align(
+            alignment: Alignment.topRight,
+            child: arrow(Icons.chevron_right_rounded,
+                current < tabs.length - 1 ? () => _goTo(current + 1) : null),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// The open tab's sections, one after another
+  Widget _tabBody(
+      ({String title, List<Map> sections}) tab, MuddemalProvider provider) {
+    final children = <Widget>[];
+    for (final section in tab.sections) {
+      final isCategory = section['kind'] == 'category_fields';
+      final fields = _shownFields(section) ?? const <_FieldSpec>[];
+      if (isCategory && provider.isFieldsLoading) {
+        children.add(const Padding(
+          padding: EdgeInsets.symmetric(vertical: 20),
+          child: Center(child: CircularProgressIndicator()),
+        ));
+      } else if (isCategory && _formList.isNotEmpty) {
+        // The case form's own list and widget (e.g. the Theft form's stolen
+        // property), one item per Muddemal property
+        final group = _formList.first;
+        children.add(Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: DynamicRepeatingGroupWidget(
+            key: ValueKey('form_list_${group.fieldKey}'),
+            fieldDef: group,
+            childFields: _formList.skip(1).toList(),
+            // The very list it last reported: a new copy on every build
+            // would make it start its rows over
+            value: _values[group.fieldKey],
+            maxItems: 1,
+            formValues: _values,
+            onChanged: _onFormListChanged,
+          ),
+        ));
+        // The type's own fields as well (Identification Marks, ...)
+        children.addAll(_rows(fields));
+      } else if (isCategory && fields.isEmpty) {
+        children.add(_note(_message('category_fields_empty')));
+      } else {
+        children.addAll(_rows(fields));
+      }
+    }
+    return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
+  }
+
+  /// Fields with the same row number side by side, the rest one per line.
+  List<Widget> _rows(List<_FieldSpec> fields) {
+    final narrow = MediaQuery.sizeOf(context).width < 600;
+    final out = <Widget>[];
+    var i = 0;
+    while (i < fields.length) {
+      final row = fields[i].row;
+      final group = <_FieldSpec>[fields[i++]];
+      while (row != null && i < fields.length && fields[i].row == row) {
+        group.add(fields[i++]);
+      }
+      out.add(Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: group.length == 1 || narrow
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  OutlinedButton(
-                    onPressed: () => Navigator.pop(context),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.navyDark,
-                      side: const BorderSide(color: AppColors.lightBorder),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 20, vertical: 12),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10)),
-                    ),
-                    child: Text(
-                      'Cancel',
-                      style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+                  for (var j = 0; j < group.length; j++) ...[
+                    if (j > 0) const SizedBox(height: 16),
+                    _field(group[j]),
+                  ],
+                ],
+              )
+            : Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (var j = 0; j < group.length; j++) ...[
+                    if (j > 0) const SizedBox(width: 16),
+                    Expanded(flex: group[j].flex, child: _field(group[j])),
+                  ],
+                ],
+              ),
+      ));
+    }
+    return out;
+  }
+
+  String? Function(dynamic)? _validator(_FieldSpec f) {
+    if (!f.required) return null;
+    final template = _text('required_message');
+    final message =
+        template.isEmpty ? f.label : template.replaceAll('{label}', f.label);
+    return (v) => (v == null || '$v'.trim().isEmpty) ? message : null;
+  }
+
+  /// The label above the box, as in the common case form
+  Widget _labelled(_FieldSpec f, Widget input) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Text.rich(
+            TextSpan(
+              text: f.label,
+              style: GoogleFonts.poppins(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppColors.navyDark,
+              ),
+              children: [
+                if (f.required)
+                  const TextSpan(
+                    text: ' *',
+                    style: TextStyle(
+                      color: AppColors.dangerRed,
+                      fontWeight: FontWeight.bold,
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.navyMid,
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 24, vertical: 12),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10)),
+              ],
+            ),
+          ),
+        ),
+        input,
+      ],
+    );
+  }
+
+  Widget _field(_FieldSpec f) {
+    final provider = context.read<MuddemalProvider>();
+
+    switch (f.type) {
+      case 'register':
+        // Long lists: always picked with a search box. The officer's name
+        // also matches, though only CR, register and station are shown.
+        final registers = provider.formRegisters;
+        return _labelled(
+          f,
+          _searchablePicker<int>(
+            f,
+            {
+              for (final r in registers)
+                r.id:
+                    '${r.crNumberSnapshot} (${r.registerNo}) - ${r.stationName}'
+            },
+            alsoMatches: {for (final r in registers) r.id: r.ioName ?? ''},
+          ),
+        );
+      case 'category':
+        final categories = {
+          for (final c in provider.categories) c.categoryCode: c.categoryName
+        };
+        return _labelled(
+          f,
+          f.searchable
+              ? _searchablePicker<String>(f, categories)
+              : _dropdown<String>(f, categories),
+        );
+      case 'dropdown':
+        final options = _options(f);
+        final current = _values[f.key]?.toString();
+        if (current != null && current.isNotEmpty) {
+          options.putIfAbsent(current, () => current); // keep an old value
+        }
+        return _labelled(
+          f,
+          f.searchable
+              ? _searchablePicker<String>(f, options)
+              : _dropdown<String>(f, options),
+        );
+      case 'picker':
+        // The Theft form's picker for this type (notes, animals, wires...):
+        // its choices, and Other, which opens a box to type any value
+        final value = '${_values[f.key] ?? ''}'.trim();
+        final isOther = f.pickerOther &&
+            (_pickerOther.contains(f.key) ||
+                (value.isNotEmpty && !f.options.contains(value)));
+        final choices = {
+          for (final o in f.options) o: o,
+          if (f.pickerOther) _otherChoice: f.pickerOtherLabel ?? 'Other (type)',
+        };
+        if (!f.pickerOther && value.isNotEmpty) {
+          choices.putIfAbsent(value, () => value); // keep an old value
+        }
+        final ctrl = _controllers.putIfAbsent(f.key, TextEditingController.new);
+        return _labelled(
+          f,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                key: ValueKey('picker_${f.key}_${_listType(f.listKey ?? '')}'),
+                value: isOther
+                    ? _otherChoice
+                    : (choices.containsKey(value) ? value : null),
+                isExpanded: true,
+                decoration: _decoration(hint: 'Select ${f.label}'),
+                style: GoogleFonts.poppins(
+                    fontSize: 13, color: AppColors.lightText),
+                items: [
+                  for (final o in choices.entries)
+                    DropdownMenuItem(
+                      value: o.key,
+                      child: Text(o.value, overflow: TextOverflow.ellipsis),
                     ),
-                    icon: _isSubmitting
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                                strokeWidth: 2, color: Colors.white),
-                          )
-                        : const Icon(Icons.check_circle_rounded, size: 18),
-                    label: Text(
-                      widget.existingProperty != null
-                          ? 'Save Changes'
-                          : 'Register Property',
-                      style: GoogleFonts.poppins(
-                          fontWeight: FontWeight.w600, fontSize: 14),
+                ],
+                validator: _validator(f),
+                onChanged: (v) {
+                  if (v == _otherChoice) {
+                    _pickerOther.add(f.key);
+                    _setValue(f, '');
+                    _onChanged(f, '');
+                  } else {
+                    _pickerOther.remove(f.key);
+                    _setValue(f, v);
+                    _onChanged(f, v);
+                  }
+                },
+              ),
+              if (isOther) ...[
+                const SizedBox(height: 8),
+                TextFormField(
+                  controller: ctrl,
+                  style: GoogleFonts.poppins(
+                      fontSize: 13, color: AppColors.lightText),
+                  decoration: _decoration(hint: f.hint ?? 'Type ${f.label}'),
+                  onChanged: (v) => _onChanged(f, v),
+                ),
+              ],
+            ],
+          ),
+        );
+      case 'checkbox':
+        return InkWell(
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          onTap: () => _onChanged(f, _values[f.key] != true),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              border: Border.all(color: AppColors.lightBorder),
+            ),
+            child: Row(children: [
+              Checkbox(
+                value: _values[f.key] == true,
+                activeColor: AppColors.navyMid,
+                onChanged: (v) => _onChanged(f, v ?? false),
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(f.label,
+                    style: GoogleFonts.poppins(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.navyDark)),
+              ),
+            ]),
+          ),
+        );
+      case 'date':
+        final ctrl = _controllers.putIfAbsent(f.key, TextEditingController.new);
+        return _labelled(
+          f,
+          TextFormField(
+            controller: ctrl,
+            readOnly: true, // the picker keeps the date in one format
+            style:
+                GoogleFonts.poppins(fontSize: 13, color: AppColors.lightText),
+            decoration: _decoration(
+              hint: f.hint ?? 'YYYY-MM-DD',
+              suffixIcon: const Icon(Icons.calendar_month_rounded,
+                  size: 18, color: AppColors.navyMid),
+            ),
+            validator: _validator(f),
+            onTap: () async {
+              final dt = await showDatePicker(
+                context: context,
+                initialDate: DateTime.tryParse(ctrl.text) ?? DateTime.now(),
+                firstDate: DateTime(2000),
+                lastDate: DateTime(2100),
+              );
+              if (dt != null) {
+                ctrl.text = DateFormat('yyyy-MM-dd').format(dt);
+                _onChanged(f, ctrl.text);
+              }
+            },
+          ),
+        );
+      default:
+        final ctrl = _controllers.putIfAbsent(f.key, TextEditingController.new);
+        final numeric = f.type == 'number' || f.type == 'decimal';
+        return _labelled(
+          f,
+          TextFormField(
+            controller: ctrl,
+            maxLines: f.type == 'textarea' ? 3 : 1,
+            keyboardType: numeric ? TextInputType.number : TextInputType.text,
+            style:
+                GoogleFonts.poppins(fontSize: 13, color: AppColors.lightText),
+            decoration: _decoration(hint: f.hint ?? 'Enter ${f.label}'),
+            validator: _validator(f),
+            onChanged: (v) => _onChanged(f, v),
+          ),
+        );
+    }
+  }
+
+  Widget _dropdown<T>(_FieldSpec f, Map<T, String> options) {
+    final value = _values[f.key];
+    return DropdownButtonFormField<T>(
+      value: options.containsKey(value) ? value as T : null,
+      isExpanded: true,
+      decoration: _decoration(hint: f.hint ?? 'Select ${f.label}'),
+      style: GoogleFonts.poppins(fontSize: 13, color: AppColors.lightText),
+      items: [
+        for (final o in options.entries)
+          DropdownMenuItem<T>(
+            value: o.key,
+            child: Text(o.value, overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      validator: _validator(f),
+      onChanged: (v) => _onChanged(f, v),
+    );
+  }
+
+  /// A field that opens a list with a search box; [alsoMatches] adds hidden
+  /// text an option can be found by.
+  Widget _searchablePicker<T>(
+    _FieldSpec f,
+    Map<T, String> options, {
+    Map<T, String> alsoMatches = const {},
+  }) {
+    final value = _values[f.key];
+    final selected = options.containsKey(value) ? value as T : null;
+    return FormField<T>(
+      key: ValueKey('${f.key}-$selected'),
+      initialValue: selected,
+      validator: _validator(f),
+      builder: (state) => InkWell(
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        onTap: () async {
+          final picked = await showDialog<T>(
+            context: context,
+            builder: (_) => _SearchDialog<T>(
+              title: f.label,
+              hint: f.hint ?? f.label,
+              options: options,
+              alsoMatches: alsoMatches,
+              selected: selected,
+            ),
+          );
+          if (picked != null) {
+            state.didChange(picked);
+            _onChanged(f, picked);
+          }
+        },
+        child: InputDecorator(
+          isEmpty: selected == null,
+          decoration: _decoration(
+            hint: f.hint ?? 'Search ${f.label}',
+            suffixIcon: const Icon(Icons.search_rounded,
+                size: 18, color: AppColors.navyMid),
+          ).copyWith(errorText: state.errorText),
+          child: Text(
+            selected == null ? '' : options[selected]!,
+            overflow: TextOverflow.ellipsis,
+            style:
+                GoogleFonts.poppins(fontSize: 13, color: AppColors.lightText),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The common case form's bottom bar: Previous, Section x of y, Submit
+  /// (filled on the last tab), Next.
+  Widget _footer(int total, int current) {
+    final w = MediaQuery.sizeOf(context).width;
+    final isDesktop = w >= 1000;
+    final isPhone = w < 600;
+    final isLast = current == total - 1;
+    final done = current + 1;
+
+    final btnShape = RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.md));
+    final btnPad = EdgeInsets.symmetric(
+        horizontal: isPhone ? 6 : 18, vertical: isPhone ? 8 : 13);
+    final btnText = GoogleFonts.poppins(
+        fontSize: isPhone ? 12 : 13, fontWeight: FontWeight.w600);
+    final minSize = isPhone ? const Size(0, 38) : const Size(64, 44);
+    final tapSize = isPhone ? MaterialTapTargetSize.shrinkWrap : null;
+
+    Widget label(List<Widget> parts) => Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
+          children: parts,
+        );
+    Widget fit(String text) => Flexible(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(text, style: btnText),
+          ),
+        );
+
+    final prevBtn = current == 0
+        ? null
+        : OutlinedButton(
+            onPressed: () => _goTo(current - 1),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.navyDark,
+              side: const BorderSide(color: AppColors.lightBorder),
+              shape: btnShape,
+              padding: btnPad,
+              minimumSize: minSize,
+              tapTargetSize: tapSize,
+            ),
+            child: label([
+              Icon(Icons.arrow_back_rounded, size: isPhone ? 15 : 16),
+              SizedBox(width: isPhone ? 4 : 8),
+              fit(_navText('previous', 'Previous')),
+            ]),
+          );
+
+    final nextBtn = isLast
+        ? null
+        : ElevatedButton(
+            onPressed: () => _goTo(current + 1),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.navyMid,
+              foregroundColor: Colors.white,
+              elevation: 0,
+              shape: btnShape,
+              padding: btnPad,
+              minimumSize: minSize,
+              tapTargetSize: tapSize,
+            ),
+            child: label([
+              fit(_navText('next', 'Next')),
+              SizedBox(width: isPhone ? 4 : 8),
+              Icon(Icons.arrow_forward_rounded, size: isPhone ? 15 : 16),
+            ]),
+          );
+
+    final submitChild = label([
+      _isSubmitting
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2))
+          : Icon(Icons.check_circle_outline_rounded, size: isPhone ? 15 : 16),
+      SizedBox(width: isPhone ? 4 : 8),
+      fit(_text(_editing ? 'submit_edit' : 'submit_add')),
+    ]);
+    final onSubmit = _isSubmitting ? null : _onSubmitPressed;
+    final Widget submitBtn = isLast
+        ? ElevatedButton(
+            onPressed: onSubmit,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.navyMid,
+              foregroundColor: Colors.white,
+              elevation: 0,
+              shape: btnShape,
+              padding: btnPad,
+              minimumSize: minSize,
+              tapTargetSize: tapSize,
+            ),
+            child: submitChild,
+          )
+        : OutlinedButton(
+            onPressed: onSubmit,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.navyMid,
+              side: const BorderSide(color: AppColors.navyMid),
+              shape: btnShape,
+              padding: btnPad,
+              minimumSize: minSize,
+              tapTargetSize: tapSize,
+            ),
+            child: submitChild,
+          );
+
+    final progress = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          _navText('section_progress', 'Section {done} of {total}')
+              .replaceAll('{done}', '$done')
+              .replaceAll('{total}', '$total'),
+          style: GoogleFonts.poppins(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: AppColors.navyDark,
+          ),
+        ),
+        const SizedBox(height: 6),
+        SizedBox(
+          width: isDesktop ? 180 : 120,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: done / total,
+              minHeight: 5,
+              backgroundColor: const Color(0xFFE2E8F0),
+              color: AppColors.navyMid,
+            ),
+          ),
+        ),
+      ],
+    );
+
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(top: BorderSide(color: AppColors.lightBorder)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Center(
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1100),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: _arrowGutter + 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Align(
+                      // Only as tall as the button: the bar must not fill
+                      // the screen
+                      heightFactor: 1,
+                      alignment: Alignment.centerLeft,
+                      child: prevBtn ?? const SizedBox.shrink(),
                     ),
-                    onPressed: _isSubmitting ? null : _submit,
+                  ),
+                  if (!isPhone) progress,
+                  Expanded(
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        Flexible(child: submitBtn),
+                        if (nextBtn != null) ...[
+                          const SizedBox(width: 10),
+                          Flexible(child: nextBtn),
+                        ],
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -708,180 +1682,190 @@ class _MuddemalPropertyFormDialogState
     );
   }
 
-  Widget _buildSectionHeader(String title) {
+  Widget _note(String text) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: const EdgeInsets.all(16),
+      margin: const EdgeInsets.only(bottom: 14),
       decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
+        color: Colors.amber.withOpacity(0.08),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
       ),
-      child: Text(
-        title,
-        style: GoogleFonts.poppins(
-          fontSize: 13,
-          fontWeight: FontWeight.w700,
-          color: AppColors.navyDark,
-        ),
-      ),
+      child: Text(text,
+          style:
+              GoogleFonts.poppins(fontSize: 12, color: AppColors.lightSubText)),
     );
   }
 
-  Widget _buildDynamicField(DynamicFieldDef fieldDef) {
-    final displayLabel = fieldDef.fieldLabel.trim().isNotEmpty
-        ? fieldDef.fieldLabel.trim()
-        : fieldDef.fieldKey
-            .split('_')
-            .where((w) => w.isNotEmpty)
-            .map((w) => '${w[0].toUpperCase()}${w.substring(1)}')
-            .join(' ');
-    final ctrl = _dynamicControllers[fieldDef.fieldKey] ??
-        TextEditingController(
-            text: _dynamicValues[fieldDef.fieldKey]?.toString() ?? '');
-    _dynamicControllers[fieldDef.fieldKey] = ctrl;
+  /// The common case form's box: no floating label, white, rounded
+  InputDecoration _decoration({String? hint, Widget? suffixIcon}) {
+    return InputDecoration(
+      hintText: hint,
+      hintStyle:
+          GoogleFonts.poppins(fontSize: 12, color: AppColors.lightSubText),
+      isDense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      filled: true,
+      fillColor: Colors.white,
+      suffixIcon: suffixIcon,
+      suffixIconConstraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        borderSide: const BorderSide(color: AppColors.lightBorder),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        borderSide: const BorderSide(color: AppColors.lightBorder),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        borderSide: const BorderSide(color: AppColors.navyMid, width: 1.5),
+      ),
+    );
+  }
+}
 
-    if (fieldDef.fieldType == 'dropdown' && fieldDef.options.isNotEmpty) {
-      String? currentVal = _dynamicValues[fieldDef.fieldKey]?.toString();
-      if (currentVal == null || !fieldDef.options.contains(currentVal)) {
-        currentVal = fieldDef.options.first;
-        _dynamicValues[fieldDef.fieldKey] = currentVal;
-      }
+/// A list of choices with a search box above it; returns the picked value.
+class _SearchDialog<T> extends StatefulWidget {
+  final String title;
+  final String hint;
+  final Map<T, String> options;
+  final Map<T, String> alsoMatches;
+  final T? selected;
 
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 14.0),
-        child: DropdownButtonFormField<String>(
-          value: currentVal,
-          decoration: _inputDecoration(
-            label: '$displayLabel${fieldDef.isRequired ? ' *' : ''}',
-            icon: Icons.list_alt_rounded,
-          ),
-          items: fieldDef.options
-              .map((opt) => DropdownMenuItem(value: opt, child: Text(opt)))
-              .toList(),
-          onChanged: (val) {
-            setState(() {
-              _dynamicValues[fieldDef.fieldKey] = val;
-              ctrl.text = val ?? '';
-            });
-          },
-          validator: fieldDef.isRequired
-              ? (v) => (v == null || v.isEmpty)
-                  ? '${fieldDef.fieldLabel} required'
-                  : null
-              : null,
-        ),
-      );
-    } else if (fieldDef.fieldType == 'checkbox') {
-      bool isChecked = _dynamicValues[fieldDef.fieldKey] == true ||
-          ctrl.text.toLowerCase() == 'true';
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 14.0),
-        child: Row(
+  const _SearchDialog({
+    super.key,
+    required this.title,
+    required this.hint,
+    required this.options,
+    required this.alsoMatches,
+    required this.selected,
+  });
+
+  @override
+  State<_SearchDialog<T>> createState() => _SearchDialogState<T>();
+}
+
+class _SearchDialogState<T> extends State<_SearchDialog<T>> {
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  /// Every word typed must appear somewhere in the option or its hidden text
+  List<MapEntry<T, String>> get _matches {
+    final words = _search.text.toLowerCase().split(RegExp(r'\s+'))
+      ..removeWhere((w) => w.isEmpty);
+    return widget.options.entries.where((o) {
+      final text =
+          '${o.value} ${widget.alsoMatches[o.key] ?? ''}'.toLowerCase();
+      return words.every(text.contains);
+    }).toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final matches = _matches;
+    return Dialog(
+      backgroundColor: Colors.white,
+      insetPadding: const EdgeInsets.all(24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 680, maxHeight: 560),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Checkbox(
-              value: isChecked,
-              activeColor: AppColors.navyMid,
-              onChanged: (val) {
-                setState(() {
-                  _dynamicValues[fieldDef.fieldKey] = val;
-                  ctrl.text = val.toString();
-                });
-              },
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 8, 4),
+              child: Row(children: [
+                Expanded(
+                  child: Text(widget.title,
+                      style: GoogleFonts.poppins(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.navyDark)),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: () => Navigator.pop(context),
+                ),
+              ]),
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                fieldDef.fieldLabel,
-                style: GoogleFonts.poppins(
-                    fontSize: 13, color: AppColors.lightText),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+              child: TextField(
+                controller: _search,
+                autofocus: true,
+                onChanged: (_) => setState(() {}),
+                // Enter picks the only match
+                onSubmitted: (_) {
+                  if (matches.length == 1) {
+                    Navigator.pop(context, matches.first.key);
+                  }
+                },
+                style: GoogleFonts.poppins(fontSize: 14),
+                decoration: InputDecoration(
+                  hintText: widget.hint,
+                  prefixIcon: const Icon(Icons.search_rounded,
+                      size: 20, color: AppColors.navyMid),
+                  suffixIcon: _search.text.isEmpty
+                      ? null
+                      : IconButton(
+                          icon: const Icon(Icons.clear_rounded, size: 18),
+                          onPressed: () => setState(_search.clear),
+                        ),
+                  isDense: true,
+                  filled: true,
+                  fillColor: const Color(0xFFF8FAFC),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: const BorderSide(color: AppColors.lightBorder),
+                  ),
+                ),
               ),
+            ),
+            const Divider(height: 1),
+            Flexible(
+              child: matches.isEmpty
+                  ? const Padding(
+                      padding: EdgeInsets.all(32),
+                      child: Icon(Icons.search_off_rounded,
+                          size: 36, color: AppColors.lightSubText),
+                    )
+                  : ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: matches.length,
+                      itemBuilder: (context, i) {
+                        final o = matches[i];
+                        final isSelected = o.key == widget.selected;
+                        return ListTile(
+                          dense: true,
+                          selected: isSelected,
+                          selectedTileColor:
+                              AppColors.navyMid.withOpacity(0.06),
+                          title: Text(o.value,
+                              style: GoogleFonts.poppins(
+                                  fontSize: 13.5,
+                                  color: AppColors.navyDark,
+                                  fontWeight: isSelected
+                                      ? FontWeight.w600
+                                      : FontWeight.w400)),
+                          trailing: isSelected
+                              ? const Icon(Icons.check_circle_rounded,
+                                  size: 18, color: AppColors.successGreen)
+                              : null,
+                          onTap: () => Navigator.pop(context, o.key),
+                        );
+                      },
+                    ),
             ),
           ],
         ),
-      );
-    } else if (fieldDef.fieldType == 'date') {
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 14.0),
-        child: TextFormField(
-          controller: ctrl,
-          decoration: _inputDecoration(
-            label: '${fieldDef.fieldLabel}${fieldDef.isRequired ? ' *' : ''}',
-            icon: Icons.calendar_month_rounded,
-          ),
-          onTap: () async {
-            final dt = await showDatePicker(
-              context: context,
-              initialDate: DateTime.now(),
-              firstDate: DateTime(2000),
-              lastDate: DateTime(2100),
-            );
-            if (dt != null) {
-              ctrl.text = DateFormat('yyyy-MM-dd').format(dt);
-              _dynamicValues[fieldDef.fieldKey] = ctrl.text;
-            }
-          },
-          validator: fieldDef.isRequired
-              ? (v) => (v == null || v.trim().isEmpty)
-                  ? '${fieldDef.fieldLabel} required'
-                  : null
-              : null,
-        ),
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 14.0),
-      child: TextFormField(
-        controller: ctrl,
-        maxLines: fieldDef.fieldType == 'textarea' ? 3 : 1,
-        keyboardType:
-            (fieldDef.fieldType == 'number' || fieldDef.fieldType == 'decimal')
-                ? TextInputType.number
-                : TextInputType.text,
-        decoration: _inputDecoration(
-          label: '$displayLabel${fieldDef.isRequired ? ' *' : ''}',
-          icon: (fieldDef.fieldType == 'number' ||
-                  fieldDef.fieldType == 'decimal')
-              ? Icons.numbers_rounded
-              : Icons.edit_note_rounded,
-        ),
-        onChanged: (val) => _dynamicValues[fieldDef.fieldKey] = val,
-        validator: fieldDef.isRequired
-            ? (v) => (v == null || v.trim().isEmpty)
-                ? '${fieldDef.fieldLabel} required'
-                : null
-            : null,
       ),
-    );
-  }
-
-  InputDecoration _inputDecoration({
-    required String label,
-    required IconData icon,
-    String? hint,
-  }) {
-    return InputDecoration(
-      labelText: label,
-      hintText: hint,
-      prefixIcon: Icon(icon, size: 20, color: AppColors.navyMid),
-      labelStyle:
-          GoogleFonts.poppins(fontSize: 13, color: AppColors.lightSubText),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
-        borderSide: BorderSide(color: AppColors.lightBorder),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
-        borderSide: BorderSide(color: AppColors.lightBorder.withOpacity(0.6)),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
-        borderSide: const BorderSide(color: AppColors.navyMid, width: 1.5),
-      ),
-      filled: true,
-      fillColor: Colors.grey.withOpacity(0.03),
     );
   }
 }

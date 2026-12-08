@@ -1,6 +1,6 @@
 """
 The police "Stolen and Recovered Property" statement: property offences by crime
-head for the previous year, the month, and both years up to that month.
+head for the month and the same month last year, then both years up to that month.
 """
 from collections import defaultdict
 from datetime import date
@@ -225,11 +225,12 @@ def get_stolen_recovered_statement(cases: QuerySet, year: int, month: int) -> Di
     """
     month_end = date(year + month // 12, month % 12 + 1, 1)  # first day after the month
     month_end_py = month_end.replace(year=month_end.year - 1)
+    name = date(year, month, 1).strftime('%b')  # 'Nov'
     periods = [
-        (f'{year - 1}', date(year - 1, 1, 1), date(year, 1, 1)),
-        (f'Month {month:02d}/{year}', date(year, month, 1), month_end),
-        (f'Upto {month:02d}/{year - 1}', date(year - 1, 1, 1), month_end_py),
-        (f'Upto {month:02d}/{year}', date(year, 1, 1), month_end),
+        (f'{name} {year}', date(year, month, 1), month_end),
+        (f'{name} {year - 1}', date(year - 1, month, 1), month_end_py),
+        (f'Upto {name} {year}', date(year, 1, 1), month_end),
+        (f'Upto {name} {year - 1}', date(year - 1, 1, 1), month_end_py),
     ]
 
     words = Q()

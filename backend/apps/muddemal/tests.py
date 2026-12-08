@@ -510,8 +510,9 @@ class MuddemalBackendTests(TestCase):
     def _statement(self, year, month):
         report = get_stolen_recovered_statement(
             CaseRecord.objects.filter(station_name='Statement Station'), year, month)
+        name = date(year, month, 1).strftime('%b')
         self.assertEqual(report['periods'], [
-            f'{year - 1}', f'Month {month:02d}/{year}', f'Upto {month:02d}/{year - 1}', f'Upto {month:02d}/{year}'])
+            f'{name} {year}', f'{name} {year - 1}', f'Upto {name} {year}', f'Upto {name} {year - 1}'])
         return {r['particular']: r['values'] for r in report['rows']}
 
     def _statement_case(self, number, tab, when, accused='Unknown'):
@@ -536,17 +537,18 @@ class MuddemalBackendTests(TestCase):
             property_category=MuddemalPropertyCategory.objects.get(category_code='STOLEN_PROPERTY'),
             total_item_value=Decimal('1000'), property_status='Recovered', recovery_date=date(2026, 4, 10))
 
+        # Periods: Apr 2026, Apr 2025, Upto Apr 2026, Upto Apr 2025
         rows = self._statement(2026, 4)
-        self.assertEqual([v['registered'] for v in rows['Dacoity']], [1, 0, 1, 0])
-        self.assertEqual(rows['Dacoity'][0]['detected_percent'], 100)
-        self.assertEqual([v['registered'] for v in rows['Total H.B.T.']], [0, 2, 0, 2])
-        self.assertEqual(rows['H.B.T. Day'][1]['registered_case_ids'], ['st-2'])
-        self.assertEqual(rows['H.B.T. Night'][1]['registered_case_ids'], ['st-3'])
-        self.assertEqual([v['registered'] for v in rows['M.Vehicle Theft']], [0, 0, 0, 1])
-        self.assertEqual([v['registered'] for v in rows['Total']], [2, 2, 1, 3])
-        # Stolen in 2025, recovered in April 2026
-        self.assertEqual([v['stolen'] for v in rows['Other Theft']], [1000, 0, 0, 0])
-        self.assertEqual([v['recovered'] for v in rows['Other Theft']], [0, 1000, 0, 1000])
+        self.assertEqual([v['registered'] for v in rows['Dacoity']], [0, 0, 0, 1])
+        self.assertEqual(rows['Dacoity'][3]['detected_percent'], 100)
+        self.assertEqual([v['registered'] for v in rows['Total H.B.T.']], [2, 0, 2, 0])
+        self.assertEqual(rows['H.B.T. Day'][0]['registered_case_ids'], ['st-2'])
+        self.assertEqual(rows['H.B.T. Night'][0]['registered_case_ids'], ['st-3'])
+        self.assertEqual([v['registered'] for v in rows['M.Vehicle Theft']], [0, 0, 1, 0])
+        self.assertEqual([v['registered'] for v in rows['Total']], [2, 0, 3, 1])
+        # Stolen in Dec 2025 (in no period), recovered in April 2026
+        self.assertEqual([v['stolen'] for v in rows['Other Theft']], [0, 0, 0, 0])
+        self.assertEqual([v['recovered'] for v in rows['Other Theft']], [1000, 0, 1000, 0])
         self._statement(2026, 12)  # the month's end falls in the next year
 
     def test_09c_statement_reads_the_theft_form(self):
@@ -569,8 +571,84 @@ class MuddemalBackendTests(TestCase):
             for row, text in enumerate(texts):
                 CaseExtraFieldValue.objects.create(case=case, field_def=f, row_no=row, field_value=text)
 
-        month = self._statement(2026, 4)['M.Vehicle Theft'][1]
+        month = self._statement(2026, 4)['M.Vehicle Theft'][0]
         self.assertEqual((month['stolen'], month['recovered'], month['recovered_percent']), (70000, 50000, 71))
+
+    def test_09f_property_form_layout(self):
+        """The app draws the property form from this config: it must save only to real columns."""
+        res = self.client.get('/api/muddemal/configs/')
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        configs = res.data['configs']
+        form = configs['property_form']
+        for key in ('title_add', 'title_edit', 'submit_add', 'submit_edit', 'cancel', 'messages'):
+            self.assertTrue(form.get(key), key)
+
+        columns = {f.name for f in MuddemalProperty._meta.get_fields()}
+        kinds = {'fields', 'category_fields'}
+        types = {'text', 'textarea', 'number', 'decimal', 'date', 'dropdown', 'checkbox', 'register', 'category'}
+        keys = []
+        for section in form['sections']:
+            self.assertIn(section['kind'], kinds)
+            for field in section.get('fields', []):
+                keys.append(field['key'])
+                self.assertIn(field['type'], types, field['key'])
+                if field.get('store') == 'column' and field['type'] not in ('register', 'category'):
+                    self.assertIn(field['key'], columns, field['key'])
+                if field.get('options_source'):
+                    self.assertIn(field['options_source'], configs, field['key'])
+        self.assertEqual(len(keys), len(set(keys)), 'field keys repeat')
+        self.assertIn('category_fields', [s['kind'] for s in form['sections']])
+
+    def test_09g_type_borrows_case_form_list(self):
+        """A type's rules.form_list sends that case form list with its fields."""
+        template = FieldTemplate.objects.create(template_name='Borrowed list test')
+        FieldTemplateField.objects.create(
+            template=template, field_key='bl_props', field_label='Stolen Property',
+            field_type='repeating_group', field_config={'layout': 'by_type', 'type_field': 'bl_type'})
+        for order, (key, ftype) in enumerate([('bl_type', 'dropdown'), ('bl_value', 'number')], 1):
+            FieldTemplateField.objects.create(
+                template=template, field_key=key, field_label=key, field_type=ftype,
+                parent_field_key='bl_props', display_order=order)
+        cat = MuddemalPropertyCategory.objects.create(
+            category_code='BORROWS', category_name='Borrows', applicable_property_rules={'form_list': 'bl_props'})
+
+        res = self.client.get(f'/api/muddemal/categories/{cat.category_code}/fields/')
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        keys = [f['field_key'] for f in res.data['form_list']]
+        self.assertEqual(keys, ['bl_props', 'bl_type', 'bl_value'])
+        self.assertEqual(res.data['form_list'][0]['field_config']['type_field'], 'bl_type')
+
+        # A type without the rule borrows nothing
+        cat.applicable_property_rules = {}
+        cat.save()
+        res = self.client.get(f'/api/muddemal/categories/{cat.category_code}/fields/')
+        self.assertEqual(res.data['form_list'], [])
+
+    def test_09h_form_sections_send_their_case_form_list(self):
+        """A property form section's form_list sends that list with the configs."""
+        template = FieldTemplate.objects.create(template_name='Section list test')
+        FieldTemplateField.objects.create(
+            template=template, field_key='sl_props', field_label='Stolen Property',
+            field_type='repeating_group', field_config={'layout': 'by_type', 'type_field': 'sl_type'})
+        for order, (key, ftype) in enumerate([('sl_type', 'dropdown'), ('sl_value', 'number')], 1):
+            FieldTemplateField.objects.create(
+                template=template, field_key=key, field_label=key, field_type=ftype,
+                parent_field_key='sl_props', display_order=order)
+        config, _ = MuddemalConfig.objects.get_or_create(config_key='property_form', defaults={'config_value': {}})
+        form = dict(config.config_value or {})
+        form['sections'] = [
+            {'key': 'category', 'title': 'Type of Property', 'kind': 'fields', 'fields': [],
+             'form_list': 'sl_props', 'form_list_keys': ['sl_type']},
+            {'key': 'general', 'title': 'General', 'kind': 'fields', 'fields': [], 'form_list': 'sl_props'},
+        ]
+        config.config_value = form
+        config.save()
+
+        res = self.client.get('/api/muddemal/configs/')
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        lists = res.data['configs']['form_lists']
+        self.assertEqual(list(lists), ['sl_props'])
+        self.assertEqual([f['field_key'] for f in lists['sl_props']], ['sl_props', 'sl_type', 'sl_value'])
 
     def test_09d_statement_needs_login(self):
         res = APIClient().get('/api/muddemal/dashboards/stolen-recovered/')
