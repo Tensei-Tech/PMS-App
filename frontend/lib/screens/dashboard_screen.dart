@@ -110,6 +110,7 @@ import '../widgets/view_case_card.dart';
 import 'about_app_screen.dart';
 import 'absconded_hub_screen.dart';
 import 'admin_panel_screen.dart';
+import 'my_station_screen.dart';
 import 'analytics_performance_screen.dart';
 import 'app_settings_screen.dart';
 import 'case_form_screen.dart';
@@ -1789,11 +1790,38 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         AppTheme.fadeSlideRoute(page: const AdminPanelScreen()),
                       ),
                     ),
+                  ] else if (auth.stationName.trim().isNotEmpty) ...[
+                    // Station staff without admin rights: their own
+                    // station's officers and staff.
+                    _drawerItem(
+                      Icons.local_police_rounded,
+                      MenuLocalizations.get(lang, 'myStation'),
+                      () => Navigator.push(
+                        context,
+                        AppTheme.fadeSlideRoute(page: const MyStationScreen()),
+                      ),
+                    ),
                   ],
-                  if (PoliceHierarchyHelper.canSendAlerts(
-                          auth.designation, auth.roleId) ||
-                      PoliceHierarchyHelper.canSendReminders(
-                          auth.designation, auth.roleId)) ...[
+                  // Crime Analytics sits right after the Admin Panel, for
+                  // everyone: station staff see their own station's figures
+                  // (the server sends only those cases).
+                  _drawerItem(
+                    Icons.analytics_rounded,
+                    MenuLocalizations.get(lang, 'crimeAnalytics'),
+                    () => Navigator.push(
+                      context,
+                      AppTheme.fadeSlideRoute(
+                        page: const AnalyticsPerformanceScreen(),
+                      ),
+                    ),
+                  ),
+                  // Station staff (role officer) never send alerts or
+                  // reminders, whatever their rank says.
+                  if (!PoliceHierarchyHelper.isStationStaff(auth.roleId) &&
+                      (PoliceHierarchyHelper.canSendAlerts(
+                              auth.designation, auth.roleId) ||
+                          PoliceHierarchyHelper.canSendReminders(
+                              auth.designation, auth.roleId))) ...[
                     _drawerItem(
                       Icons.campaign_rounded,
                       PoliceHierarchyHelper.isStateSuperAdmin(
@@ -1872,21 +1900,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               )
                             : null,
                         onTap: () => _showStationSwitcher(context, auth),
-                      ),
-                    ),
-                    const Divider(height: 1),
-                  ],
-                  if (SeniorOfficerRoles.canSwitchLocation(auth.designation) ||
-                      auth.isSupervisor ||
-                      auth.isAdmin) ...[
-                    _drawerItem(
-                      Icons.analytics_rounded,
-                      MenuLocalizations.get(lang, 'crimeAnalytics'),
-                      () => Navigator.push(
-                        context,
-                        AppTheme.fadeSlideRoute(
-                          page: const AnalyticsPerformanceScreen(),
-                        ),
                       ),
                     ),
                     const Divider(height: 1),

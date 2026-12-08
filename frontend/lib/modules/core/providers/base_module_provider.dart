@@ -31,7 +31,7 @@ class BaseModuleProvider extends ChangeNotifier {
   // the backend narrows by it, so records are not filtered by station here.
   bool _stationIsOwn = true;
   String _uid = '';
-  CaseVisibilityMode _visibilityMode = CaseVisibilityMode.ownCasesOnly;
+  CaseVisibilityMode _visibilityMode = CaseVisibilityMode.stationWide;
 
   bool _hasFetched = false;
   bool get hasFetched => _hasFetched;

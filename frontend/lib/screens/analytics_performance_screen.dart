@@ -7,12 +7,28 @@ import '../providers/auth_provider.dart';
 import '../services/case_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/app_constants.dart';
+import '../utils/case_visibility.dart';
+import '../utils/police_hierarchy_helper.dart';
 import '../widgets/modern_page_shell.dart';
 import '../widgets/send_reminder_dialog.dart';
 import 'module_record_detail_screen.dart';
 
 class AnalyticsPerformanceScreen extends StatefulWidget {
   const AnalyticsPerformanceScreen({super.key});
+
+  /// Station staff below the station head (role officer) see only their
+  /// own cases here: the ones they created or are the I.O. of. The station
+  /// head and senior officers see every case the server sends.
+  static List<ModuleRecord> casesFor(
+      List<ModuleRecord> records, AuthProvider auth) {
+    if (!PoliceHierarchyHelper.isStationStaff(auth.roleId)) return records;
+    return CaseVisibility.filterRecords(
+      records,
+      uid: auth.uid,
+      officerName: auth.displayName,
+      mode: CaseVisibilityMode.ownCasesOnly,
+    );
+  }
 
   @override
   State<AnalyticsPerformanceScreen> createState() =>
@@ -53,7 +69,8 @@ class _AnalyticsPerformanceScreenState
     setState(() {
       _loading = false;
       _loadFailed = records == null;
-      _records = records ?? const [];
+      _records = AnalyticsPerformanceScreen.casesFor(
+          records ?? const [], context.read<AuthProvider>());
     });
   }
 
@@ -79,8 +96,9 @@ class _AnalyticsPerformanceScreenState
         if (mounted) _load(activeStation);
       });
     }
+    final ownOnly = PoliceHierarchyHelper.isStationStaff(auth.roleId);
     final stationSubtitle =
-        '${auth.designation.toUpperCase()} Executive Monitoring · ${activeStation.isNotEmpty ? activeStation : "City-wide"}';
+        '${auth.designation.toUpperCase()} ${ownOnly ? 'My cases' : 'Executive Monitoring'} · ${activeStation.isNotEmpty ? activeStation : "City-wide"}';
 
     return ModernPageShell(
       title: 'Crime Analytics & Performance',

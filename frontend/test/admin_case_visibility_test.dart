@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:khakhi_diary/modules/core/models/base_record.dart';
 import 'package:khakhi_diary/utils/app_constants.dart';
 import 'package:khakhi_diary/utils/case_visibility.dart';
 
@@ -37,15 +38,49 @@ void main() {
       expect(SeniorOfficerRoles.canSwitchLocation('HC'), isFalse);
     });
 
-    test('a constable still sees only their own cases', () {
-      expect(
-        CaseVisibility.resolveMode(
-          designation: 'PC',
+    test('PC to ASI and PSI to PI see their whole station', () {
+      for (final rank in ['PC', 'NPC', 'HC', 'PN', 'ASI', 'PSI', 'API', 'PI']) {
+        expect(
+          CaseVisibility.resolveMode(
+            designation: rank,
+            stationCaseViewGranted: false,
+            isViewingOtherStation: false,
+          ),
+          CaseVisibilityMode.stationWide,
+          reason: rank,
+        );
+      }
+    });
+
+    ModuleRecord murder(String station) => ModuleRecord(
+          id: '1',
+          moduleKey: 'form_1_5',
+          title: 'Murder',
+          caseNumber: '1/2026',
+          description: '',
+          complainant: '',
+          accused: '',
+          location: '',
+          incidentDate: DateTime(2026, 12, 1),
+          priority: 'High',
+          status: 'Open',
+          assignedOfficer: '',
+          createdBy: 'station-head-uid',
+          stationName: station,
+        );
+
+    test("an HC sees the station head's case of their own station", () {
+      final visible = CaseVisibility.filterRecords(
+        [murder('Kamptee Police Station'), murder('Other Police Station')],
+        uid: 'hc-uid',
+        mode: CaseVisibility.resolveMode(
+          designation: 'HC',
           stationCaseViewGranted: false,
           isViewingOtherStation: false,
         ),
-        CaseVisibilityMode.ownCasesOnly,
+        stationName: 'Kamptee Police Station',
       );
+      expect(visible.map((r) => r.stationName), ['Kamptee Police Station']);
     });
   });
 }

@@ -19,6 +19,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'l10n/app_localizations.dart';
 import 'theme/app_theme.dart';
 import 'utils/app_constants.dart';
+import 'utils/font_preloader.dart';
 import 'utils/pdf_loading_helper.dart';
 import 'utils/notification_service.dart';
 import 'services/fcm_service.dart';
@@ -135,6 +136,10 @@ void main() async {
     debugPrint('[MAIN] Pre-runApp initialization error: $e');
     debugPrint('[MAIN] Stack: $stack');
   }
+
+  // Web: load the Poppins weights before the first frame, so the text does
+  // not redraw (blink) a few seconds after the app opens.
+  if (kIsWeb) await preloadAppFonts();
 
   runApp(
     MultiProvider(
