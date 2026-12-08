@@ -8,17 +8,17 @@ from apps.users.models import OfficerProfile
 
 def district_officer_headers(uid='test-district-officer', state_code='MH'):
     """
-    Headers of a logged-in district-level officer (role granted
-    'district:view_data', so every station is visible). Case endpoints need a
-    login; an X-State-Code header alone is no longer enough.
+    Headers of a logged-in state-level officer, who sees every station of the
+    state (a district admin now sees only their own district's stations).
+    Case endpoints need a login; an X-State-Code header alone is not enough.
     Call inside the state's TenantContext so the profile lands in that schema.
     """
-    role, _ = Role.objects.get_or_create(id='district_admin', defaults={'name': 'District Admin', 'level': 'district'})
-    perm, _ = Permission.objects.get_or_create(id='district:view_data', defaults={'module': 'district'})
+    role, _ = Role.objects.get_or_create(id='state_super_admin', defaults={'name': 'State Admin', 'level': 'state'})
+    perm, _ = Permission.objects.get_or_create(id='state:view_all', defaults={'module': 'state'})
     RolePermission.objects.update_or_create(role=role, permission=perm, defaults={'is_granted': True})
     OfficerProfile.objects.update_or_create(uid=uid, defaults={
         'email': f'{uid}@example.com', 'name': uid, 'station_name': 'District HQ',
-        'role_id': 'district_admin', 'account_status': 'active',
+        'role_id': 'state_super_admin', 'account_status': 'active',
     })
     token = jwt.encode({'uid': uid, 'state_code': state_code, 'user_type': 'officer'},
                        settings.SECRET_KEY, algorithm='HS256')

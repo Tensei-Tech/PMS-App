@@ -59,6 +59,10 @@ class DynamicFormScreen extends StatefulWidget {
   /// form unchanged.
   final bool showSectionNumbers;
 
+  /// Field keys (matched first) or label words to open the form at, e.g.
+  /// the field a case reminder asks the officer to fill.
+  final List<String>? focusFields;
+
   /// Fields per line on a wide section card when [sectionsInDisplayOrder]
   /// draws the cards (A.D. uses 4, like the Common Form). Default 2 keeps
   /// every existing form unchanged.
@@ -78,6 +82,23 @@ class DynamicFormScreen extends StatefulWidget {
   /// case keeps all its data when saved. Null shows the whole form.
   final String? focusSection;
 
+  /// With [sectionTabs]: how many of the first cards make up the
+  /// Registration Info step. A.D. has one registration card (default 1);
+  /// N.C. has three short ones (NC No., Act and Section, Registered Date).
+  final int registrationTabs;
+
+  /// With [sectionColumns] of 3 or more: each field keeps one column's
+  /// width, so a section with one or two short fields (NC No.) does not
+  /// stretch them across the card (N.C.). Default false keeps every
+  /// existing form unchanged.
+  final bool keepFieldColumnWidth;
+
+  /// Fields per line for one card, by its title, in place of
+  /// [sectionColumns] (N.C. Crime Spot: two per line, so Village / Town |
+  /// Area Name, then Address | Occurrence Date & Time). Default empty keeps
+  /// every existing form unchanged.
+  final Map<String, int> sectionColumnsFor;
+
   const DynamicFormScreen({
     super.key,
     this.categoryId,
@@ -94,10 +115,14 @@ class DynamicFormScreen extends StatefulWidget {
     this.sectionsInDisplayOrder = false,
     this.showLoadingSpinner = true,
     this.showSectionNumbers = true,
+    this.focusFields,
     this.sectionColumns = 2,
     this.compactSectionFields = false,
     this.sectionTabs = false,
     this.focusSection,
+    this.registrationTabs = 1,
+    this.keepFieldColumnWidth = false,
+    this.sectionColumnsFor = const {},
   });
 
   @override
@@ -147,6 +172,61 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
   List<List<_SubStep>> _lastSteps = const [];
 
   final Map<int, GlobalKey> _stepTabKeys = {};
+
+  /// [DynamicFormScreen.focusFields] is applied once, on the first build
+  /// that has the form's steps.
+  bool _focusApplied = false;
+
+  /// The first visible form field [DynamicFormScreen.focusFields] names:
+  /// by key (any case), else by a label containing one of the words.
+  DynamicFieldDef? _findFocusField() {
+    final terms = [
+      for (final t in widget.focusFields ?? const <String>[])
+        if (t.trim().isNotEmpty) t.trim().toLowerCase(),
+    ];
+    final fields = [
+      for (final f in _formDef?.fields ?? const <DynamicFieldDef>[])
+        if ((f.section ?? '').isNotEmpty && _isFieldVisible(f)) f,
+    ];
+    for (final t in terms) {
+      for (final f in fields) {
+        if (f.fieldKey.toLowerCase() == t) return f;
+      }
+    }
+    for (final t in terms) {
+      for (final f in fields) {
+        if (f.fieldLabel.toLowerCase().contains(t)) return f;
+      }
+    }
+    return null;
+  }
+
+  /// Open the step / sub-step holding the focus field and name it.
+  void _jumpToFocusField() {
+    if (!mounted) return;
+    final field = _findFocusField();
+    final sec = field?.section;
+    if (field == null || sec == null) return;
+    for (var i = 0; i < _lastSteps.length; i++) {
+      final j = _lastSteps[i].indexWhere((x) => x.keys.contains(sec));
+      if (j >= 0) {
+        _goTo(i, j);
+        break;
+      }
+    }
+    if (_collapsedReadOnlySections.remove(sec) || _readOnlyAllCollapsed) {
+      setState(() => _readOnlyAllCollapsed = false);
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Please fill: ${field.fieldLabel} ($sec)',
+          style: GoogleFonts.poppins(),
+        ),
+        backgroundColor: AppColors.navyMid,
+      ),
+    );
+  }
 
   void _goTo(int step, int sub) {
     setState(() {
@@ -322,11 +402,16 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
           .fetchOptions('/api/options/surety_relations/');
       final yesNo =
           await DynamicOptionsService().fetchOptions('/api/options/yes_no/');
+      final victimRelations = await DynamicOptionsService()
+          .fetchOptions('/api/options/victim_accused_relations/');
       if (mounted) {
         setState(() {
           if (opts.isNotEmpty) _genderOptions = opts;
           if (relations.isNotEmpty) _suretyRelationChoices = relations;
           if (yesNo.isNotEmpty) _yesNoOptions = yesNo;
+          if (victimRelations.isNotEmpty) {
+            _victimRelationOptions = victimRelations;
+          }
         });
       }
     } catch (_) {}
@@ -336,6 +421,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
 
   /// Yes / No answers from the database (/api/options/yes_no/), first = Yes
   List<String> _yesNoOptions = [];
+
+  /// Accused's relation to the victim (/api/options/victim_accused_relations/)
+  List<String> _victimRelationOptions = [];
 
   final bool _hideEmptyInViewMode = true;
   List<String> _designationOptions = [];
@@ -605,6 +693,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
               'address': item['address']?.toString() ?? '',
               'medical': item['medical']?.toString() ?? '',
               'medical_date': item['medical_date']?.toString() ?? '',
+              'relation': item['relation']?.toString() ?? '',
+              'relation_other': item['relation_other']?.toString() ?? '',
               'role': 'accused',
             });
           }
@@ -641,6 +731,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
               'address': p['address']?.toString() ?? '',
               'medical': p['medical']?.toString() ?? '',
               'medical_date': p['medical_date']?.toString() ?? '',
+              'relation': p['relation']?.toString() ?? '',
+              'relation_other': p['relation_other']?.toString() ?? '',
               'role': 'accused',
             });
           }
@@ -2906,80 +2998,42 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
           ],
         ),
         actions: [
-          if (widget.existingRecord != null) ...[
-            if (widget.readOnly)
-              FilledButton.icon(
-                onPressed: () {
-                  Navigator.pushReplacement(
-                    context,
-                    AppTheme.fadeSlideRoute(
-                      page: DynamicFormScreen(
-                        categoryId: widget.categoryId,
-                        moduleLabel: widget.moduleLabel,
-                        moduleKey: widget.moduleKey,
-                        subCategory: widget.subCategory,
-                        existingRecord: widget.existingRecord,
-                        readOnly: false,
-                      ),
+          if (widget.existingRecord != null && widget.readOnly) ...[
+            FilledButton.icon(
+              onPressed: () {
+                Navigator.pushReplacement(
+                  context,
+                  AppTheme.fadeSlideRoute(
+                    page: DynamicFormScreen(
+                      categoryId: widget.categoryId,
+                      moduleLabel: widget.moduleLabel,
+                      moduleKey: widget.moduleKey,
+                      subCategory: widget.subCategory,
+                      existingRecord: widget.existingRecord,
+                      readOnly: false,
                     ),
-                  );
-                },
-                icon: const Icon(Icons.edit_note_rounded,
-                    size: 16, color: Colors.white),
-                label: Text(
-                  'Edit',
-                  style: GoogleFonts.poppins(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white,
                   ),
-                ),
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.navyMid,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
-              )
-            else
-              OutlinedButton.icon(
-                onPressed: () {
-                  Navigator.pushReplacement(
-                    context,
-                    AppTheme.fadeSlideRoute(
-                      page: DynamicFormScreen(
-                        categoryId: widget.categoryId,
-                        moduleLabel: widget.moduleLabel,
-                        moduleKey: widget.moduleKey,
-                        subCategory: widget.subCategory,
-                        existingRecord: widget.existingRecord,
-                        readOnly: true,
-                      ),
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.visibility_outlined,
-                    size: 16, color: AppColors.navyMid),
-                label: Text(
-                  'View Entered Only',
-                  style: GoogleFonts.poppins(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.navyMid,
-                  ),
-                ),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.navyMid,
-                  side: const BorderSide(color: AppColors.navyMid),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
+                );
+              },
+              icon: const Icon(Icons.edit_note_rounded,
+                  size: 16, color: Colors.white),
+              label: Text(
+                'Edit',
+                style: GoogleFonts.poppins(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
                 ),
               ),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.navyMid,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+            ),
             const SizedBox(width: 8),
           ],
           Container(
@@ -3612,6 +3666,13 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
 
   bool _isDynamicSectionEmpty(List<DynamicFieldDef> secFields) {
     for (final f in secFields) {
+      // A view of a list (Post Mortem, FSL / CA) has no value of its own: it
+      // shows its source list's rows
+      if (f.fieldConfig?['layout'] == 'part_of') {
+        final rows = _values[f.fieldConfig?['source']];
+        if (rows is List && rows.isNotEmpty) return false;
+        continue;
+      }
       final ctrl = _controllers[f.fieldKey];
       if (ctrl != null) {
         final txt = ctrl.text.trim();
@@ -3852,8 +3913,10 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             copyOnTickRules: _copyOnTickRules,
             fieldMaxLengths: widget.fieldMaxLengths,
             allFormFields: fields,
-            columns: widget.sectionColumns,
+            columns:
+                widget.sectionColumnsFor[entry.key] ?? widget.sectionColumns,
             dense: widget.compactSectionFields,
+            keepColumnWidth: widget.keepFieldColumnWidth,
           ),
         );
         tabSubs.add(_SubStep(
@@ -4043,10 +4106,17 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             fieldMaxLengths: widget.fieldMaxLengths,
             allFormFields: fields,
             // Post-Mortem & FSL: two tick boxes (with their dates) per line;
-            // Vehicle Theft: three fields per line (nine in three rows)
+            // Vehicle Theft: three fields per line (nine in three rows);
+            // CAW Victims: five (Name, Age, Gender, Religion, Caste)
             columns: lower.contains('post-mortem')
                 ? 2
-                : (lower == 'vehicle theft' ? 3 : 4),
+                : switch (lower) {
+                    'vehicle theft' => 3,
+                    'caw - victims' => 5,
+                    _ => 4,
+                  },
+            dense: lower == 'caw - victims' ||
+                lower == 'caw - medical & statements',
           ),
         ));
       }
@@ -4064,6 +4134,13 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             ? _sectionTabSteps(tabSubs)
             : _commonFormSteps(byKey, extraCards, isWideLayout);
     _lastSteps = steps;
+    if (!_focusApplied &&
+        (widget.focusFields?.isNotEmpty ?? false) &&
+        _formDef != null &&
+        steps.any((s) => s.isNotEmpty)) {
+      _focusApplied = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToFocusField());
+    }
     final shownSteps = [
       for (var i = 0; i < steps.length; i++)
         if (steps[i].isNotEmpty) i,
@@ -4375,11 +4452,14 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       ['Scrutiny', 'Court Filing and Final Summary'],
     ];
 
-    // Extra sections drawn right after Complainant (Murder's deceased, post-
-    // mortem and panchnama), in this order; the other extra sections stay
-    // at the end of step 2
+    // Extra sections drawn right after Complainant (injured, deceased, post-
+    // mortem, FSL and Murder's panchnama), in this order; the other extra
+    // sections stay at the end of step 2
     const afterComplainant = [
+      'Injured Details',
       'Deceased Details',
+      'Post Mortem',
+      'FSL / CA',
       'Post-Mortem & FSL',
       'Inquest & Exhumation Panchnama',
     ];
@@ -5708,7 +5788,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      subs[j].title,
+                      folderTabLabel(subs[j].title),
                       style: GoogleFonts.poppins(
                         fontSize: 12.5,
                         fontWeight:
@@ -5848,18 +5928,20 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       ? 'Registration Info'
       : _stepHints[step];
 
-  /// sectionTabs (A.D.): the cards as tabs under the three steps. The first
-  /// card (registration) is step 1, summary / scrutiny / court cards step 3,
-  /// the rest (deceased, inquiry) step 2.
+  /// sectionTabs (A.D., N.C.): the cards as tabs under the three steps. The
+  /// first [DynamicFormScreen.registrationTabs] cards (registration) are
+  /// step 1, summary / scrutiny / court cards step 3, the rest (deceased,
+  /// inquiry) step 2.
   List<List<_SubStep>> _sectionTabSteps(List<_SubStep> subs) {
     final steps = [<_SubStep>[], <_SubStep>[], <_SubStep>[]];
+    final firstStep = widget.registrationTabs < 1 ? 1 : widget.registrationTabs;
     for (var i = 0; i < subs.length; i++) {
       final name = [subs[i].title, ...subs[i].keys].join(' ').toLowerCase();
       final closing = name.contains('summary') ||
           name.contains('scrutiny') ||
           name.contains('court') ||
           name.contains('disposal');
-      steps[i == 0 ? 0 : (closing ? 2 : 1)].add(subs[i]);
+      steps[i < firstStep ? 0 : (closing ? 2 : 1)].add(subs[i]);
     }
     return steps;
   }
@@ -7076,6 +7158,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
               genderOptions: _genderOptions,
               showMedical: true,
               yesNoOptions: _yesNoOptions,
+              relationOptions: _victimRelationOptions,
               key: ObjectKey(item),
               index: idx,
               roleTitle: 'Accused',
@@ -10149,6 +10232,10 @@ class _InlinePersonCard extends StatefulWidget {
   final bool showMedical;
   final List<String> yesNoOptions;
 
+  /// Relation to Victim choices (/api/options/victim_accused_relations/);
+  /// empty hides the box. "Other" asks for the relation in words.
+  final List<String> relationOptions;
+
   const _InlinePersonCard({
     super.key,
     required this.index,
@@ -10163,6 +10250,7 @@ class _InlinePersonCard extends StatefulWidget {
     this.genderOptions = const [],
     this.showMedical = false,
     this.yesNoOptions = const [],
+    this.relationOptions = const [],
   });
 
   @override
@@ -10180,8 +10268,10 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
   late final TextEditingController _casteCtrl;
   late final TextEditingController _addressCtrl;
   late final TextEditingController _medicalDateCtrl;
+  late final TextEditingController _relationOtherCtrl;
   String _selectedGender = '';
   String _medical = '';
+  String _relation = '';
   bool _isCollapsed = false;
   bool get _collapsed => widget.collapsed ?? _isCollapsed;
 
@@ -10211,6 +10301,11 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
     final g = widget.data['gender']?.toString();
     _selectedGender = g ?? '';
     _medical = widget.data['medical']?.toString() ?? '';
+    _relation = widget.data['relation']?.toString() ?? '';
+    _relationOtherCtrl = TextEditingController(
+        text: widget.data['relation_other']?.toString() ?? '');
+    _relationOtherCtrl
+        .addListener(() => _sync('relation_other', _relationOtherCtrl.text));
     _medicalDateCtrl = TextEditingController(
         text: _displayDate(widget.data['medical_date']?.toString() ?? ''));
 
@@ -10237,6 +10332,8 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
 
   bool get _medicalDone =>
       widget.yesNoOptions.isNotEmpty && _medical == widget.yesNoOptions.first;
+
+  bool get _relationIsOther => _relation.trim().toLowerCase() == 'other';
 
   void _sync(String key, String val) {
     widget.data[key] = val;
@@ -10277,6 +10374,7 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
     _casteCtrl.dispose();
     _addressCtrl.dispose();
     _medicalDateCtrl.dispose();
+    _relationOtherCtrl.dispose();
     super.dispose();
   }
 
@@ -10515,6 +10613,41 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
                 _sync('medical', val);
                 // The date belongs to a done medical only
                 if (!_medicalDone) _medicalDateCtrl.clear();
+              },
+        decoration: _inputDeco('Select'),
+        icon: const Icon(Icons.keyboard_arrow_down_rounded,
+            color: AppColors.navyMid, size: 20),
+        dropdownColor: Colors.white,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+      ),
+    );
+  }
+
+  Widget _buildRelationField() {
+    final options = widget.relationOptions;
+    return _labeled(
+      'Relation to Victim',
+      DropdownButtonFormField<String>(
+        key: ValueKey('relation_${options.length}'),
+        initialValue: options.contains(_relation) ? _relation : null,
+        isExpanded: true,
+        items: options
+            .map((o) => DropdownMenuItem(
+                  value: o,
+                  child: Text(o,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.poppins(
+                          fontSize: 13, color: AppColors.lightText)),
+                ))
+            .toList(),
+        onChanged: widget.readOnly
+            ? null
+            : (val) {
+                if (val == null) return;
+                setState(() => _relation = val);
+                _sync('relation', val);
+                // The words belong to "Other" only
+                if (!_relationIsOther) _relationOtherCtrl.clear();
               },
         decoration: _inputDeco('Select'),
         icon: const Icon(Icons.keyboard_arrow_down_rounded,
@@ -10822,12 +10955,26 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
                   maxLines: 3,
                   minLines: 1,
                 );
-                final medicalFlds = widget.showMedical
+                // Relation to Victim (and its Other box) come before
+                // Medical, on the last line with Address
+                final relationFlds = widget.relationOptions.isNotEmpty
                     ? [
-                        _buildMedicalField(),
-                        if (_medicalDone) _buildMedicalDateField(),
+                        _buildRelationField(),
+                        if (_relationIsOther)
+                          _buildField(
+                            label: 'Other Relation (type)',
+                            controller: _relationOtherCtrl,
+                            hint: 'Enter Relation',
+                          ),
                       ]
                     : const <Widget>[];
+                final medicalFlds = [
+                  ...relationFlds,
+                  if (widget.showMedical) ...[
+                    _buildMedicalField(),
+                    if (_medicalDone) _buildMedicalDateField(),
+                  ],
+                ];
 
                 final entries = <MapEntry<Widget, bool>>[
                   MapEntry(nameFld, _nameCtrl.text.trim().isNotEmpty),
@@ -10839,10 +10986,16 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
                   MapEntry(panFld, _panCtrl.text.trim().isNotEmpty),
                   MapEntry(relFld, _religionCtrl.text.trim().isNotEmpty),
                   MapEntry(casteFld, _casteCtrl.text.trim().isNotEmpty),
-                  if (medicalFlds.isNotEmpty)
-                    MapEntry(medicalFlds.first, _medical.trim().isNotEmpty),
-                  if (medicalFlds.length > 1)
-                    MapEntry(medicalFlds[1],
+                  if (relationFlds.isNotEmpty)
+                    MapEntry(relationFlds.first, _relation.trim().isNotEmpty),
+                  if (relationFlds.length > 1)
+                    MapEntry(relationFlds[1],
+                        _relationOtherCtrl.text.trim().isNotEmpty),
+                  if (widget.showMedical)
+                    MapEntry(medicalFlds[relationFlds.length],
+                        _medical.trim().isNotEmpty),
+                  if (widget.showMedical && _medicalDone)
+                    MapEntry(medicalFlds.last,
                         _medicalDateCtrl.text.trim().isNotEmpty),
                   MapEntry(addrFld, _addressCtrl.text.trim().isNotEmpty),
                 ];
@@ -13082,6 +13235,11 @@ class _CustodyAccusedCardState extends State<_CustodyAccusedCard> {
     );
   }
 }
+
+/// A section's folder-tab text: "CAW - Victim Details" shows as
+/// "Victim Details" (the section name itself is kept for saving and errors).
+String folderTabLabel(String title) =>
+    title.replaceFirst(RegExp(r'^\s*CAW\s*-\s*', caseSensitive: false), '');
 
 /// One numbered sub-step of the common form (e.g. 1.2 Acts & Sections).
 class _SubStep {

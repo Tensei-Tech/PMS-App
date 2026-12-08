@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import 'package:provider/provider.dart';
+import '../../providers/auth_provider.dart';
+import '../../utils/police_rbac_helper.dart';
 import '../../services/rti_service.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/translation_helper.dart';
@@ -61,6 +64,12 @@ class RTIHubScreen extends StatefulWidget {
 
 class _RTIHubScreenState extends State<RTIHubScreen>
     with SingleTickerProviderStateMixin {
+  /// Edit shows only on records the signed-in officer created.
+  bool _isOwn(Map<String, dynamic> item) => PoliceRbacHelper.isCreatedBy(
+        item['created_by']?.toString(),
+        Provider.of<AuthProvider>(context, listen: false),
+      );
+
   final RtiService _rtiService = RtiService();
   late TabController _tabController;
 
@@ -1152,13 +1161,14 @@ class _RTIHubScreenState extends State<RTIHubScreen>
             ),
             const SizedBox(width: 6),
           ],
-          _buildLabeledActionButton(
-            context: context,
-            icon: Icons.edit_outlined,
-            label: editLabel,
-            color: AppColors.navyDark,
-            onTap: () => _openEditModal(rtiId),
-          ),
+          if (_isOwn(item))
+            _buildLabeledActionButton(
+              context: context,
+              icon: Icons.edit_outlined,
+              label: editLabel,
+              color: AppColors.navyDark,
+              onTap: () => _openEditModal(rtiId),
+            ),
           const SizedBox(width: 6),
           _buildLabeledActionButton(
             context: context,

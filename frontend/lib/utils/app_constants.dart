@@ -18,7 +18,6 @@ class AppRoutes {
   static const String transferRequest = '/transfer/request';
   static const String pendingTransfers = '/transfer/pending';
   static const String transferStatus = '/transfer/status';
-  static const String stationAccessGrants = '/station/access-grants';
   static const String standaloneCategories = '/standalone-categories';
 }
 
@@ -215,6 +214,7 @@ class SeniorOfficerRoles {
     'ACP',
     'SP',
     'Addl. SP',
+    'SP/Addl. SP',
     'Dy. SP',
     'ASP',
   ];
@@ -233,31 +233,40 @@ class SeniorOfficerRoles {
   static const List<String> spLevelDesignations = [
     'SP',
     'Addl. SP',
+    'SP/Addl. SP',
     'Dy. SP',
     'ASP',
   ];
 
   /// Returns true if [designation] is a senior role that can switch locations.
   /// Comparison is case-insensitive and trimmed.
-  static bool canSwitchLocation(String? designation) {
+  static bool canSwitchLocation(String? designation) =>
+      _inList(designation, multiLocationDesignations);
+
+  /// A designation compared without case, spaces or dots, so 'Jt.CP',
+  /// 'JT. CP' and 'jt cp' are the same rank.
+  static String _key(String value) =>
+      value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+
+  static bool _inList(String? designation, List<String> list) {
     if (designation == null || designation.trim().isEmpty) return false;
-    final d = designation.trim().toLowerCase();
-    return multiLocationDesignations.any((r) => r.toLowerCase() == d);
+    final d = _key(designation);
+    return list.any((r) => _key(r) == d);
   }
 
   /// Returns true if [designation] is a CP-level (city-level) role.
-  static bool isCpLevel(String? designation) {
-    if (designation == null || designation.trim().isEmpty) return false;
-    final d = designation.trim().toLowerCase();
-    return cpLevelDesignations.any((r) => r.toLowerCase() == d);
-  }
+  static bool isCpLevel(String? designation) =>
+      _inList(designation, cpLevelDesignations);
 
   /// Returns true if [designation] is an SP-level (rural / district) role.
-  static bool isSpLevel(String? designation) {
-    if (designation == null || designation.trim().isEmpty) return false;
-    final d = designation.trim().toLowerCase();
-    return spLevelDesignations.any((r) => r.toLowerCase() == d);
-  }
+  static bool isSpLevel(String? designation) =>
+      _inList(designation, spLevelDesignations);
+
+  /// Whether the sidebar shows "Switch Policestation": only CP- and
+  /// SP-level officers, who look after many stations. Station-level ranks
+  /// (PSI, API, PI, Sr. PI) work in their own station and do not get it.
+  static bool showsStationSwitcher(String? designation) =>
+      isCpLevel(designation) || isSpLevel(designation);
 
   /// Police unit type implied by a senior rank, or null for junior/shared ranks.
   ///
@@ -759,9 +768,4 @@ class TransferRequestRoles {
     }
     return false;
   }
-
-  /// PI/API or senior officer can assign floating users to a station.
-  static bool canAssignOfficers(String? designation) =>
-      isPiOrApi(designation) ||
-      SeniorOfficerRoles.canSwitchLocation(designation);
 }

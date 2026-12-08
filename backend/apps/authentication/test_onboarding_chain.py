@@ -16,6 +16,15 @@ from apps.authentication.test_security_holes import SecurityTestBase, _officer, 
 from apps.users.models import OfficerProfile
 
 
+# A designation each admin role may hold (PI fits station heads and officers;
+# PI, API and PSI are on both the city and the district lists).
+_DEFAULT_DESIGNATION = {
+    'district_admin': 'SP/Addl. SP',
+    'city_admin': 'CP',
+    'division_admin': 'SDPO',
+}
+
+
 class OnboardingChainTests(SecurityTestBase):
     def setUp(self):
         super().setUp()
@@ -30,9 +39,9 @@ class OnboardingChainTests(SecurityTestBase):
 
     def _onboard(self, caller, **body):
         email = f'n-{uuid.uuid4().hex[:6]}@mh.gov.in'
-        # PI is on both the district and the city designation lists.
         payload = {'email': email, 'password': 'Admin@123', 'full_name': 'New Admin',
-                   'state_code': 'MH', 'district': 'Ahilyanagar', 'designation': 'PI'}
+                   'state_code': 'MH', 'district': 'Ahilyanagar',
+                   'designation': _DEFAULT_DESIGNATION.get(body.get('role_id'), 'PI')}
         if body.get('role_id') == 'division_admin':
             # A division is a group of two or more police stations.
             payload['division_stations'] = [f'{uuid.uuid4().hex[:6]} Police Station' for _ in range(2)]
@@ -55,9 +64,9 @@ class OnboardingChainTests(SecurityTestBase):
 
     def test_every_account_an_admin_creates_waits_in_pending(self):
         made = [
-            self._onboard(self.state_admin, role_id='district_admin'),
+            self._onboard(self.state_admin, role_id='district_admin', designation='SP'),
             self._onboard(self.state_admin, role_id='city_admin', district='Pune City', designation='CP'),
-            self._onboard(self.state_admin, role_id='division_admin', zone='Shirdi Sub-Division'),
+            self._onboard(self.state_admin, role_id='division_admin', zone='Shirdi Sub-Division', designation='SDPO'),
             self._onboard(self.state_admin, role_id='station_head', station_name='Shirdi Police Station'),
         ]
         self.assertEqual({self._status(a) for a in made}, {'pending_approval'})
@@ -125,7 +134,7 @@ class OnboardingChainTests(SecurityTestBase):
         division = self._onboard(self.city_admin, role_id='division_admin', district='Pune City',
                                  division_name='Zone 1', designation='DCP')
         head = self._onboard(self.city_admin, role_id='station_head', district='Pune City',
-                             station_name='Shivajinagar Police Station', designation='Jt. CP')
+                             station_name='Shivajinagar Police Station', designation='PI')
         for account in (division, head):
             self.assertTrue(self._sees(self.city_admin, account))
             self.assertTrue(self._sees(self.state_admin, account))
@@ -142,7 +151,8 @@ class OnboardingChainTests(SecurityTestBase):
 
     def _refused(self, caller, **body):
         payload = {'email': f'x-{uuid.uuid4().hex[:6]}@mh.gov.in', 'password': 'Admin@123',
-                   'full_name': 'X', 'state_code': 'MH', 'district': 'Ahilyanagar', 'designation': 'PI'}
+                   'full_name': 'X', 'state_code': 'MH', 'district': 'Ahilyanagar',
+                   'designation': _DEFAULT_DESIGNATION.get(body.get('role_id'), 'PI')}
         payload.update(body)
         response = self.client.post('/api/auth/register/', payload, format='json', **_officer_headers(caller))
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN, response.data)
@@ -184,8 +194,10 @@ class OnboardingChainTests(SecurityTestBase):
     def test_station_head_creates_only_inside_their_station(self):
         head = _officer('station_head', station='Shirdi Police Station', district='Ahilyanagar',
                         division='Shirdi Sub-Division')
-        self._onboard(head, role_id='officer', station_name='Shirdi Police Station')
-        self._refused(head, role_id='officer', station_name='Rahata Police Station')
+        # A Station Head creates ASI / HC / NPC / PC ranks (see
+        # test_station_creates_officers)
+        self._onboard(head, role_id='officer', station_name='Shirdi Police Station', designation='PC')
+        self._refused(head, role_id='officer', station_name='Rahata Police Station', designation='PC')
 
     def test_state_admin_creates_only_in_their_state(self):
         self.assertIn('state', self._refused(self.state_admin, role_id='district_admin', state_code='GJ',
@@ -203,13 +215,22 @@ class OnboardingChainTests(SecurityTestBase):
         }, format='json', **_officer_headers(self.state_admin))
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn('City Admin', response.data['error'])
+        # A City Admin is a CP, a Jt.CP or an Addl. CP only: a DCP is refused.
+        response = self.client.post('/api/auth/register/', {
+            'email': 'dcp-city@mh.gov.in', 'password': 'Admin@123', 'full_name': 'DCP', 'state_code': 'MH',
+            'role_id': 'city_admin', 'district': 'Pune City', 'designation': 'DCP',
+        }, format='json', **_officer_headers(self.state_admin))
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('CP, Jt.CP, Addl. CP', response.data['error'])
 
     def test_city_admin_onboards_only_city_ranks(self):
         response = self.client.post('/api/auth/register/', {
-            'email': 'dysp@mh.gov.in', 'password': 'Admin@123', 'full_name': 'DySP', 'state_code': 'MH',
-            'role_id': 'division_admin', 'district': 'Pune City', 'division_name': 'Zone 2', 'designation': 'DySP',
+            # An SDPO is a district rank: a city admin cannot make one a Division Admin.
+            'email': 'sdpo@mh.gov.in', 'password': 'Admin@123', 'full_name': 'SDPO', 'state_code': 'MH',
+            'role_id': 'division_admin', 'district': 'Pune City', 'division_name': 'Zone 2', 'designation': 'SDPO',
         }, format='json', **_officer_headers(self.city_admin))
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('Under a City Admin', response.data['error'])
 
     def test_district_admin_and_their_admins_hold_district_designations(self):
         response = self.client.post('/api/auth/register/', {
@@ -218,6 +239,15 @@ class OnboardingChainTests(SecurityTestBase):
         }, format='json', **_officer_headers(self.state_admin))
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn('District Admin', response.data['error'])
+        # A District Admin is an SP or an Addl. SP only: a DIG is refused.
+        response = self.client.post('/api/auth/register/', {
+            'email': 'dig-dist@mh.gov.in', 'password': 'Admin@123', 'full_name': 'DIG', 'state_code': 'MH',
+            'role_id': 'district_admin', 'district': 'Ahilyanagar', 'designation': 'DIG',
+        }, format='json', **_officer_headers(self.state_admin))
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('SP/Addl. SP', response.data['error'])
+        # The app's one option, and either rank on its own, all pass.
+        self._onboard(self.state_admin, role_id='district_admin', designation='SP/Addl. SP')
         self._onboard(self.state_admin, role_id='district_admin', designation='Addl.SP')
         response = self.client.post('/api/auth/register/', {
             'email': 'acp-div@mh.gov.in', 'password': 'Admin@123', 'full_name': 'ACP', 'state_code': 'MH',
@@ -229,16 +259,31 @@ class OnboardingChainTests(SecurityTestBase):
                       designation='SDPO')
 
     def test_division_admin_holds_a_city_or_district_designation(self):
-        for rank in ('ACP', 'SDPO'):  # one from each list
+        for rank in ('DCP', 'ACP', 'SDPO'):
             self._onboard(self.state_admin, role_id='division_admin', division_name=f'{rank} Sub-Division',
                           designation=rank)
-        response = self.client.post('/api/auth/register/', {
-            'email': 'dysp-div@mh.gov.in', 'password': 'Admin@123', 'full_name': 'DySP', 'state_code': 'MH',
-            'role_id': 'division_admin', 'district': 'Ahilyanagar', 'division_name': 'Other Sub-Division',
-            'designation': 'DySP',
-        }, format='json', **_officer_headers(self.state_admin))
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertIn('Division Admin', response.data['error'])
+        # Only DCP, ACP or SDPO: a DySP or a PI is refused.
+        for rank in ('DySP', 'PI'):
+            response = self.client.post('/api/auth/register/', {
+                'email': f'{rank.lower()}-div@mh.gov.in', 'password': 'Admin@123', 'full_name': rank,
+                'state_code': 'MH', 'role_id': 'division_admin', 'district': 'Ahilyanagar',
+                'division_name': 'Other Sub-Division', 'designation': rank,
+            }, format='json', **_officer_headers(self.state_admin))
+            self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+            self.assertIn('DCP, ACP, SDPO', response.data['error'])
+
+    def test_station_head_is_a_pi_api_or_psi(self):
+        for rank in ('PI', 'API', 'PSI'):
+            self._onboard(self.state_admin, role_id='station_head', station_name=f'{rank} Police Station',
+                          designation=rank)
+        for rank in ('SI', 'SHO'):
+            response = self.client.post('/api/auth/register/', {
+                'email': f'{rank.lower()}-head@mh.gov.in', 'password': 'Admin@123', 'full_name': rank,
+                'state_code': 'MH', 'role_id': 'station_head', 'district': 'Ahilyanagar',
+                'station_name': 'Other Police Station', 'designation': rank,
+            }, format='json', **_officer_headers(self.state_admin))
+            self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+            self.assertIn('PI, API, PSI', response.data['error'])
 
     def test_hierarchy_directory_lists_city_admins_under_cities(self):
         self.city_admin.designation = 'ACP'  # a division-like rank must not move them under Divisions

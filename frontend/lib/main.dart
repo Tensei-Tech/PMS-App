@@ -33,7 +33,6 @@ import 'screens/profile_screen.dart';
 import 'screens/transfer_request_screen.dart';
 import 'screens/transfer_status_screen.dart';
 import 'screens/pending_transfers_screen.dart';
-import 'screens/station_access_grants_screen.dart';
 import 'screens/login_security_screen.dart';
 import 'screens/app_settings_screen.dart';
 import 'screens/classification_list_screen.dart';
@@ -262,7 +261,6 @@ class _PoliceMgmtAppState extends State<PoliceMgmtApp>
         AppRoutes.transferRequest: (_) => const TransferRequestScreen(),
         AppRoutes.pendingTransfers: (_) => const PendingTransfersScreen(),
         AppRoutes.transferStatus: (_) => const TransferStatusScreen(),
-        AppRoutes.stationAccessGrants: (_) => const StationAccessGrantsScreen(),
         AppRoutes.loginSecurity: (_) => const LoginSecurityScreen(),
         AppRoutes.appSettings: (_) => const AppSettingsScreen(),
         AppRoutes.standaloneCategories: (_) =>

@@ -54,12 +54,6 @@ class FirestoreService {
   }) =>
       _broadcastStream(const <ModuleRecord>[]);
 
-  Stream<List<ModuleRecord>> getRecentCasesStream(
-    int limit,
-    String stationId,
-  ) =>
-      _broadcastStream(const <ModuleRecord>[]);
-
   Stream<List<ModuleRecord>> getStationCasesStream(String stationId) =>
       _broadcastStream(const <ModuleRecord>[]);
 
@@ -75,15 +69,6 @@ class FirestoreService {
   Future<void> saveFir(Map<String, dynamic> firData) async {}
 
   Future<void> saveWanted(Map<String, dynamic> wantedData) async {}
-
-  Future<UserModel?> findFloatingUserByEmailOrPhone(String query) async => null;
-
-  Future<void> assignFloatingUserToStation({
-    required String uid,
-    required String stationName,
-    required String district,
-    required String stationAddress,
-  }) async {}
 
   Future<List<UserModel>> getUsersAtStation(String stationName) async => [];
 

@@ -134,20 +134,26 @@ class CaseService {
     });
   }
 
-  /// Fetch all cases for an entire station from Django backend (for dashboard stats)
-  Future<List<ModuleRecord>> fetchStationCases(String stationId) async {
-    if (stationId.trim().isEmpty) return [];
-
+  /// The latest cases of every type, newest first (dashboard Recent Cases).
+  /// [stationId] is the officer's station, or 'ALL' for every station the
+  /// server lets them see. Null when they could not be loaded.
+  Future<List<ModuleRecord>?> fetchRecentCases(
+    String stationId, {
+    int limit = 100,
+  }) async {
     final token = await _api.getAuthToken();
     if (token == null || token.isEmpty || _api.isTokenExpired(token)) {
-      return [];
+      return null;
     }
 
     return _gate.run(() async {
       try {
         final response = await _api.get(
           ApiConfig.cases,
-          queryParameters: {'station_name': stationId.trim()},
+          queryParameters: {
+            'station_name': stationId.trim(),
+            'page_size': '$limit',
+          },
         );
 
         if (response.isSuccess) {
@@ -170,10 +176,10 @@ class CaseService {
         }
       } catch (e) {
         if (kDebugMode) {
-          debugPrint('[CaseService] fetchStationCases exception: $e');
+          debugPrint('[CaseService] fetchRecentCases exception: $e');
         }
       }
-      return [];
+      return null;
     });
   }
 

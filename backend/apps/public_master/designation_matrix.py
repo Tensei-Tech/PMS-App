@@ -44,6 +44,8 @@ SPELLINGS = {
     'Addl.CP': 'Add.CP',
     'Dy. SP': 'DySP',
     'Station Head': 'SHO',
+    'SP/Addl. SP': 'SP',
+    'SP/Addl.SP': 'SP',
 }
 
 
@@ -108,10 +110,21 @@ def is_city_designation(value):
     return _designation_key(value) in _CITY_KEYS
 
 
+# A City Admin account itself is held by a CP, a Jt.CP or an Addl. CP only.
+CITY_ADMIN_DESIGNATIONS = ('CP', 'Jt.CP', 'Addl. CP')
+
+_CITY_ADMIN_KEYS = {_designation_key(d) for d in CITY_ADMIN_DESIGNATIONS} | {'ADDCP', 'JOINTCP'}
+
+
+def is_city_admin_designation(value):
+    """True for CP, Jt.CP or Addl. CP, whatever its spacing or dots ('JT. CP', 'Add.CP')."""
+    return _designation_key(value) in _CITY_ADMIN_KEYS
+
+
 # A district admin, and everyone a district admin onboards, holds one of these.
 DISTRICT_DESIGNATIONS = ('DG', 'ADG', 'IG', 'DIG', 'SP', 'Addl. SP', 'SDPO', 'PI', 'API', 'PSI')
 
-_DISTRICT_KEYS = {_designation_key(d) for d in DISTRICT_DESIGNATIONS} | {'ADDSP'}
+_DISTRICT_KEYS = {_designation_key(d) for d in DISTRICT_DESIGNATIONS} | {'ADDSP', 'SPADDLSP', 'SPADDSP'}
 
 
 def is_district_designation(value):
@@ -119,11 +132,56 @@ def is_district_designation(value):
     return _designation_key(value) in _DISTRICT_KEYS
 
 
-# A division admin sits under a city or under a district, so holds a
-# designation from either list (just one list when a city or district admin
-# onboards them).
-DIVISION_DESIGNATIONS = tuple(dict.fromkeys(CITY_DESIGNATIONS + DISTRICT_DESIGNATIONS))
+# A District Admin account itself is held by an SP or an Addl. SP only. The
+# app offers both as one option, 'SP/Addl. SP'; either one alone still passes.
+DISTRICT_ADMIN_DESIGNATIONS = ('SP/Addl. SP',)
+
+_DISTRICT_ADMIN_KEYS = {'SP', 'ADDLSP', 'ADDSP', 'SPADDLSP', 'SPADDSP'}
 
 
-def is_division_designation(value):
-    return is_city_designation(value) or is_district_designation(value)
+def is_district_admin_designation(value):
+    """True for SP or Addl. SP, whatever its spacing or dots ('Add.SP', 'ADDL SP')."""
+    return _designation_key(value) in _DISTRICT_ADMIN_KEYS
+
+
+# A Station Head is a PI, an API or a PSI only.
+STATION_HEAD_DESIGNATIONS = ('PI', 'API', 'PSI')
+
+_STATION_HEAD_KEYS = {_designation_key(d) for d in STATION_HEAD_DESIGNATIONS}
+
+
+def is_station_head_designation(value):
+    """True for PI, API or PSI, whatever its spacing or dots."""
+    return _designation_key(value) in _STATION_HEAD_KEYS
+
+
+# A Division Admin account itself is held by a DCP, an ACP (city) or an
+# SDPO (district) only.
+DIVISION_ADMIN_DESIGNATIONS = ('DCP', 'ACP', 'SDPO')
+
+_DIVISION_ADMIN_KEYS = {_designation_key(d) for d in DIVISION_ADMIN_DESIGNATIONS}
+
+
+def is_division_admin_designation(value):
+    """True for DCP, ACP or SDPO, whatever its spacing or dots."""
+    return _designation_key(value) in _DIVISION_ADMIN_KEYS
+
+
+# Officers a Station Head creates for their own station (Station Command
+# Panel -> Create Officers): ASI / WASI, HC / WHC, NPC / WNPC, PC / WPC; a PI
+# Station Head may also create an API or a PSI.
+STATION_OFFICER_DESIGNATIONS = ('ASI', 'WASI', 'HC', 'WHC', 'NPC', 'WNPC', 'PC', 'WPC')
+PI_ONLY_STATION_OFFICER_DESIGNATIONS = ('API', 'PSI')
+
+
+def station_officer_designations(head_designation):
+    """The ranks a Station Head of this designation may create."""
+    if _designation_key(head_designation) == 'PI':
+        return PI_ONLY_STATION_OFFICER_DESIGNATIONS + STATION_OFFICER_DESIGNATIONS
+    return STATION_OFFICER_DESIGNATIONS
+
+
+def is_station_officer_designation(value, head_designation):
+    """True when a Station Head of head_designation may create this rank."""
+    key = _designation_key(value)
+    return key in {_designation_key(d) for d in station_officer_designations(head_designation)}

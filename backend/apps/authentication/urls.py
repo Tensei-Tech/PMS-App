@@ -2,7 +2,7 @@ from django.urls import path
 from rest_framework_simplejwt.views import TokenRefreshView
 from apps.authentication.views import (
     RegisterView, LoginView, UserPermissionsView, CheckContactExistsView, SendOTPView,
-    PendingApprovalsNotificationListView, ApproveRejectOfficerRegistrationView, ChangePasswordView, CustomTokenRefreshView
+    PendingApprovalsNotificationListView, ApproveRejectOfficerRegistrationView, StationCreatedOfficersView, ChangePasswordView, CustomTokenRefreshView
 )
 
 urlpatterns = [
@@ -12,6 +12,7 @@ urlpatterns = [
     path('check-exists/', CheckContactExistsView.as_view(), name='check-exists'),
     path('send-otp/', SendOTPView.as_view(), name='send-otp'),
     path('notifications/pending-approvals/', PendingApprovalsNotificationListView.as_view(), name='pending-approvals'),
+    path('officers/created-by-me/', StationCreatedOfficersView.as_view(), name='station-created-officers'),
     path('users/<str:uid>/approve-registration/', ApproveRejectOfficerRegistrationView.as_view(), name='approve-registration'),
     # Aliases for backwards compatibility & frontend route flexibility
     path('officers/notifications/', PendingApprovalsNotificationListView.as_view(), name='officers-notifications-alias'),

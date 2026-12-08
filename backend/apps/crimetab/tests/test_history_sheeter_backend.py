@@ -350,7 +350,7 @@ class HistorySheeterBackendTestCase(TestCase):
         self.assertEqual(res_srch.data['count'], 1)
 
     def test_detail_view_and_patch(self):
-        hs = HistorySheeter.objects.create(station_name=self.user.station_name, sr_no=1, name="Initial Name")
+        hs = HistorySheeter.objects.create(station_name=self.user.station_name, sr_no=1, name="Initial Name", created_by=self.user.uid)
         req_get = self.factory.get(f'/api/history-sheeter/{hs.id}/')
         force_authenticate(req_get, user=self.user)
         res_get = HistorySheeterDetailView.as_view()(req_get, pk=hs.id)
@@ -370,7 +370,7 @@ class HistorySheeterBackendTestCase(TestCase):
 
     def test_patch_with_full_detail_payload(self):
         """Edit form posts back the whole detail record, including reverse-relation keys."""
-        hs = HistorySheeter.objects.create(station_name=self.user.station_name, sr_no=1, name="Round Trip")
+        hs = HistorySheeter.objects.create(station_name=self.user.station_name, sr_no=1, name="Round Trip", created_by=self.user.uid)
         req_get = self.factory.get(f'/api/history-sheeter/{hs.id}/')
         force_authenticate(req_get, user=self.user)
         detail = HistorySheeterDetailView.as_view()(req_get, pk=hs.id).data

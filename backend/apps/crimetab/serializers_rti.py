@@ -46,6 +46,7 @@ class RTIApplicationListSerializer(serializers.ModelSerializer):
             'mode_of_receipt',
             'status',
             'created_at',
+            'created_by',
         ]
 
     def get_serial_display(self, obj):

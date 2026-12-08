@@ -5,7 +5,9 @@ import '../theme/app_theme.dart';
 import 'nafis_summary_screen.dart';
 import '../modules/core/models/base_record.dart';
 import '../utils/arrested_table_firestore_mapper.dart';
-import '../utils/excel_export_helper.dart';
+import '../utils/dynamic_map_pdf.dart';
+import '../utils/pdf_unicode_fonts.dart';
+import '../widgets/custom_pdf_preview_dialog.dart';
 import '../widgets/nafis_cases_data_table.dart';
 import '../widgets/sub_tab_host.dart';
 
@@ -508,72 +510,86 @@ class _NAFISHubScreenState extends State<NAFISHubScreen>
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                ElevatedButton.icon(
-                  onPressed: () {
-                    if (_caseWiseList != null && _caseWiseList!.isNotEmpty) {
-                      ExcelExportHelper.exportNafisToExcel(
-                          dataset: _caseWiseList!);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                              'NAFIS cases exported to Excel successfully.'),
-                          backgroundColor: Color(0xFF107C41),
-                        ),
-                      );
-                    } else {
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final list = _caseWiseList;
+                    if (list == null || list.isEmpty) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
                             content: Text('No NAFIS cases to export.')),
                       );
+                      return;
                     }
-                  },
-                  icon: const Icon(Icons.table_chart_rounded,
-                      color: Colors.white, size: 16),
-                  label: Text(
-                    'Excel',
-                    style: GoogleFonts.poppins(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 12.5,
-                      color: Colors.white,
-                    ),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF107C41),
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8)),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                ElevatedButton.icon(
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      AppTheme.fadeSlideRoute(
-                        page:
-                            NAFISSummaryScreen(stationName: widget.stationName),
-                      ),
+                    final theme = await PdfUnicodeFonts.openSansTheme();
+                    if (!context.mounted) return;
+                    final rows = <Map<String, String>>[];
+                    for (var i = 0; i < list.length; i++) {
+                      final r = list[i];
+                      final isPending = r['fingerprint_taken'] != true &&
+                          r['status_label']?.toString().toLowerCase() !=
+                              'taken';
+                      rows.add({
+                        'Sr. No.': '${i + 1}',
+                        'Accused Name':
+                            (r['accused_name'] ?? r['accused'] ?? '—')
+                                .toString(),
+                        'CR No.':
+                            (r['cr'] ?? r['cr_no'] ?? r['case_number'] ?? '—')
+                                .toString(),
+                        'Section/Act':
+                            (r['section_act'] ?? r['sections'] ?? '—')
+                                .toString(),
+                        'Head': (r['head'] ?? r['category'] ?? '—').toString(),
+                        'IO Name':
+                            (r['io_name'] ?? r['assigned_officer'] ?? '—')
+                                .toString(),
+                        'Status': (r['status_label'] ??
+                                r['fingerprint_status'] ??
+                                (isPending ? 'Pending' : 'Taken'))
+                            .toString(),
+                      });
+                    }
+                    final doc = DynamicMapPdf.buildLandscapeDataTableDocument(
+                      theme: theme,
+                      title: 'NAFIS Cases Report',
+                      rows: rows,
+                      prependSerial: false,
+                      columnOrder: const [
+                        'Sr. No.',
+                        'Accused Name',
+                        'CR No.',
+                        'Section/Act',
+                        'Head',
+                        'IO Name',
+                        'Status',
+                      ],
+                    );
+                    await CustomPdfPreviewDialog.show(
+                      context: context,
+                      title: 'NAFIS Cases Report',
+                      fileName:
+                          'NAFIS_Cases_${DateTime.now().millisecondsSinceEpoch}.pdf',
+                      buildPdf: (_) async => doc.save(),
                     );
                   },
-                  icon: const Icon(Icons.table_chart_rounded,
-                      color: Colors.white, size: 16),
+                  icon: const Icon(Icons.picture_as_pdf_outlined,
+                      color: Color(0xFFDC2626), size: 17),
                   label: Text(
-                    'Summary',
+                    'PDF',
                     style: GoogleFonts.poppins(
                       fontWeight: FontWeight.w600,
-                      fontSize: 12.5,
-                      color: Colors.white,
+                      fontSize: 13,
+                      color: AppColors.navyDark,
                     ),
                   ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.navyMid,
-                    elevation: 0,
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: AppColors.navyDark,
+                    side: const BorderSide(color: Color(0xFFCBD5E1)),
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(8)),
                     padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                   ),
                 ),
               ],

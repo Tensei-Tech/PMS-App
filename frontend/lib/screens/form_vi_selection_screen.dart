@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import '../utils/police_rbac_helper.dart';
+import '../providers/auth_provider.dart';
 
 import '../modules/core/models/base_record.dart';
 import '../modules/form_vi/providers/form_vi_provider.dart';
@@ -2210,6 +2212,15 @@ class FormIVCaseCard extends StatefulWidget {
 }
 
 class _FormIVCaseCardState extends State<FormIVCaseCard> {
+  /// Read-only when the screen is, or when the signed-in officer did not
+  /// create this case: only the creator may edit, dispose or delete it.
+  bool get _readOnly =>
+      widget.readOnly ||
+      !PoliceRbacHelper.canEditRecord(
+        widget.record,
+        Provider.of<AuthProvider>(context, listen: false),
+      );
+
   Color _statusColor(String status) {
     switch (status) {
       case 'Open':
@@ -2733,7 +2744,7 @@ class _FormIVCaseCardState extends State<FormIVCaseCard> {
             record.firestoreCategoryDisplayName,
           );
 
-    final double actionsWidth = widget.readOnly ? 76.0 : 160.0;
+    final double actionsWidth = _readOnly ? 76.0 : 160.0;
 
     Widget buildActionButtons() {
       return SizedBox(
@@ -2743,7 +2754,7 @@ class _FormIVCaseCardState extends State<FormIVCaseCard> {
           mainAxisSize: MainAxisSize.max,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            if (!widget.readOnly && !isDisposal) ...[
+            if (!_readOnly && !isDisposal) ...[
               _buildCompactActionButton(
                 icon: Icons.fact_check_outlined,
                 label: 'Dispose',
@@ -2753,7 +2764,7 @@ class _FormIVCaseCardState extends State<FormIVCaseCard> {
               ),
               const SizedBox(width: 4),
             ],
-            if (!widget.readOnly) ...[
+            if (!_readOnly) ...[
               _buildCompactActionButton(
                 icon: Icons.edit_outlined,
                 label: 'Edit',
@@ -3251,7 +3262,7 @@ class _FormIVCaseCardState extends State<FormIVCaseCard> {
                                 commonMap: commonFormMap,
                                 extraMap: extraSansCommon,
                                 record: record,
-                                readOnly: widget.readOnly,
+                                readOnly: _readOnly,
                                 onChargeSheetSubmitted:
                                     widget.onChargeSheetSubmitted,
                               )
@@ -3266,7 +3277,7 @@ class _FormIVCaseCardState extends State<FormIVCaseCard> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.end,
                         children: [
-                          if (!widget.readOnly) ...[
+                          if (!_readOnly) ...[
                             FilledButton.icon(
                               onPressed: widget.onEdit,
                               style: FilledButton.styleFrom(
@@ -3623,7 +3634,7 @@ class _FormIVCaseCardState extends State<FormIVCaseCard> {
         Row(
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
-            if (!widget.readOnly) ...[
+            if (!_readOnly) ...[
               _buildCompactActionButton(
                 icon: Icons.edit_outlined,
                 label: 'Edit',

@@ -36,6 +36,7 @@ from apps.crimetab.models.mpda import (
 from apps.crimetab.models import ModuleSetting, OptionValue
 from apps.crimetab.age_limits import MAX_AGE, MIN_AGE
 from apps.crimetab import settings_cache
+from apps.crimetab.case_access import is_case_creator
 from apps.crimetab.serializers_mpda import (
     MpdaProposalListSerializer,
     MpdaProposalDetailSerializer,
@@ -1250,6 +1251,8 @@ class MpdaDetailView(APIView):
             if not prop:
                 not_found_msg = get_module_setting('mpda', 'not_found_message') or 'Record not found.'
                 return Response({'error': not_found_msg}, status=status.HTTP_404_NOT_FOUND)
+            if not is_case_creator(user, prop):
+                return Response({'error': 'You can edit only the records you created.'}, status=status.HTTP_403_FORBIDDEN)
 
             raw_data = request.data
             norm = {}

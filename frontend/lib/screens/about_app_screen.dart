@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../theme/app_theme.dart';
+import '../widgets/modern_page_shell.dart';
 import '../services/app_version.dart';
 import '../widgets/app_logo.dart';
 
@@ -81,96 +82,107 @@ class AboutAppScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.lightBg,
-      appBar: AppBar(
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        backgroundColor: Colors.white,
-        title: Text(
-          'About PMS',
-          style: GoogleFonts.poppins(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: AppColors.navyDark,
+    final isWide = MediaQuery.of(context).size.width >= 820;
+
+    return ModernPageShell(
+      title: 'About PMS',
+      heroTitle: 'PMS — Police Management System',
+      heroSubtitle: 'Built for those who serve.',
+      heroIcon: Icons.shield_outlined,
+      heroTrailing: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: AppColors.goldPrimary.withValues(alpha: 0.18),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: AppColors.goldPrimary.withValues(alpha: 0.45),
           ),
         ),
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.navyDark),
-          onPressed: () => Navigator.pop(context),
+        child: Text(
+          'Version dev (local build)',
+          style: GoogleFonts.poppins(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+            color: AppColors.goldLight,
+          ),
         ),
       ),
-      body: Column(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // ── Fixed Top Hero Banner ──────────────────────────────────────────
-          _buildHeroHeaderBanner(),
-
-          // ── Scrollable Body Content ────────────────────────────────────────
-          Expanded(
-            child: SingleChildScrollView(
-              physics: const BouncingScrollPhysics(),
-              padding: const EdgeInsets.only(
-                top: AppSpacing.lg,
-                bottom: AppSpacing.xxl,
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 680),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // [1] APP INFO CARD
-                        _buildSectionCard(
-                          title: 'App Overview',
-                          subtitle: 'Developer, version and contact details',
-                          icon: Icons.info_outline_rounded,
-                          accentColor: AppColors.navyMid,
-                          child: _buildInfoList(context),
-                        ),
-
-                        const SizedBox(height: AppSpacing.xl),
-
-                        // [2] FEATURES HIGHLIGHT SECTION
-                        _buildSectionCard(
-                          title: "What's Inside",
-                          subtitle: 'Core capabilities and officer modules',
-                          icon: Icons.auto_awesome_rounded,
-                          accentColor: AppColors.goldPrimary,
-                          child: _buildFeaturesGrid(),
-                        ),
-
-                        const SizedBox(height: AppSpacing.xl),
-
-                        // [3] SOCIAL & WEB LINKS
-                        _buildSectionCard(
-                          title: 'Connect With Us',
-                          subtitle:
-                              'Visit our official portal and social channels',
-                          icon: Icons.share_rounded,
-                          accentColor: AppColors.infoBlue,
-                          child: Center(child: _buildSocialLinks(context)),
-                        ),
-
-                        const SizedBox(height: AppSpacing.xxl),
-
-                        // [4] FOOTER
-                        Center(child: _buildFooter()),
-                        const SizedBox(height: AppSpacing.lg),
-                      ],
-                    ),
+          if (isWide)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  flex: 3,
+                  child: _buildSectionCard(
+                    title: 'App Overview',
+                    subtitle: 'Developer, version and contact details',
+                    icon: Icons.info_outline_rounded,
+                    accentColor: AppColors.navyMid,
+                    child: _buildInfoList(context),
                   ),
                 ),
-              ),
+                const SizedBox(width: 16),
+                Expanded(
+                  flex: 2,
+                  child: Column(
+                    children: [
+                      _buildSectionCard(
+                        title: "What's Inside",
+                        subtitle: 'Core capabilities and officer modules',
+                        icon: Icons.auto_awesome_rounded,
+                        accentColor: AppColors.navyMid,
+                        child: _buildFeaturesGrid(),
+                      ),
+                      const SizedBox(height: 16),
+                      _buildSectionCard(
+                        title: 'Connect With Us',
+                        subtitle:
+                            'Visit our official portal and social channels',
+                        icon: Icons.share_rounded,
+                        accentColor: AppColors.infoBlue,
+                        child: Center(child: _buildSocialLinks(context)),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            )
+          else ...[
+            _buildSectionCard(
+              title: 'App Overview',
+              subtitle: 'Developer, version and contact details',
+              icon: Icons.info_outline_rounded,
+              accentColor: AppColors.navyMid,
+              child: _buildInfoList(context),
             ),
-          ),
+            const SizedBox(height: 16),
+            _buildSectionCard(
+              title: "What's Inside",
+              subtitle: 'Core capabilities and officer modules',
+              icon: Icons.auto_awesome_rounded,
+              accentColor: AppColors.navyMid,
+              child: _buildFeaturesGrid(),
+            ),
+            const SizedBox(height: 16),
+            _buildSectionCard(
+              title: 'Connect With Us',
+              subtitle: 'Visit our official portal and social channels',
+              icon: Icons.share_rounded,
+              accentColor: AppColors.infoBlue,
+              child: Center(child: _buildSocialLinks(context)),
+            ),
+          ],
+          const SizedBox(height: 20),
+          Center(child: _buildFooter()),
         ],
       ),
     );
   }
 
+  // ignore: unused_element
   Widget _buildHeroHeaderBanner() {
     return Container(
       width: double.infinity,

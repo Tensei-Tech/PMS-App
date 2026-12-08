@@ -11,7 +11,7 @@ from rest_framework.response import Response
 from apps.core.tenancy import set_tenant_schema, provision_state_schema, get_active_tenant_schema
 from apps.core.permissions import check_dynamic_permission
 from apps.authentication.approval_scope import (
-    DISTRICT, DIVISION, MASTER, OFFICER, STATE, can_manage_account, caller_level, in_jurisdiction, role_level,
+    DISTRICT, DIVISION, MASTER, OFFICER, STATE, STATION, can_manage_account, caller_level, in_jurisdiction, role_level,
 )
 from apps.public_master.models import MasterUser, StateRegistry, Role, RolePermission, UserRoleMapping
 from apps.users.models import OfficerProfile
@@ -263,28 +263,53 @@ class RegisterView(views.APIView):
                 if role_id == 'city_admin' and not district_val:
                     return Response({'error': 'Enter the city for the City Admin.'}, status=status.HTTP_400_BAD_REQUEST)
 
-            # A city admin, and everyone a city admin onboards, holds a city designation.
-            if role_id == 'city_admin' or getattr(caller, 'role_id', '') == 'city_admin':
+            # A Division Admin account itself is held by a DCP, an ACP or an SDPO,
+            # whoever creates it (the caller checks below narrow it further).
+            if role_id == 'division_admin':
+                from apps.public_master.designation_matrix import DIVISION_ADMIN_DESIGNATIONS, is_division_admin_designation
+                if not is_division_admin_designation(designation):
+                    return Response({
+                        'error': f'A Division Admin\'s designation must be one of: {", ".join(DIVISION_ADMIN_DESIGNATIONS)}.'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+            # A Station Head is a PI, an API or a PSI, whoever creates them.
+            if role_id == 'station_head':
+                from apps.public_master.designation_matrix import STATION_HEAD_DESIGNATIONS, is_station_head_designation
+                if not is_station_head_designation(designation):
+                    return Response({
+                        'error': f'A Station Head\'s designation must be one of: {", ".join(STATION_HEAD_DESIGNATIONS)}.'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+            # A City Admin account itself is held by a CP, a Jt.CP or an Addl. CP.
+            if role_id == 'city_admin':
+                from apps.public_master.designation_matrix import CITY_ADMIN_DESIGNATIONS, is_city_admin_designation
+                if not is_city_admin_designation(designation):
+                    return Response({
+                        'error': f'A City Admin\'s designation must be one of: {", ".join(CITY_ADMIN_DESIGNATIONS)}.'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Everyone a city admin onboards holds a city designation.
+            elif getattr(caller, 'role_id', '') == 'city_admin':
                 from apps.public_master.designation_matrix import CITY_DESIGNATIONS, is_city_designation
                 if not is_city_designation(designation):
                     return Response({
                         'error': f'Under a City Admin the designation must be one of: {", ".join(CITY_DESIGNATIONS)}.'
                     }, status=status.HTTP_400_BAD_REQUEST)
 
-            # Likewise a district admin, and everyone a district admin onboards.
-            elif role_id == 'district_admin' or getattr(caller, 'role_id', '') == 'district_admin':
+            # A District Admin account itself is held by an SP or an Addl. SP.
+            elif role_id == 'district_admin':
+                from apps.public_master.designation_matrix import DISTRICT_ADMIN_DESIGNATIONS, is_district_admin_designation
+                if not is_district_admin_designation(designation):
+                    return Response({
+                        'error': f'A District Admin\'s designation must be one of: {", ".join(DISTRICT_ADMIN_DESIGNATIONS)}.'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Everyone a district admin onboards holds a district designation.
+            elif getattr(caller, 'role_id', '') == 'district_admin':
                 from apps.public_master.designation_matrix import DISTRICT_DESIGNATIONS, is_district_designation
                 if not is_district_designation(designation):
                     return Response({
                         'error': f'Under a District Admin the designation must be one of: {", ".join(DISTRICT_DESIGNATIONS)}.'
-                    }, status=status.HTTP_400_BAD_REQUEST)
-
-            # A division admin made by anyone else holds a city or a district designation.
-            elif role_id == 'division_admin':
-                from apps.public_master.designation_matrix import DIVISION_DESIGNATIONS, is_division_designation
-                if not is_division_designation(designation):
-                    return Response({
-                        'error': f'A Division Admin\'s designation must be one of: {", ".join(DIVISION_DESIGNATIONS)}.'
                     }, status=status.HTTP_400_BAD_REQUEST)
 
             # An admin creates accounts only below them and inside their own area:
@@ -312,6 +337,21 @@ class RegisterView(views.APIView):
                         caller_lvl, getattr(caller, 'station_name', ''))
                     return Response({'error': f'You can only create accounts inside your own area ({area}).'},
                                     status=status.HTTP_403_FORBIDDEN)
+
+            # A Station Head creates officers for their own station (Create
+            # Officers): ASI / WASI, HC / WHC, NPC / WNPC, PC / WPC, and also API
+            # and PSI when the Station Head is a PI. They approve them on that
+            # page, so these accounts skip Pending Approvals.
+            station_created = role_id == 'officer' and caller_lvl == STATION
+            if station_created:
+                from apps.public_master.designation_matrix import (
+                    is_station_officer_designation, station_officer_designations)
+                head_designation = getattr(caller, 'designation', '')
+                if not is_station_officer_designation(designation, head_designation):
+                    return Response({
+                        'error': 'A Station Head can create only these ranks: '
+                                 f'{", ".join(station_officer_designations(head_designation))}.'
+                    }, status=status.HTTP_400_BAD_REQUEST)
 
             # A division is a group of two or more police stations of one
             # district or city: an admin creating a Division Admin picks them.
@@ -473,8 +513,25 @@ class RegisterView(views.APIView):
             finally:
                 set_tenant_schema(schema_name)
 
+            # An officer a Station Head creates waits on that Station Head's
+            # Create Officers page instead of Pending Approvals.
+            if station_created:
+                from apps.users.models import NotificationRecord
+                NotificationRecord.objects.create(
+                    target_role_id='station_head',
+                    target_user_uid=caller.uid,
+                    target_station_name=station_name,
+                    target_district=district_name,
+                    target_state_code=state_code,
+                    title='Officer created by Station Head',
+                    body=f'Officer {full_name} ({designation}) created for {station_name}.',
+                    category=STATION_CREATED,
+                    registration_uid=uid,
+                    status='pending'
+                )
+
             # Dispatch Scoped Approval Notifications (RBAC + ABAC Hierarchy Routing)
-            if initial_status == 'pending_approval':
+            elif initial_status == 'pending_approval':
                 from apps.users.models import NotificationRecord
 
                 # 1. Target ONLY the Station Head of THIS specific station (Strict ABAC Scope)
@@ -570,6 +627,23 @@ class RegisterView(views.APIView):
             return Response({'error': f'Registration failed: {str(e)}'}, status=status.HTTP_400_BAD_REQUEST)
 
 
+# NotificationRecord category marking an officer a Station Head created on
+# the Create Officers page (target_user_uid is that Station Head)
+STATION_CREATED = 'station_created'
+
+
+def _station_created_uids():
+    """Accounts a Station Head created: they stay out of Pending Approvals."""
+    from apps.users.models import NotificationRecord
+    try:
+        with transaction.atomic():  # savepoint: a failed query spoils nothing else
+            return set(NotificationRecord.objects.filter(category=STATION_CREATED)
+                       .values_list('registration_uid', flat=True))
+    except Exception as e:
+        logger.warning(f"[PendingApprovals] Station-created query error: {e}")
+        return set()
+
+
 def _pending_account_details(off):
     """What an approver needs to see about a pending account."""
     return {
@@ -609,7 +683,8 @@ class PendingApprovalsNotificationListView(views.APIView):
         from apps.users.models import NotificationRecord, OfficerProfile
         from apps.core.tenancy import set_tenant_schema
 
-        seen_uids = set()
+        # Officers a Station Head created are approved on its Create Officers page
+        seen_uids = _station_created_uids()
         data = []
         by_uid = {}  # request per account, to add the account's details
 
@@ -652,6 +727,8 @@ class PendingApprovalsNotificationListView(views.APIView):
         try:
             with transaction.atomic():  # savepoint: a failed query spoils nothing else
                 for off in list(OfficerProfile.objects.filter(account_status__in=['pending_approval', 'pending'])):
+                    if off.uid in seen_uids and off.uid not in by_uid:
+                        continue
                     if off.uid in by_uid:
                         # A notification for this account: show its details too.
                         _add_account_details(by_uid[off.uid], off)
@@ -675,6 +752,8 @@ class PendingApprovalsNotificationListView(views.APIView):
             with transaction.atomic():  # savepoint: a failed query spoils nothing else
                 set_tenant_schema('public')
                 for pub_off in list(OfficerProfile.objects.filter(account_status__in=['pending_approval', 'pending'])):
+                    if pub_off.uid in seen_uids and pub_off.uid not in by_uid:
+                        continue
                     if pub_off.uid in by_uid:
                         # A notification for this account: show its details too.
                         _add_account_details(by_uid[pub_off.uid], pub_off)
@@ -695,6 +774,33 @@ class PendingApprovalsNotificationListView(views.APIView):
         finally:
             set_tenant_schema(active_schema)
 
+        return Response(data, status=status.HTTP_200_OK)
+
+
+class StationCreatedOfficersView(views.APIView):
+    """
+    GET /api/auth/officers/created-by-me/: the officers the logged-in Station
+    Head created on the Create Officers page, newest first, each with its
+    account_status (pending_approval until approved there, then active).
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        from apps.users.models import NotificationRecord
+        uid = getattr(request.user, 'uid', '')
+        if not uid:
+            return Response([], status=status.HTTP_200_OK)
+        uids = list(NotificationRecord.objects.filter(category=STATION_CREATED, target_user_uid=uid)
+                    .order_by('-created_at').values_list('registration_uid', flat=True))
+        by_uid = {o.uid: o for o in OfficerProfile.objects.filter(uid__in=uids)}
+        data = []
+        for officer_uid in uids:
+            off = by_uid.get(officer_uid)
+            if off is None:
+                continue
+            data.append({'uid': off.uid, 'name': off.name or '', 'designation': off.designation or '',
+                         'badge_number': off.badge_number or '', 'phone': off.phone or '',
+                         'email': off.email or '', 'account_status': off.account_status or ''})
         return Response(data, status=status.HTTP_200_OK)
 
 

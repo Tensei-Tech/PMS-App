@@ -12,6 +12,9 @@ from apps.cases.serializers import CaseRecordSerializer, CreateCaseSerializer, C
 from apps.core.permissions import check_dynamic_permission, HasPermission
 from apps.repositories import CaseRepository
 from apps.core.tenancy import TenantContext, get_active_tenant_schema
+from apps.crimetab.case_access import (
+    allowed_stations as hierarchy_stations, can_delete_case, can_edit_case, scope_by_station,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -154,6 +157,14 @@ class CaseRecordViewSet(viewsets.ModelViewSet):
         except Exception as e:
             logger.debug(f"Failed to auto-link case category: {e}")
 
+    @staticmethod
+    def _sync_properties(instance):
+        try:
+            from apps.muddemal.services.auto_fetch_service import sync_single_case_properties
+            sync_single_case_properties(instance)
+        except Exception:
+            pass
+
     def perform_create(self, serializer):
         target_schema = self._get_target_schema(self.request)
         with TenantContext(target_schema):
@@ -197,6 +208,7 @@ class CaseRecordViewSet(viewsets.ModelViewSet):
                 extra_fields=extra_fields
             )
             self._link_case_category(instance)
+            self._sync_properties(instance)
             upstash_cache.delete_pattern("pms:cache:*:cases:*")
 
     def update(self, request, *args, **kwargs):
@@ -220,20 +232,22 @@ class CaseRecordViewSet(viewsets.ModelViewSet):
             user = self.request.user
             instance = self.get_object()
 
-            # Enforce case edit scope using Repository logic
-            if not user or not getattr(user, 'is_authenticated', False) or not self.case_repo.can_officer_edit_case(user, instance):
-                raise exceptions.PermissionDenied("You do not have permission to edit this case record.")
+            # Only the officer who created a case edits it, whatever their role.
+            if not user or not getattr(user, 'is_authenticated', False) or not can_edit_case(user, instance):
+                raise exceptions.PermissionDenied("You can edit only the cases you created.")
 
             instance = serializer.save()
             self._link_case_category(instance)
+            self._sync_properties(instance)
             upstash_cache.delete_pattern("pms:cache:*:cases:*")
 
     def perform_destroy(self, instance):
         target_schema = self._get_target_schema(self.request)
         with TenantContext(target_schema):
             user = self.request.user
-            if not check_dynamic_permission(user, 'case:delete'):
-                raise exceptions.PermissionDenied("Only Top Leadership and Master Admins can delete case records.")
+            # Only the officer who created a case deletes it, whatever their role.
+            if not can_delete_case(user, instance):
+                raise exceptions.PermissionDenied("You can delete only the cases you created.")
             self.case_repo.delete(instance)
             upstash_cache.delete_pattern("pms:cache:*:cases:*")
 
@@ -244,12 +258,10 @@ class CaseRecordViewSet(viewsets.ModelViewSet):
             if not user or not user.is_authenticated:
                 return CaseRecord.objects.none()
 
-            # Dynamic DB Permission Check: District/State visibility vs Station visibility
-            if check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all'):
-                queryset = self.case_repo.get_all()
-            else:
-                stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                queryset = self.case_repo.get_cases_for_stations(stations)
+            # By the admin hierarchy: state sees the state, district / city
+            # admin their district / city, division admin their division,
+            # station head and officers their own station(s).
+            queryset = scope_by_station(self.case_repo.get_all(), user)
 
         # Apply query parameter filters
         module_key = self.request.query_params.get('module_key')
@@ -317,9 +329,14 @@ class CaseRecordViewSet(viewsets.ModelViewSet):
         if assigned_uid:
             queryset = queryset.filter(assigned_officer_uid=assigned_uid)
 
+        # Narrow to the station (or district) the app asks for; 'ALL' means
+        # every station the user may see. The hierarchy scope above still
+        # applies, so this never widens what the user sees.
         station_param = self.request.query_params.get('station_name')
         if station_param:
-            queryset = queryset.filter(station_name=station_param)
+            with TenantContext(target_schema):
+                from apps.crimetab.case_access import filter_by_station_param
+                queryset = filter_by_station_param(queryset, station_param)
 
         return queryset
 
@@ -345,21 +362,6 @@ class CaseRecordViewSet(viewsets.ModelViewSet):
         """Action proxy for GET /api/cases/counts/"""
         return CaseCountsView.as_view()(request._request)
 
-    def perform_create(self, serializer):
-        instance = serializer.save()
-        try:
-            from apps.muddemal.services.auto_fetch_service import sync_single_case_properties
-            sync_single_case_properties(instance)
-        except Exception:
-            pass
-
-    def perform_update(self, serializer):
-        instance = serializer.save()
-        try:
-            from apps.muddemal.services.auto_fetch_service import sync_single_case_properties
-            sync_single_case_properties(instance)
-        except Exception:
-            pass
 
 
 # ------------------------------------------------------------------------------
@@ -388,12 +390,9 @@ class CaseCountsView(APIView):
             user = request.user
             station_name = request.query_params.get('station_name')
 
-            queryset = CaseRecord.objects.all()
-            if station_name:
+            queryset = scope_by_station(CaseRecord.objects.all(), user)
+            if station_name and station_name.strip().upper() not in ('ALL', 'ALL STATIONS'):
                 queryset = queryset.filter(station_name__iexact=station_name)
-            elif user and getattr(user, 'is_authenticated', False) and not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-                stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                queryset = queryset.filter(station_name__in=stations)
 
             from apps.cases.utils import crime_case_q
             disposal_q = Q(status__in=['Disposal', 'Disposed', 'Closed', 'Resolved'])
@@ -527,9 +526,7 @@ class PendingCasesView(EnrichDataMixin, APIView):
             
                 # Enforce station-level visibility
                 user = request.user
-                if not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-                    stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                    queryset = queryset.filter(station_name__in=stations)
+                queryset = scope_by_station(queryset, user)
 
                 # Apply ?io filter
                 io_name = request.query_params.get('io')
@@ -592,9 +589,7 @@ class IOWisePendingView(APIView):
                 queryset = get_cases_by_status('pending')
                 
                 user = request.user
-                if not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-                    stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                    queryset = queryset.filter(station_name__in=stations)
+                queryset = scope_by_station(queryset, user)
 
                 # Apply time range filter (start_date, end_date)
                 start_date = request.query_params.get('start_date')
@@ -640,9 +635,7 @@ class TimeWisePendingView(APIView):
                 queryset = get_cases_by_status('pending')
                 
                 user = request.user
-                if not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-                    stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                    queryset = queryset.filter(station_name__in=stations)
+                queryset = scope_by_station(queryset, user)
 
                 now = timezone.now()
                 month_1 = now - timedelta(days=30)
@@ -684,9 +677,7 @@ class UndetectedCasesView(EnrichDataMixin, APIView):
 
                 # Enforce station-level visibility
                 user = request.user
-                if not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-                    stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                    queryset = queryset.filter(station_name__in=stations)
+                queryset = scope_by_station(queryset, user)
 
                 # Apply ?io filter
                 io_name = request.query_params.get('io')
@@ -748,9 +739,7 @@ class UndetectedIOWiseView(APIView):
                 queryset = get_undetected_base_queryset()
 
                 user = request.user
-                if not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-                    stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                    queryset = queryset.filter(station_name__in=stations)
+                queryset = scope_by_station(queryset, user)
 
                 start_date = request.query_params.get('start_date')
                 end_date = request.query_params.get('end_date')
@@ -793,9 +782,7 @@ class UndetectedTimeWiseView(APIView):
                 queryset = get_undetected_base_queryset()
 
                 user = request.user
-                if not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-                    stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                    queryset = queryset.filter(station_name__in=stations)
+                queryset = scope_by_station(queryset, user)
 
                 now = timezone.now()
                 month_1 = now - timedelta(days=30)
@@ -835,9 +822,7 @@ class AbscondedCasesView(APIView):
 
             # Enforce station-level visibility
             user = request.user
-            if not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-                stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                queryset = queryset.filter(station_name__in=stations)
+            queryset = scope_by_station(queryset, user)
 
             # Apply ?io filter
             io_name = request.query_params.get('io')
@@ -897,9 +882,7 @@ class AbscondedIOWiseView(APIView):
             queryset = get_absconded_cases()
 
             user = request.user
-            if not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-                stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                queryset = queryset.filter(station_name__in=stations)
+            queryset = scope_by_station(queryset, user)
 
             status_param = request.query_params.get('status')
             if status_param:
@@ -946,9 +929,7 @@ class AbscondedTimeWiseView(APIView):
             queryset = get_absconded_cases()
 
             user = request.user
-            if not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-                stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                queryset = queryset.filter(station_name__in=stations)
+            queryset = scope_by_station(queryset, user)
 
             status_param = request.query_params.get('status')
             if status_param:
@@ -997,9 +978,7 @@ class DisposalCaseWiseView(APIView):
                 queryset = get_cases_by_status('disposal')
                 
                 user = request.user
-                if not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-                    stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                    queryset = queryset.filter(station_name__in=stations)
+                queryset = scope_by_station(queryset, user)
 
                 io_uid = request.query_params.get('io_uid')
                 if io_uid:
@@ -1098,9 +1077,7 @@ class TimeWiseDisposalView(APIView):
                 queryset = get_cases_by_status('disposal')
                 
                 user = request.user
-                if not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-                    stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                    queryset = queryset.filter(station_name__in=stations)
+                queryset = scope_by_station(queryset, user)
 
                 district = request.query_params.get('district')
                 if district:
@@ -1183,9 +1160,7 @@ class DesignationWiseDisposalView(APIView):
                 queryset = get_cases_by_status('disposal')
                 
                 user = request.user
-                if not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-                    stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                    queryset = queryset.filter(station_name__in=stations)
+                queryset = scope_by_station(queryset, user)
 
                 district = request.query_params.get('district')
                 if district:
@@ -1237,9 +1212,7 @@ class DisposalCrimeTypeWiseView(APIView):
                 queryset = get_cases_by_status('disposal')
                 
                 user = request.user
-                if not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-                    stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                    queryset = queryset.filter(station_name__in=stations)
+                queryset = scope_by_station(queryset, user)
 
                 group_id = request.query_params.get('group_id')
                 if group_id:
@@ -1363,6 +1336,311 @@ class DisposalRemindIOView(APIView):
                 {'error': 'Failed to send reminder to IO.'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
+
+
+# Reminders sent to an officer from case lists ("Remind to IO" on Disposal,
+# NAFIS reminders, ...) are stored with this category.
+CASE_REMINDER_CATEGORY = 'reminder'
+# A case reminder stays in the IO's inbox this long, or until its action is done.
+CASE_REMINDER_SHOW_DAYS = 7
+
+_CHARGE_SHEET_KEYS = ('charge_sheet_number', 'charge_sheet_no', 'chargeSheetNumber', 'chargeSheetNo')
+
+
+def _has_value(extra, keys):
+    return any(str(extra.get(k) or '').strip() for k in keys)
+
+
+def _reminder_action_done(title, case):
+    """True when the action a reminder asks for is already saved on the case.
+    Reminders with no known check (manual ones) just expire."""
+    from apps.cases.constants import CC_ST_KEYS
+    extra = case.extra_fields if isinstance(case.extra_fields, dict) else {}
+    t = (title or '').lower()
+    try:
+        if 'cc/st' in t:
+            return _has_value(extra, CC_ST_KEYS)
+        if 'charge sheet pending' in t:
+            return _has_value(extra, _CHARGE_SHEET_KEYS)
+        if 'nafis pending' in t:
+            from apps.crimetab.models.common_form import CaseForensics
+            return not _nafis_pending_reasons(extra, CaseForensics.objects.filter(case_id=case.id).first())
+        if 'dar form pending' in t:
+            from apps.cases.dar_service import RoadAccidentDarService
+            return bool(RoadAccidentDarService.evaluate_case_dar(case).get('is_filled'))
+        if 'irad form pending' in t:
+            from apps.cases.irad_service import RoadAccidentIradService
+            return bool(RoadAccidentIradService.evaluate_case_irad(case).get('is_filled'))
+    except Exception as e:  # a broken check must not hide or break the inbox
+        logger.warning(f"[case reminders] action check failed for case {case.pk}: {e}")
+    return False
+
+
+def _reminder_focus_fields(title):
+    """Form field keys (then label words) the reminder asks the IO to fill,
+    so the app can open the case form at that field. [] for manual ones."""
+    from apps.cases.constants import CC_ST_KEYS
+    t = (title or '').lower()
+    if 'cc/st' in t:
+        return list(CC_ST_KEYS) + ['CC/ST']
+    if 'charge sheet pending' in t:
+        return list(_CHARGE_SHEET_KEYS) + ['Charge Sheet']
+    if 'nafis pending' in t:
+        return ['fingerprint_taken', 'nafis_fingerprint', 'fingerprintVal',
+                'nafisFingerprint', 'Fingerprint', 'NAFIS']
+    if 'dar form pending' in t:
+        return ['acc_dar', 'dar_date', 'acc_dar_date', 'DAR']
+    if 'irad form pending' in t:
+        return ['acc_irad', 'irad_date', 'acc_irad_date', 'iRAD']
+    return []
+
+
+def _active_case_reminders(uid):
+    """Case reminders of the officer from the last CASE_REMINDER_SHOW_DAYS days
+    whose action is not yet done (newest first), with days left. Run inside the
+    tenant context."""
+    import datetime as _dt
+    from django.utils import timezone
+    from apps.users.models import NotificationRecord
+    now = timezone.now()
+    rows = list(NotificationRecord.objects.filter(
+        category=CASE_REMINDER_CATEGORY, target_user_uid=uid,
+        created_at__gte=now - _dt.timedelta(days=CASE_REMINDER_SHOW_DAYS),
+    ).order_by('-created_at')[:100])
+
+    numbers = {r.registration_uid for r in rows if r.registration_uid}
+    cases = {}
+    for c in CaseRecord.objects.filter(case_number__in=numbers):
+        cases.setdefault((c.case_number, (c.station_name or '').strip().lower()), c)
+        cases.setdefault((c.case_number, None), c)
+
+    active = []
+    for r in rows:
+        case = (cases.get((r.registration_uid, (r.target_station_name or '').strip().lower()))
+                or cases.get((r.registration_uid, None)))
+        if case is not None and _reminder_action_done(r.title, case):
+            continue
+        age = (now - r.created_at).days if r.created_at else 0
+        active.append((r, max(CASE_REMINDER_SHOW_DAYS - age, 1), case))
+    return active[:50]
+
+
+# Broadcasts from the Dispatch Broadcast / Alert dialog: one row per
+# broadcast, scoped by the sender's level (see _broadcast_scope).
+BROADCAST_CATEGORIES = {'Alert': 'broadcast_alert', 'Reminder': 'broadcast_reminder'}
+BROADCAST_SHOW_DAYS = 7
+_DIVISION_PREFIX = 'division:'
+
+
+def _broadcast_scope(user):
+    """(label, fields for NotificationRecord) of the area the user broadcasts to."""
+    from apps.authentication.approval_scope import role_level, STATE, DISTRICT, DIVISION
+    level = role_level(getattr(user, 'role_id', ''))
+    district = str(getattr(user, 'district', '') or '').strip()
+    division = str(getattr(user, 'division_name', '') or '').strip()
+    station = str(getattr(user, 'station_name', '') or '').strip()
+    if level >= STATE or getattr(user, 'is_superuser', False):
+        return 'State-wide', {}
+    if level == DISTRICT and district:
+        return 'District-wide', {'target_district': district}
+    if level == DIVISION and division:
+        return 'Division-wide', {'target_role_id': f'{_DIVISION_PREFIX}{division}'}
+    if station:
+        return 'Station', {'target_station_name': station}
+    return None, None
+
+
+def _broadcasts_for(user):
+    """Q of the recent broadcasts that reach this user's area."""
+    import datetime as _dt
+    from django.db.models import Q
+    from django.utils import timezone
+    uid = str(getattr(user, 'uid', '') or '').strip()
+    district = str(getattr(user, 'district', '') or '').strip()
+    division = str(getattr(user, 'division_name', '') or '').strip()
+    stations = [getattr(user, 'station_name', '')] + list(getattr(user, 'additional_stations', None) or [])
+    stations = [x.strip() for x in stations if isinstance(x, str) and x.strip()]
+
+    def empty(f):
+        return Q(**{f'{f}__isnull': True}) | Q(**{f: ''})
+
+    reach = empty('target_district') & empty('target_station_name') & empty('target_role_id')  # state-wide
+    if district:
+        reach |= Q(target_district__iexact=district)
+    if division:
+        reach |= Q(target_role_id__iexact=f'{_DIVISION_PREFIX}{division}')
+    for st in stations:
+        reach |= Q(target_station_name__iexact=st)
+    since = timezone.now() - _dt.timedelta(days=BROADCAST_SHOW_DAYS)
+    q = Q(category__in=list(BROADCAST_CATEGORIES.values()), created_at__gte=since) & reach
+    return q & ~Q(registration_uid=uid) if uid else q
+
+
+class SendBroadcastView(APIView):
+    """
+    POST /api/cases/broadcasts/send/ - Dispatch Broadcast / Alert dialog.
+    Body: type ('Alert' or 'Reminder'), message. Reaches every officer in the
+    sender's state / district / division / station (by the sender's role).
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        from apps.users.models import NotificationRecord
+        target_schema, err_resp = _resolve_tenant_and_validate(request)
+        if err_resp:
+            return err_resp
+        user = request.user
+        kind = str(request.data.get('type') or '').strip().capitalize()
+        message = str(request.data.get('message') or '').strip()
+        if kind not in BROADCAST_CATEGORIES:
+            return Response({'error': "type must be 'Alert' or 'Reminder'."}, status=status.HTTP_400_BAD_REQUEST)
+        if not message:
+            return Response({'error': 'message is required.'}, status=status.HTTP_400_BAD_REQUEST)
+        if len(message) > 2000:
+            return Response({'error': 'message is too long (2000 characters max).'}, status=status.HTTP_400_BAD_REQUEST)
+
+        is_master = getattr(user, 'role_id', '') == 'master_admin' or getattr(user, 'user_type', '') == 'master'
+        needed = ('alert:send',) if kind == 'Alert' else ('reminder:send', 'alert:send')
+        if not (is_master or any(check_dynamic_permission(user, p) for p in needed)):
+            return Response({'error': f'You are not allowed to send a broadcast {kind.lower()}.'},
+                            status=status.HTTP_403_FORBIDDEN)
+
+        scope_label, scope = _broadcast_scope(user)
+        if scope is None:
+            return Response({'error': 'Your account has no station, division or district to broadcast to.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+
+        sender = getattr(user, 'name', '') or 'Senior officer'
+        designation = getattr(user, 'designation', '') or ''
+        sender_label = f"{sender} ({designation})" if designation else sender
+        with TenantContext(target_schema):
+            rec = NotificationRecord.objects.create(
+                title=f"{scope_label} {kind} from {sender_label}",
+                body=message,
+                category=BROADCAST_CATEGORIES[kind],
+                registration_uid=str(getattr(user, 'uid', '') or ''),  # sender, to skip own broadcasts
+                status='sent',
+                **scope,
+            )
+        return Response({'status': 'success', 'id': rec.id, 'scope': scope_label}, status=status.HTTP_201_CREATED)
+
+
+class MyCaseRemindersView(APIView):
+    """
+    GET /api/cases/reminders/inbox/ - unread case reminders addressed to the
+    logged-in officer (newest first), shaped like the RTI reminders list.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        from apps.users.models import NotificationRecord
+        target_schema, err_resp = _resolve_tenant_and_validate(request)
+        if err_resp:
+            return err_resp
+        uid = str(getattr(request.user, 'uid', '') or '').strip()
+        results = []
+        if uid:
+            with TenantContext(target_schema):
+                rows = _active_case_reminders(uid)
+                broadcasts = list(NotificationRecord.objects.filter(
+                    _broadcasts_for(request.user)).order_by('-created_at')[:50])
+            for n in broadcasts:
+                results.append({
+                    'id': f'broadcast-{n.id}', 'kind': 'broadcast', 'title': n.title, 'message': n.body,
+                    'case_number': '', 'days_left': None,
+                    'created_at': n.created_at.isoformat() if n.created_at else '',
+                })
+            for n, days_left, case in rows:
+                results.append({
+                    'id': f'case-{n.id}', 'kind': 'manual', 'title': n.title, 'message': n.body,
+                    'case_number': n.registration_uid or '', 'days_left': days_left,
+                    # Lets the app open the case when the reminder is tapped
+                    'case_id': str(case.pk) if case is not None else '',
+                    'focus_fields': _reminder_focus_fields(n.title),
+                    'created_at': n.created_at.isoformat() if n.created_at else '',
+                })
+        return Response({'count': len(results), 'results': results})
+
+
+class SendCaseReminderView(APIView):
+    """
+    POST /api/cases/reminders/send/ - a senior sends a supervisory reminder
+    (e.g. "Charge Sheet Due") to the IO of a case. Saved like "Remind to IO",
+    so it shows in the IO's case reminders.
+
+    Body: case_id, reminder_type, notes; case_number, station_name, io_uid and
+    io_name are used only when case_id is not a case record.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        from apps.users.models import NotificationRecord
+        from apps.crimetab.case_access import can_access_station
+        target_schema, err_resp = _resolve_tenant_and_validate(request)
+        if err_resp:
+            return err_resp
+
+        data = request.data or {}
+        clean = lambda k: str(data.get(k) or '').strip()
+        case_id, reminder_type, notes = clean('case_id'), clean('reminder_type'), clean('notes')
+        case_number, station, io_uid, io_name = (
+            clean('case_number'), clean('station_name'), clean('io_uid'), clean('io_name'))
+        if not reminder_type:
+            return Response({'error': 'reminder_type is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        user = request.user
+        with TenantContext(target_schema):
+            case = CaseRecord.objects.filter(pk=case_id).first() if case_id.isdigit() else None
+            if case is not None:
+                case_number = case.case_number or case_number
+                station = case.station_name or station
+                io_uid = str(case.assigned_officer_uid or '').strip() or io_uid
+                io_name = case.assigned_officer or io_name
+
+            if not io_uid:
+                return Response({'error': 'This case has no assigned IO to remind.'},
+                                status=status.HTTP_400_BAD_REQUEST)
+            if station and not can_access_station(user, station):
+                return Response({'error': 'You cannot send reminders for this station.'},
+                                status=status.HTTP_403_FORBIDDEN)
+
+            sender = getattr(user, 'name', '') or 'Senior officer'
+            designation = getattr(user, 'designation', '') or ''
+            sender_label = f"{sender} ({designation})" if designation else sender
+            body = f"Reminder from {sender_label} for case {case_number or case_id}"
+            body += f" registered at {station}." if station else "."
+            if notes:
+                body += f" Note: {notes}"
+            NotificationRecord.objects.create(
+                target_user_uid=io_uid,
+                target_station_name=station,
+                title=f"{reminder_type}: Case {case_number or case_id}",
+                body=body,
+                category=CASE_REMINDER_CATEGORY,
+                registration_uid=case_number or case_id,
+                status='pending',
+            )
+        return Response({'status': 'success', 'io_uid': io_uid, 'io_name': io_name,
+                         'case_number': case_number}, status=status.HTTP_201_CREATED)
+
+
+class MyCaseRemindersSeenView(APIView):
+    """POST /api/cases/reminders/seen/ - mark the officer's case reminders as read."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        from apps.users.models import NotificationRecord
+        target_schema, err_resp = _resolve_tenant_and_validate(request)
+        if err_resp:
+            return err_resp
+        uid = str(getattr(request.user, 'uid', '') or '').strip()
+        updated = 0
+        if uid:
+            with TenantContext(target_schema):
+                updated = NotificationRecord.objects.filter(
+                    category=CASE_REMINDER_CATEGORY, target_user_uid=uid, is_read=False,
+                ).update(is_read=True)
+        return Response({'updated': updated})
 
 
 class CasesByCrimeTypeView(APIView):
@@ -1532,9 +1810,7 @@ class DetectedCasesView(EnrichDataMixin, APIView):
                 queryset = get_cases_by_status('Detected')
                 
                 user = request.user
-                if not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-                    stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                    queryset = queryset.filter(station_name__in=stations)
+                queryset = scope_by_station(queryset, user)
 
                 # Apply ?io filter
                 io_name = request.query_params.get('io')
@@ -1588,9 +1864,7 @@ class IOWiseDetectedView(APIView):
                 queryset = get_cases_by_status('Detected')
                 
                 user = request.user
-                if not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-                    stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                    queryset = queryset.filter(station_name__in=stations)
+                queryset = scope_by_station(queryset, user)
 
                 start_date = request.query_params.get('start_date')
                 end_date = request.query_params.get('end_date')
@@ -1633,9 +1907,7 @@ class TimeWiseDetectedView(APIView):
                 queryset = get_cases_by_status('Detected')
                 
                 user = request.user
-                if not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-                    stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                    queryset = queryset.filter(station_name__in=stations)
+                queryset = scope_by_station(queryset, user)
 
                 now = timezone.now()
                 month_1 = now - timedelta(days=30)
@@ -1671,9 +1943,7 @@ class ArrestedCaseWiseView(PendingCasesView):
             queryset = get_cases_by_status('arrested')
             
             user = request.user
-            if not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-                stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                queryset = queryset.filter(station_name__in=stations)
+            queryset = scope_by_station(queryset, user)
 
             io_name = request.query_params.get('io')
             if io_name:
@@ -1712,9 +1982,7 @@ class IOWiseArrestedView(IOWisePendingView):
             queryset = get_cases_by_status('arrested')
             
             user = request.user
-            if not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-                stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                queryset = queryset.filter(station_name__in=stations)
+            queryset = scope_by_station(queryset, user)
 
             start_date = request.query_params.get('start_date')
             end_date = request.query_params.get('end_date')
@@ -1751,9 +2019,7 @@ class TimeWiseArrestedView(TimeWisePendingView):
             queryset = get_cases_by_status('arrested')
             
             user = request.user
-            if not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-                stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                queryset = queryset.filter(station_name__in=stations)
+            queryset = scope_by_station(queryset, user)
 
             now = timezone.now()
             month_1 = now - timedelta(days=30)
@@ -1812,9 +2078,7 @@ class RepeatOffenderCaseWiseView(PendingCasesView):
             
             user = request.user
             stations = None
-            if not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-                stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                queryset = queryset.filter(station_name__in=stations)
+            queryset = scope_by_station(queryset, user)
 
             io_name = request.query_params.get('io')
             if io_name:
@@ -1853,9 +2117,7 @@ class IOWiseRepeatOffenderView(IOWisePendingView):
             queryset = get_cases_by_status('repeat_offender')
             
             user = request.user
-            if not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-                stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                queryset = queryset.filter(station_name__in=stations)
+            queryset = scope_by_station(queryset, user)
 
             start_date = request.query_params.get('start_date')
             end_date = request.query_params.get('end_date')
@@ -1889,9 +2151,7 @@ class JuvenileCaseWiseView(PendingCasesView):
             queryset = get_cases_by_status('juvenile')
             
             user = request.user
-            if not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-                stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                queryset = queryset.filter(station_name__in=stations)
+            queryset = scope_by_station(queryset, user)
 
             io_name = request.query_params.get('io')
             if io_name:
@@ -1928,9 +2188,7 @@ class IOWiseJuvenileView(IOWisePendingView):
             queryset = get_cases_by_status('juvenile')
             
             user = request.user
-            if not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-                stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                queryset = queryset.filter(station_name__in=stations)
+            queryset = scope_by_station(queryset, user)
 
             start_date = request.query_params.get('start_date')
             end_date = request.query_params.get('end_date')
@@ -1967,9 +2225,7 @@ class TimeWiseJuvenileView(TimeWisePendingView):
             queryset = get_cases_by_status('juvenile')
             
             user = request.user
-            if not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-                stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                queryset = queryset.filter(station_name__in=stations)
+            queryset = scope_by_station(queryset, user)
 
             now = timezone.now()
             month_1 = now - timedelta(days=30)
@@ -2007,9 +2263,7 @@ class TimeWiseRepeatOffenderView(TimeWisePendingView):
             queryset = get_cases_by_status('repeat_offender')
             
             user = request.user
-            if not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-                stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                queryset = queryset.filter(station_name__in=stations)
+            queryset = scope_by_station(queryset, user)
 
             now = timezone.now()
             month_1 = now - timedelta(days=30)
@@ -2048,6 +2302,53 @@ def _yes_no_answer(value):
     return answer
 
 
+def _nafis_pending_reasons(extra, table=None):
+    """Why a case's fingerprint / NAFIS is pending ([] when done). `table` is
+    its CaseForensics row (where the Common Form saves it), read first."""
+    extra = extra if isinstance(extra, dict) else {}
+    inv = extra.get('investigationNotes') or (extra.get('commonForm') or {}).get('investigationNotes') or {}
+
+    # Older forms saved 'fingerprintVal' / 'nafisDate'; the Common Form's
+    # Evidence checkboxes save fingerprint_taken / nafis_fingerprint
+    # (true when ticked) with fingerprint_taken_date / nafis_fingerprint_date
+    fp_val = _yes_no_answer(
+        extra.get('fingerprintVal') or inv.get('fingerprintVal')
+        or extra.get('fingerprint_taken') or extra.get('fingerprintTaken'))
+    fp_date = str(extra.get('fingerprintDate') or inv.get('fingerprintDate')
+                  or extra.get('fingerprint_taken_date') or '').strip()
+    nafis_val = _yes_no_answer(
+        extra.get('nafisFingerprint') or extra.get('nafis_fingerprint')
+        or inv.get('nafisFingerprint'))
+    nafis_date = str(extra.get('nafisDate') or inv.get('nafisDate')
+                     or extra.get('nafis_fingerprint_date') or '').strip()
+    if table is not None:
+        if table.fingerprint_taken is not None:
+            fp_val = 'yes' if table.fingerprint_taken else 'no'
+        if table.fingerprint_taken_date:
+            fp_date = table.fingerprint_taken_date.strftime('%d/%m/%Y')
+        if table.nafis_fingerprint is not None:
+            nafis_val = 'yes' if table.nafis_fingerprint else 'no'
+        if table.nafis_fingerprint_date:
+            nafis_date = table.nafis_fingerprint_date.strftime('%d/%m/%Y')
+
+    # Pending: marked 'no', or without any date
+    reasons = []
+    if fp_val == 'no':
+        reasons.append('Fingerprint Not Taken')
+    elif fp_val == 'yes' and not fp_date:
+        reasons.append('Fingerprint Date Missing')
+    elif not fp_val and not fp_date:
+        reasons.append('Fingerprint Pending')
+
+    if nafis_val == 'no':
+        reasons.append('NAFIS Not Taken')
+    elif nafis_val == 'yes' and not nafis_date:
+        reasons.append('NAFIS Date Missing')
+    elif not nafis_val and not nafis_date:
+        reasons.append('NAFIS Pending')
+    return reasons
+
+
 class NAFISCaseWiseView(PendingCasesView):
     def _enrich_data(self, data_list):
         # case_forensics (where the Common Form saves it) first, then the case JSON
@@ -2058,55 +2359,9 @@ class NAFISCaseWiseView(PendingCasesView):
             if not isinstance(item.get('extra_fields'), dict):
                 item['extra_fields'] = {}
             extra = item['extra_fields']
-            inv = extra.get('investigationNotes') or extra.get('commonForm', {}).get('investigationNotes') or {}
-            
-            # Older forms saved 'fingerprintVal' / 'nafisDate'; the Common Form's
-            # Evidence checkboxes save fingerprint_taken / nafis_fingerprint
-            # (true when ticked) with fingerprint_taken_date / nafis_fingerprint_date
-            fp_val = _yes_no_answer(
-                extra.get('fingerprintVal') or inv.get('fingerprintVal')
-                or extra.get('fingerprint_taken') or extra.get('fingerprintTaken'))
-            fp_date = str(extra.get('fingerprintDate') or inv.get('fingerprintDate')
-                          or extra.get('fingerprint_taken_date') or '').strip()
-            nafis_val = _yes_no_answer(
-                extra.get('nafisFingerprint') or extra.get('nafis_fingerprint')
-                or inv.get('nafisFingerprint'))
-            nafis_date = str(extra.get('nafisDate') or inv.get('nafisDate')
-                             or extra.get('nafis_fingerprint_date') or '').strip()
-            table = forensics.get(item.get('id'))
-            if table is not None:
-                if table.fingerprint_taken is not None:
-                    fp_val = 'yes' if table.fingerprint_taken else 'no'
-                if table.fingerprint_taken_date:
-                    fp_date = table.fingerprint_taken_date.strftime('%d/%m/%Y')
-                if table.nafis_fingerprint is not None:
-                    nafis_val = 'yes' if table.nafis_fingerprint else 'no'
-                if table.nafis_fingerprint_date:
-                    nafis_date = table.nafis_fingerprint_date.strftime('%d/%m/%Y')
+            reasons = _nafis_pending_reasons(extra, forensics.get(item.get('id')))
+            is_pending = bool(reasons)
 
-            # Check if pending: marked as 'no' or false or without any date
-            is_pending = False
-            reasons = []
-            if fp_val in ['no', 'false']:
-                is_pending = True
-                reasons.append('Fingerprint Not Taken')
-            elif fp_val == 'yes' and not fp_date:
-                is_pending = True
-                reasons.append('Fingerprint Date Missing')
-            elif not fp_val and not fp_date:
-                is_pending = True
-                reasons.append('Fingerprint Pending')
-                
-            if nafis_val in ['no', 'false']:
-                is_pending = True
-                reasons.append('NAFIS Not Taken')
-            elif nafis_val == 'yes' and not nafis_date:
-                is_pending = True
-                reasons.append('NAFIS Date Missing')
-            elif not nafis_val and not nafis_date:
-                is_pending = True
-                reasons.append('NAFIS Pending')
-                
             item['extra_fields']['nafis_status'] = 'Pending' if is_pending else 'Done'
             item['extra_fields']['nafis_status_color'] = 'red' if is_pending else 'green'
             item['extra_fields']['nafis_reason'] = ', '.join(reasons) if reasons else 'NAFIS Pending'
@@ -2149,9 +2404,7 @@ class NAFISCaseWiseView(PendingCasesView):
             queryset = get_cases_by_status('nafis')
             
             user = request.user
-            if not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-                stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                queryset = queryset.filter(station_name__in=stations)
+            queryset = scope_by_station(queryset, user)
 
             io_name = request.query_params.get('io')
             if io_name:
@@ -2194,9 +2447,7 @@ class IOWiseNAFISView(IOWisePendingView):
             queryset = get_cases_by_status('nafis')
             
             user = request.user
-            if not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-                stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                queryset = queryset.filter(station_name__in=stations)
+            queryset = scope_by_station(queryset, user)
 
             start_date = request.query_params.get('start_date')
             end_date = request.query_params.get('end_date')
@@ -2234,9 +2485,7 @@ class TimeWiseNAFISView(TimeWisePendingView):
             queryset = get_cases_by_status('nafis')
             
             user = request.user
-            if not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-                stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                queryset = queryset.filter(station_name__in=stations)
+            queryset = scope_by_station(queryset, user)
 
             now = timezone.now()
             month_1 = now - timedelta(days=30)
@@ -2598,9 +2847,7 @@ class VictimCaseWiseView(APIView):
             queryset = get_victim_cases()
 
             user = request.user
-            if not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-                stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                queryset = queryset.filter(station_name__in=stations)
+            queryset = scope_by_station(queryset, user)
 
             target_station = request.query_params.get('station_name')
             if target_station and target_station != 'All Stations':
@@ -2654,9 +2901,7 @@ class VictimStatsView(APIView):
             queryset = get_victim_cases()
             
             user = request.user
-            if not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-                stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                queryset = queryset.filter(station_name__in=stations)
+            queryset = scope_by_station(queryset, user)
 
             target_station = request.query_params.get('station_name')
             if target_station and target_station != 'All Stations':
@@ -2805,9 +3050,7 @@ class VictimTimeWiseView(APIView):
             queryset = get_victim_cases()
 
             user = request.user
-            if not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-                stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                queryset = queryset.filter(station_name__in=stations)
+            queryset = scope_by_station(queryset, user)
 
             target_station = request.query_params.get('station_name')
             if target_station and target_station != 'All Stations':
@@ -2853,9 +3096,7 @@ class VictimIOWiseView(APIView):
             queryset = get_victim_cases()
 
             user = request.user
-            if not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-                stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                queryset = queryset.filter(station_name__in=stations)
+            queryset = scope_by_station(queryset, user)
 
             target_station = request.query_params.get('station_name')
             if target_station and target_station != 'All Stations':
@@ -2886,7 +3127,27 @@ class VictimIOWiseView(APIView):
 from apps.cases.serializers import ItssoCaseRecordSerializer
 from apps.cases.itsso_service import ItssoService
 
+def _itsso_period_q(period):
+    """Q of the created_at range of a Time Wise bucket (same ranges as
+    ItssoTimeWiseView), or None for an unknown period."""
+    from datetime import timedelta
+    from django.db.models import Q
+    from django.utils import timezone
+    now = timezone.now()
+    d = lambda days: now - timedelta(days=days)
+    return {
+        'Under 1 month': Q(created_at__gte=d(30)),
+        '1 to 3 months': Q(created_at__gte=d(90), created_at__lt=d(30)),
+        '3 to 6 months': Q(created_at__gte=d(180), created_at__lt=d(90)),
+        '6 to 12 months': Q(created_at__gte=d(365), created_at__lt=d(180)),
+        'More than 1 year': Q(created_at__lt=d(365)),
+        'Under 3 months (Total)': Q(created_at__gte=d(90)),
+    }.get((period or '').strip())
+
+
 class ItssoCasesView(APIView):
+    """Optional filters: period (a Time Wise bucket) and io (an IO Wise
+    io_uid; 'Unassigned' or empty means no assigned officer)."""
     permission_classes = [permissions.IsAuthenticated, HasPermission('case:view')]
 
     def get(self, request):
@@ -2894,9 +3155,7 @@ class ItssoCasesView(APIView):
         queryset = ItssoService.get_itsso_cases_queryset()
 
         user = request.user
-        if not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-            stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-            queryset = queryset.filter(station_name__in=stations)
+        queryset = scope_by_station(queryset, user)
 
         target_station = request.query_params.get('station_name')
         if target_station and target_station != 'All Stations':
@@ -2928,6 +3187,17 @@ class ItssoCasesView(APIView):
                 ) & ~Q(extra_fields__charge_sheet_number='') & ~Q(extra_fields__charge_sheet_no='') & ~Q(extra_fields__cc_st_number='') & ~Q(extra_fields__ccStNumber='')
                 queryset = queryset.exclude(has_cs_q)
 
+        # Drill-down from the Time Wise / IO Wise tabs
+        period_q = _itsso_period_q(request.query_params.get('period'))
+        if period_q is not None:
+            queryset = queryset.filter(period_q)
+        if 'io' in request.query_params:
+            io = request.query_params.get('io', '').strip()
+            if io and io != 'Unassigned':
+                queryset = queryset.filter(assigned_officer=io)
+            else:
+                queryset = queryset.filter(Q(assigned_officer__isnull=True) | Q(assigned_officer=''))
+
         paginator = StandardCasePagination()
         page = paginator.paginate_queryset(queryset.order_by('-created_at'), request)
         if page is not None:
@@ -2954,9 +3224,7 @@ class ItssoIOWiseView(APIView):
         queryset = ItssoService.get_itsso_cases_queryset()
 
         user = request.user
-        if not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-            stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-            queryset = queryset.filter(station_name__in=stations)
+        queryset = scope_by_station(queryset, user)
 
         target_station = request.query_params.get('station_name')
         if target_station and target_station != 'All Stations':
@@ -2996,9 +3264,7 @@ class ItssoTimeWiseView(APIView):
         queryset = ItssoService.get_itsso_cases_queryset()
 
         user = request.user
-        if not (check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')):
-            stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-            queryset = queryset.filter(station_name__in=stations)
+        queryset = scope_by_station(queryset, user)
 
         target_station = request.query_params.get('station_name')
         if target_station and target_station != 'All Stations':
@@ -3012,26 +3278,9 @@ class ItssoTimeWiseView(APIView):
             elif st in ['pending', 'open']:
                 queryset = queryset.filter(Q(extra_fields__charge_sheet_date__isnull=True) | Q(extra_fields__charge_sheet_date__exact=''))
 
-        now = timezone.now()
-        month_1 = now - timedelta(days=30)
-        months_3 = now - timedelta(days=90)
-        months_6 = now - timedelta(days=180)
-        year_1 = now - timedelta(days=365)
-
-        under_1_month = queryset.filter(created_at__gte=month_1).count()
-        months_1_to_3 = queryset.filter(created_at__gte=months_3, created_at__lt=month_1).count()
-        months_3_to_6 = queryset.filter(created_at__gte=months_6, created_at__lt=months_3).count()
-        months_6_to_12 = queryset.filter(created_at__gte=year_1, created_at__lt=months_6).count()
-        more_than_1_year = queryset.filter(created_at__lt=year_1).count()
-
-        results = [
-            {'period': 'Under 1 month', 'count': under_1_month},
-            {'period': '1 to 3 months', 'count': months_1_to_3},
-            {'period': '3 to 6 months', 'count': months_3_to_6},
-            {'period': '6 to 12 months', 'count': months_6_to_12},
-            {'period': 'More than 1 year', 'count': more_than_1_year},
-            {'period': 'Under 3 months (Total)', 'count': under_1_month + months_1_to_3}
-        ]
+        periods = ('Under 1 month', '1 to 3 months', '3 to 6 months', '6 to 12 months',
+                   'More than 1 year', 'Under 3 months (Total)')
+        results = [{'period': p, 'count': queryset.filter(_itsso_period_q(p)).count()} for p in periods]
         return Response(results)
 
 
@@ -3119,8 +3368,7 @@ class DarCasesListView(APIView):
             can_view_all = (
                 getattr(user, 'is_superuser', False)
                 or getattr(user, 'is_staff', False)
-                or check_dynamic_permission(user, 'district:view_data')
-                or check_dynamic_permission(user, 'state:view_all')
+                or hierarchy_stations(user) is None
             )
 
             target_station = request.query_params.get('station_name')
@@ -3129,8 +3377,7 @@ class DarCasesListView(APIView):
             allowed_stations = None
 
             if not can_view_all:
-                user_stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                user_stations = [s for s in user_stations if s]
+                user_stations = hierarchy_stations(user) or []
                 if target_station:
                     if target_station not in user_stations:
                         raise exceptions.PermissionDenied("You do not have access to view data for this police station.")
@@ -3221,16 +3468,14 @@ class DarSummaryStatsView(APIView):
             can_view_all = (
                 getattr(user, 'is_superuser', False)
                 or getattr(user, 'is_staff', False)
-                or check_dynamic_permission(user, 'district:view_data')
-                or check_dynamic_permission(user, 'state:view_all')
+                or hierarchy_stations(user) is None
             )
 
             target_station = request.query_params.get('station_name')
             allowed_stations = None
 
             if not can_view_all:
-                user_stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                user_stations = [s for s in user_stations if s]
+                user_stations = hierarchy_stations(user) or []
                 if target_station and target_station not in user_stations:
                     raise exceptions.PermissionDenied("You do not have access to view data for this police station.")
                 allowed_stations = user_stations
@@ -3358,8 +3603,7 @@ class IradCasesListView(APIView):
             can_view_all = (
                 getattr(user, 'is_superuser', False)
                 or getattr(user, 'is_staff', False)
-                or check_dynamic_permission(user, 'district:view_data')
-                or check_dynamic_permission(user, 'state:view_all')
+                or hierarchy_stations(user) is None
             )
 
             target_station = request.query_params.get('station_name')
@@ -3368,8 +3612,7 @@ class IradCasesListView(APIView):
             allowed_stations = None
 
             if not can_view_all:
-                user_stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                user_stations = [s for s in user_stations if s]
+                user_stations = hierarchy_stations(user) or []
                 if target_station:
                     if target_station not in user_stations:
                         raise exceptions.PermissionDenied("You do not have access to view data for this police station.")
@@ -3460,16 +3703,14 @@ class IradSummaryStatsView(APIView):
             can_view_all = (
                 getattr(user, 'is_superuser', False)
                 or getattr(user, 'is_staff', False)
-                or check_dynamic_permission(user, 'district:view_data')
-                or check_dynamic_permission(user, 'state:view_all')
+                or hierarchy_stations(user) is None
             )
 
             target_station = request.query_params.get('station_name')
             allowed_stations = None
 
             if not can_view_all:
-                user_stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                user_stations = [s for s in user_stations if s]
+                user_stations = hierarchy_stations(user) or []
                 if target_station and target_station not in user_stations:
                     raise exceptions.PermissionDenied("You do not have access to view data for this police station.")
                 allowed_stations = user_stations
@@ -3701,8 +3942,7 @@ class SummonsWarrantReportView(APIView):
                     allowed_stations = div_stations
             else:
                 # Station level and regular officers (PL level and below): strictly their own assigned station(s)
-                user_stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                user_stations = [s for s in user_stations if s]
+                user_stations = hierarchy_stations(user) or []
                 if target_station:
                     if target_station not in user_stations:
                         raise exceptions.PermissionDenied("You do not have access to view data for this police station.")
@@ -3796,13 +4036,12 @@ class MonthlyCrimeComparativeView(APIView):
                     cutoff_day = None
 
             # Station filtering with multi-tenancy access checks
-            can_view_all = check_dynamic_permission(user, 'district:view_data') or check_dynamic_permission(user, 'state:view_all')
+            can_view_all = hierarchy_stations(user) is None
             target_station = request.query_params.get('station_name')
             allowed_stations = None
 
             if not can_view_all:
-                user_stations = [getattr(user, 'station_name', '')] + (getattr(user, 'additional_stations', []) or [])
-                user_stations = [s for s in user_stations if s]
+                user_stations = hierarchy_stations(user) or []
                 if target_station:
                     if target_station not in user_stations:
                         raise exceptions.PermissionDenied("You do not have access to view data for this police station.")

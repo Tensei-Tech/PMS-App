@@ -94,6 +94,9 @@ class ApiConfig {
   static String get appVersion => '$baseUrl/app-version/';
   static String get authPendingApprovals =>
       '$baseUrl/auth/notifications/pending-approvals/';
+  // Officers the logged-in Station Head created (Create Officers page)
+  static String get authStationCreatedOfficers =>
+      '$baseUrl/auth/officers/created-by-me/';
   static String authApproveRegistration(String uid) =>
       '$baseUrl/auth/users/$uid/approve-registration/';
 
@@ -102,6 +105,10 @@ class ApiConfig {
   static String get hierarchyDirectory => '$baseUrl/users/hierarchy-directory/';
   static String get stations => '$baseUrl/stations/';
   static String get cases => '$baseUrl/cases/';
+  static String get caseReminders => '$baseUrl/cases/reminders/inbox/';
+  static String get caseRemindersSeen => '$baseUrl/cases/reminders/seen/';
+  static String get caseReminderSend => '$baseUrl/cases/reminders/send/';
+  static String get broadcastSend => '$baseUrl/cases/broadcasts/send/';
   static String get master => '$baseUrl/master/';
   static String get uiConfig => '${master}ui-config/'; // master ends with '/'
   static String get masterStates => '$baseUrl/master/states/';

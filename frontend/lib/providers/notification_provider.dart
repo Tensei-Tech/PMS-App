@@ -4,6 +4,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import '../services/backend_case_service.dart';
 import '../services/fcm_service.dart';
 import '../services/mpda_service.dart';
 import '../services/preventive_service.dart';
@@ -125,8 +126,46 @@ class NotificationProvider extends ChangeNotifier {
     if (changed) notifyListeners();
   }
 
+  /// Case reminders sent to the logged-in officer by a senior officer
+  /// ("Remind to IO" on Disposal, NAFIS reminders, ...).
+  List<Map<String, dynamic>> _caseReminders = const [];
+
+  List<Map<String, dynamic>> get caseReminders => _caseReminders;
+
+  Timer? _caseReminderPoll;
+
+  /// Keep the case reminders fresh while the app is open, so a reminder a
+  /// senior sends now shows without reopening the dashboard. Safe to call
+  /// more than once.
+  void startCaseReminderPolling({
+    Duration every = const Duration(seconds: 60),
+  }) {
+    if (_caseReminderPoll != null) return;
+    _caseReminderPoll = Timer.periodic(every, (_) => loadCaseReminders());
+  }
+
+  /// Stop polling and forget the reminders (call on logout).
+  void stopCaseReminderPolling() {
+    _caseReminderPoll?.cancel();
+    _caseReminderPoll = null;
+    _caseReminders = const [];
+    notifyListeners();
+  }
+
+  /// Reload the officer's case reminders (call on dashboard open).
+  Future<void> loadCaseReminders() async {
+    final data = await BackendCaseService().fetchMyCaseReminders();
+    _caseReminders = ((data['results'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    notifyListeners();
+  }
+
   // A reminder counts as new again every day until the end date
   String _reminderKey(Map r) {
+    // Broadcasts stay listed for days; once seen they are not new again
+    if (r['kind'] == 'broadcast') return '${r['id']}';
     final now = DateTime.now();
     return '${r['id']}@${now.year}-${now.month}-${now.day}';
   }
@@ -159,7 +198,10 @@ class NotificationProvider extends ChangeNotifier {
               ? r['unread'] == true
               : !_seenReminderKeys.contains(_reminderKey(r)))
           .length +
-      _preventiveReminders.where((r) => r['unread'] == true).length;
+      _preventiveReminders.where((r) => r['unread'] == true).length +
+      _caseReminders
+          .where((r) => !_seenReminderKeys.contains(_reminderKey(r)))
+          .length;
 
   /// Start listening to the FCM foreground stream.
   /// Call this once from main.dart after FcmService.initialize().
@@ -192,6 +234,10 @@ class NotificationProvider extends ChangeNotifier {
     }
     _seenReminderKeys.addAll(_detentionReminders.map(_reminderKey));
     _seenReminderKeys.addAll(_rtiReminders.map(_reminderKey));
+    _seenReminderKeys.addAll(_caseReminders.map(_reminderKey));
+    if (_caseReminders.isNotEmpty) {
+      BackendCaseService().markCaseRemindersSeen();
+    }
     // Reading RTI reminders clears the bell only: a manual reminder stays listed
     // while its application is unanswered (the backend decides)
     if (_rtiReminders
@@ -226,6 +272,7 @@ class NotificationProvider extends ChangeNotifier {
   void dispose() {
     _poll?.cancel();
     _fcmSub?.cancel();
+    _caseReminderPoll?.cancel();
     super.dispose();
   }
 }

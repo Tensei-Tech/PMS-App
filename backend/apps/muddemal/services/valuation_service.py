@@ -37,22 +37,22 @@ def calculate_register_valuations(register: MuddemalRegister) -> Dict[str, Any]:
     return calculate_property_set_valuations(properties)
 
 
+def stolen_property_q() -> Q:
+    """
+    Stolen items partition: category is STOLEN_PROPERTY / RECOVERED_STOLEN_PROPERTY
+    or the status is one of the stolen/recovered statuses.
+    """
+    return (
+        Q(property_category__category_code__in=['STOLEN_PROPERTY', 'RECOVERED_STOLEN_PROPERTY']) |
+        Q(property_status__in=['Stolen – Not Recovered', 'Recovered', 'Partially Recovered'])
+    )
+
+
 def calculate_property_set_valuations(properties: QuerySet[MuddemalProperty]) -> Dict[str, Any]:
     """
     Computes aggregated valuation metrics across any filtered set of Muddemal properties.
     """
-    stolen_statuses = [
-        'Stolen – Not Recovered',
-        'Recovered',
-        'Partially Recovered',
-    ]
-
-    # Stolen items partition: either category is STOLEN_PROPERTY / RECOVERED_STOLEN_PROPERTY
-    # or status is in stolen_statuses
-    stolen_qs = properties.filter(
-        Q(property_category__category_code__in=['STOLEN_PROPERTY', 'RECOVERED_STOLEN_PROPERTY']) |
-        Q(property_status__in=stolen_statuses)
-    )
+    stolen_qs = properties.filter(stolen_property_q())
 
     total_stolen_items_count = stolen_qs.count()
 

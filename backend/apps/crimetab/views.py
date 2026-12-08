@@ -21,7 +21,9 @@ from apps.crimetab.models.dynamic_engine import (
 )
 from apps.core.tenancy import TenantContext, get_active_tenant_schema
 from apps.core.cache_decorators import cache_response
-from apps.crimetab.case_access import can_access_station, can_delete_case, can_edit_case, scope_by_station
+from apps.crimetab.case_access import (
+    allowed_stations, can_access_station, can_delete_case, can_edit_case, filter_by_station_param, scope_by_station,
+)
 from apps.crimetab.models.common_form import (
     CrimeRegistrationInfo,
     Act,
@@ -154,7 +156,8 @@ class CaseCategoryGroupViewSet(viewsets.ReadOnlyModelViewSet):
         target_schema = get_active_tenant_schema(request)
         with TenantContext(target_schema):
             station_name = request.query_params.get('station_name') or getattr(request, 'station_name', None)
-            data = get_group_counters(int(pk), station_name=station_name)
+            scope = allowed_stations(request.user)  # stations this user may see
+            data = get_group_counters(int(pk), station_name=station_name, stations=scope)
             return Response(data)
 
     @action(detail=True, methods=['get'])
@@ -230,6 +233,7 @@ class CaseCategoryViewSet(viewsets.ReadOnlyModelViewSet):
         target_schema = get_active_tenant_schema(request)
         with TenantContext(target_schema):
             station_name = request.query_params.get('station_name') or getattr(request, 'station_name', None)
+            scope = allowed_stations(request.user)  # stations this user may see
             include_counters = request.query_params.get('include_counters', 'true').lower() in ['true', '1']
             cats = CaseCategory.objects.filter(
                 group__isnull=True,
@@ -241,7 +245,7 @@ class CaseCategoryViewSet(viewsets.ReadOnlyModelViewSet):
             for c in cats:
                 c_data = CaseCategorySerializer(c).data
                 if include_counters:
-                    c_data['counters'] = get_category_counters(c.category_id, station_name=station_name)
+                    c_data['counters'] = get_category_counters(c.category_id, station_name=station_name, stations=scope)
                 c_data['has_children'] = CaseCategory.objects.filter(
                     parent_category_id__in=get_twin_category_ids(c.category_id),
                     is_active=True
@@ -261,6 +265,7 @@ class CaseCategoryViewSet(viewsets.ReadOnlyModelViewSet):
         target_schema = get_active_tenant_schema(request)
         with TenantContext(target_schema):
             station_name = request.query_params.get('station_name') or getattr(request, 'station_name', None)
+            scope = allowed_stations(request.user)  # stations this user may see
             groups_data = []
             for g in CaseCategoryGroup.objects.all().order_by('display_order', 'group_id'):
                 g_cats = CaseCategory.objects.filter(group=g, parent_category__isnull=True, is_active=True).order_by('display_order', 'category_id')
@@ -269,11 +274,11 @@ class CaseCategoryViewSet(viewsets.ReadOnlyModelViewSet):
                     'group_name': g.group_name,
                     'group_code': g.group_code,
                     'display_order': g.display_order,
-                    'counters': get_group_counters(g.group_id, station_name=station_name),
+                    'counters': get_group_counters(g.group_id, station_name=station_name, stations=scope),
                     'categories': [
                         {
                             **CaseCategorySerializer(cat).data,
-                            'counters': get_category_counters(cat.category_id, station_name=station_name),
+                            'counters': get_category_counters(cat.category_id, station_name=station_name, stations=scope),
                             'has_children': CaseCategory.objects.filter(
                                 parent_category_id__in=get_twin_category_ids(cat.category_id),
                                 is_active=True
@@ -292,7 +297,7 @@ class CaseCategoryViewSet(viewsets.ReadOnlyModelViewSet):
             standalone_data = [
                 {
                     **CaseCategorySerializer(cat).data,
-                    'counters': get_category_counters(cat.category_id, station_name=station_name),
+                    'counters': get_category_counters(cat.category_id, station_name=station_name, stations=scope),
                     'has_children': CaseCategory.objects.filter(
                         parent_category_id__in=get_twin_category_ids(cat.category_id),
                         is_active=True
@@ -410,7 +415,8 @@ class CaseCategoryViewSet(viewsets.ReadOnlyModelViewSet):
                 cat_id = cat.category_id
 
             station_name = request.query_params.get('station_name') or getattr(request, 'station_name', None)
-            data = get_category_counters(cat_id, station_name=station_name)
+            scope = allowed_stations(request.user)  # stations this user may see
+            data = get_category_counters(cat_id, station_name=station_name, stations=scope)
             return Response(data)
 
     @action(detail=True, methods=['get'])
@@ -444,6 +450,7 @@ class CaseCategoryViewSet(viewsets.ReadOnlyModelViewSet):
                 return Response([], status=status.HTTP_200_OK)
 
             station_name = request.query_params.get('station_name') or getattr(request, 'station_name', None)
+            scope = allowed_stations(request.user)  # stations this user may see
             # All categories in one query; twins, sub-trees and counts use it
             index = CategoryIndex()
             twin_ids = get_twin_category_ids(cat_id, index)
@@ -461,7 +468,7 @@ class CaseCategoryViewSet(viewsets.ReadOnlyModelViewSet):
             results = []
             for c in combined_children:
                 c_data = CaseCategorySerializer(c).data
-                c_data['counters'] = get_category_counters(c.category_id, station_name=station_name, index=index)
+                c_data['counters'] = get_category_counters(c.category_id, station_name=station_name, index=index, stations=scope)
                 c_data['has_children'] = any(index.active_children(t) for t in index.twins(c.category_id))
                 results.append(c_data)
             return Response(results)
@@ -597,7 +604,7 @@ class CaseCategoryViewSet(viewsets.ReadOnlyModelViewSet):
             qs = scope_by_station(CaseRecord.objects.filter(q_filter).distinct(), request.user)
 
             if station_name:
-                qs = qs.filter(station_name__iexact=station_name)
+                qs = filter_by_station_param(qs, station_name)
             if status_filter:
                 qs = qs.filter(status__iexact=status_filter)
             if search:
@@ -1722,6 +1729,9 @@ class CrimeCaseManageView(APIView):
                     search = request.query_params.get('search')
 
                     qs = scope_by_station(CaseRecord.objects.all(), request.user)
+                    ids = [i.strip() for i in request.query_params.get('ids', '').split(',') if i.strip()]
+                    if ids:
+                        qs = qs.filter(id__in=ids)
                     if module_key and module_key.lower() not in ['all', '']:
                         mod_lower = module_key.lower().strip()
                         if mod_lower == 'undetected':
@@ -1766,8 +1776,9 @@ class CrimeCaseManageView(APIView):
                             )
                             qs = qs.filter(q_mod).distinct()
 
-                    if station_name and station_name.strip().upper() not in ['ALL', '']:
-                        qs = qs.filter(station_name__iexact=station_name)
+                    if station_name:
+                        from apps.crimetab.case_access import filter_by_station_param
+                        qs = filter_by_station_param(qs, station_name)
                     if status_filter:
                         st_lower = status_filter.lower().strip()
                         if st_lower in ['disposal', 'disposed', 'closed', 'resolved']:

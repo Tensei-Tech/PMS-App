@@ -2,6 +2,7 @@
 from unittest import mock
 
 import requests
+from django.core.cache import cache
 from django.test import RequestFactory, SimpleTestCase, override_settings
 
 from apps.core.app_version import AppDownloadView, AppVersionView
@@ -23,9 +24,20 @@ def _response(status_code, json_data=None, headers=None):
     return resp
 
 
+PUBLISHED_RELEASE = {'assets': [
+    {'name': 'khakhi-diary-build-42.apk', 'url': 'https://api.github.com/assets/2', 'state': 'uploaded'},
+]}
+
+
 class AppVersionViewTests(SimpleTestCase):
     def setUp(self):
         self.factory = RequestFactory()
+        cache.clear()
+        # GitHub says build 42 is published, unless a test says otherwise.
+        patcher = mock.patch('apps.core.app_version.requests.get',
+                             return_value=_response(200, PUBLISHED_RELEASE))
+        self.github = patcher.start()
+        self.addCleanup(patcher.stop)
 
     def _get(self):
         return AppVersionView.as_view()(self.factory.get('/api/app-version/'))
@@ -33,6 +45,7 @@ class AppVersionViewTests(SimpleTestCase):
     @override_settings(**RELEASE_SETTINGS)
     def test_reports_builds_and_backend_download_link(self):
         response = self._get()
+        self.assertIn('/releases/tags/build-42', self.github.call_args.args[0])
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data['latest_build'], 42)
         self.assertEqual(response.data['min_build'], 40)
@@ -63,6 +76,42 @@ class AppVersionViewTests(SimpleTestCase):
     @override_settings(**RELEASE_SETTINGS)
     def test_token_is_never_returned(self):
         self.assertNotIn('test-token', str(self._get().data))
+
+    @override_settings(**RELEASE_SETTINGS)
+    def test_build_without_release_yet_is_not_offered(self):
+        self.github.return_value = _response(404)
+        self.assertEqual(self._get().data, {'latest_build': 0, 'min_build': 0, 'download_url': ''})
+
+    @override_settings(**RELEASE_SETTINGS)
+    def test_build_whose_apk_is_still_uploading_is_not_offered(self):
+        self.github.return_value = _response(200, {'assets': [
+            {'name': 'khakhi-diary-build-42.apk', 'url': 'u', 'state': 'starter'},
+        ]})
+        self.assertEqual(self._get().data['latest_build'], 0)
+
+    @override_settings(**RELEASE_SETTINGS)
+    def test_offered_once_published(self):
+        self.github.return_value = _response(404)
+        self.assertEqual(self._get().data['latest_build'], 0)
+        cache.clear()  # the "not yet" answer is kept only for a minute
+        self.github.return_value = _response(200, PUBLISHED_RELEASE)
+        self.assertEqual(self._get().data['latest_build'], 42)
+
+    @override_settings(**RELEASE_SETTINGS)
+    def test_published_answer_is_kept(self):
+        self._get()
+        self._get()
+        self.assertEqual(self.github.call_count, 1)
+
+    @override_settings(**RELEASE_SETTINGS)
+    def test_github_unreachable_still_offers_the_build(self):
+        self.github.side_effect = requests.ConnectionError('down')
+        self.assertEqual(self._get().data['latest_build'], 42)
+
+    @override_settings(**{**RELEASE_SETTINGS, 'APP_RELEASE_GITHUB_TOKEN': ''})
+    def test_no_token_skips_the_check(self):
+        self.assertEqual(self._get().data['latest_build'], 42)
+        self.github.assert_not_called()
 
 
 class AppDownloadViewTests(SimpleTestCase):
@@ -107,6 +156,12 @@ class AppDownloadViewTests(SimpleTestCase):
     @mock.patch('apps.core.app_version.requests.get')
     def test_release_without_apk(self, mock_get):
         mock_get.return_value = _response(200, {'assets': [{'name': 'a.zip', 'url': 'u'}]})
+        self.assertEqual(self._get().status_code, 502)
+
+    @override_settings(**RELEASE_SETTINGS)
+    @mock.patch('apps.core.app_version.requests.get')
+    def test_apk_still_uploading(self, mock_get):
+        mock_get.return_value = _response(200, {'assets': [{'name': 'b.apk', 'url': 'u', 'state': 'starter'}]})
         self.assertEqual(self._get().status_code, 502)
 
     @override_settings(**RELEASE_SETTINGS)
