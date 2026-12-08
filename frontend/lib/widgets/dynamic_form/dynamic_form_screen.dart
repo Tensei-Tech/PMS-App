@@ -9870,12 +9870,16 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             color: !isEnabled ? const Color(0xFF64748B) : AppColors.navyMid,
           ),
           const SizedBox(width: 3),
-          Text(
-            !isEnabled ? 'Locked' : (hasDate ? 'Recorded' : 'Active'),
-            style: GoogleFonts.poppins(
-              fontSize: 9.5,
-              fontWeight: FontWeight.w600,
-              color: !isEnabled ? const Color(0xFF64748B) : AppColors.navyMid,
+          Flexible(
+            child: Text(
+              !isEnabled ? 'Locked' : (hasDate ? 'Recorded' : 'Active'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.poppins(
+                fontSize: 9.5,
+                fontWeight: FontWeight.w600,
+                color: !isEnabled ? const Color(0xFF64748B) : AppColors.navyMid,
+              ),
             ),
           ),
         ],
@@ -10033,6 +10037,33 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
   /// Grant date key -> its Send date key, filled as the steps are drawn.
   final Map<String, String> _scrutinyGrantSendKeys = {};
 
+  /// The approval steps in order, as (Send date key, Grant date key).
+  static const _scrutinyStepKeys = [
+    ('sdpo_acp_send_date', 'sdpo_acp_grant_date'),
+    ('addl_sp_dcp_send_date', 'addl_sp_dcp_grant_date'),
+    ('addl_cp_send_date', 'addl_cp_grant_date'),
+    ('app_send_date', 'app_grant_date'),
+  ];
+
+  /// A step unlocks only once the step above has a date. When a date is
+  /// cleared and a step above is left empty, every step below it is locked
+  /// again, so its dates are cleared too instead of staying behind the lock.
+  void _clearStepsBelowAnEmptyStep() {
+    var locked = false;
+    for (final (send, grant) in _scrutinyStepKeys) {
+      if (locked) {
+        for (final key in [send, grant]) {
+          _controllers[key]?.clear();
+          _values[key] = '';
+        }
+        continue;
+      }
+      String text(String key) =>
+          (_controllers[key]?.text ?? _values[key]?.toString() ?? '').trim();
+      if (text(send).isEmpty && text(grant).isEmpty) locked = true;
+    }
+  }
+
   /// [afterKey]: the Send date of the same step. A Grant date can only be
   /// picked once that is set, starting on that same day.
   Widget _buildScrutinyDateField({
@@ -10131,6 +10162,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                       onTap: () {
                         ctrl.clear();
                         _values[fieldKey] = '';
+                        _clearStepsBelowAnEmptyStep();
                         setState(() {});
                       },
                       borderRadius: BorderRadius.circular(12),
