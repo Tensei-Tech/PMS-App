@@ -301,7 +301,10 @@ class _StationAdminPanelScreenState extends State<StationAdminPanelScreen> {
           borderRadius: BorderRadius.circular(16),
           child: Padding(
             padding: const EdgeInsets.all(18),
+            // Text starts at the top, so the titles of two cards side by
+            // side line up even when one description takes two lines.
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
                   width: 44,
@@ -316,9 +319,9 @@ class _StationAdminPanelScreenState extends State<StationAdminPanelScreen> {
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Expanded(
                             child: Text(
@@ -351,10 +354,12 @@ class _StationAdminPanelScreenState extends State<StationAdminPanelScreen> {
                   ),
                 ),
                 const SizedBox(width: 10),
-                const Icon(
-                  Icons.arrow_forward_ios_rounded,
-                  size: 14,
-                  color: AppColors.lightSubText,
+                const Align(
+                  child: Icon(
+                    Icons.arrow_forward_ios_rounded,
+                    size: 14,
+                    color: AppColors.lightSubText,
+                  ),
                 ),
               ],
             ),
