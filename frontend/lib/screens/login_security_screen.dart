@@ -221,9 +221,9 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
         ),
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 960),
+            constraints: BoxConstraints(maxWidth: isWide ? 960 : 760),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _buildHeroHeaderBanner(isWide: isWide),
                 const SizedBox(height: 20),
@@ -239,10 +239,7 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
                         const SizedBox(width: 16),
                         Expanded(
                           flex: 2,
-                          child: _buildSecurityOverviewSection(
-                            auth,
-                            stretch: true,
-                          ),
+                          child: _buildSecurityOverviewSection(auth),
                         ),
                       ],
                     ),
@@ -250,7 +247,7 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
                 else ...[
                   _buildChangePasswordSection(auth),
                   const SizedBox(height: 18),
-                  _buildSecurityOverviewSection(auth, stretch: false),
+                  _buildSecurityOverviewSection(auth),
                 ],
               ],
             ),
@@ -331,88 +328,86 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
   }
 
   Widget _buildChangePasswordSection(AuthProvider auth) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _buildSectionTitle('Change Password', Icons.lock_reset_rounded),
-        const SizedBox(height: AppSpacing.sm),
-        Container(
-          decoration: _cardDecoration(),
-          padding: const EdgeInsets.all(AppSpacing.lg),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _buildPasswordInputField(
-                label: 'CURRENT PASSWORD',
-                hintText: 'Enter current password',
-                controller: _oldPasswordCtrl,
-                isObscured: !_showOldPassword,
-                onToggleVisibility: () =>
-                    setState(() => _showOldPassword = !_showOldPassword),
-                disableAutofill: true,
-              ),
-              const SizedBox(height: AppSpacing.md),
-              _buildPasswordInputField(
-                label: 'NEW PASSWORD',
-                hintText: 'Minimum 6 characters',
-                controller: _newPasswordCtrl,
-                isObscured: !_showNewPassword,
-                onToggleVisibility: () =>
-                    setState(() => _showNewPassword = !_showNewPassword),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              _buildPasswordInputField(
-                label: 'CONFIRM NEW PASSWORD',
-                hintText: 'Re-enter new password',
-                controller: _confirmPasswordCtrl,
-                isObscured: !_showConfirmPassword,
-                onToggleVisibility: () => setState(
-                  () => _showConfirmPassword = !_showConfirmPassword,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  onPressed:
-                      _isChangingPassword ? null : () => _changePassword(auth),
-                  icon: _isChangingPassword
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Icon(
-                          Icons.check_circle_outline_rounded,
-                          size: 20,
-                        ),
-                  label: Text(
-                    _isChangingPassword
-                        ? 'Updating Password...'
-                        : 'Update Password',
-                    style: GoogleFonts.poppins(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 15,
-                    ),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.navyMid,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(AppRadius.md),
-                    ),
-                    elevation: 0,
-                  ),
-                ),
-              ),
-            ],
+    return Container(
+      decoration: _cardDecoration(),
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildSectionTitle('Change Password', Icons.lock_reset_rounded),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 14),
+            child: Divider(height: 1, color: Color(0xFFF1F5F9)),
           ),
-        ),
-      ],
+          _buildPasswordInputField(
+            label: 'CURRENT PASSWORD',
+            hintText: 'Enter current password',
+            controller: _oldPasswordCtrl,
+            isObscured: !_showOldPassword,
+            onToggleVisibility: () =>
+                setState(() => _showOldPassword = !_showOldPassword),
+            disableAutofill: true,
+          ),
+          const SizedBox(height: AppSpacing.md),
+          _buildPasswordInputField(
+            label: 'NEW PASSWORD',
+            hintText: 'Minimum 6 characters',
+            controller: _newPasswordCtrl,
+            isObscured: !_showNewPassword,
+            onToggleVisibility: () =>
+                setState(() => _showNewPassword = !_showNewPassword),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          _buildPasswordInputField(
+            label: 'CONFIRM NEW PASSWORD',
+            hintText: 'Re-enter new password',
+            controller: _confirmPasswordCtrl,
+            isObscured: !_showConfirmPassword,
+            onToggleVisibility: () => setState(
+              () => _showConfirmPassword = !_showConfirmPassword,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed:
+                  _isChangingPassword ? null : () => _changePassword(auth),
+              icon: _isChangingPassword
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(
+                      Icons.check_circle_outline_rounded,
+                      size: 20,
+                    ),
+              label: Text(
+                _isChangingPassword
+                    ? 'Updating Password...'
+                    : 'Update Password',
+                style: GoogleFonts.poppins(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 15,
+                ),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.navyMid,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppRadius.md),
+                ),
+                elevation: 0,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -496,8 +491,7 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
     );
   }
 
-  Widget _buildSecurityOverviewSection(AuthProvider auth,
-      {required bool stretch}) {
+  Widget _buildSecurityOverviewSection(AuthProvider auth) {
     final officerName =
         auth.fullName.isNotEmpty ? auth.fullName : 'Logged-in Officer';
     final roleLine = [
@@ -507,15 +501,23 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
 
     final card = Container(
       decoration: _cardDecoration(),
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          _buildSectionTitle(
+            'Security & Biometrics',
+            Icons.fingerprint_rounded,
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 14),
+            child: Divider(height: 1, color: Color(0xFFF1F5F9)),
+          ),
           Row(
             children: [
               Container(
-                width: 38,
-                height: 38,
+                width: 36,
+                height: 36,
                 decoration: BoxDecoration(
                   color: const Color(0xFFEEF2FF),
                   borderRadius: BorderRadius.circular(10),
@@ -523,10 +525,10 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
                 child: const Icon(
                   Icons.verified_user_outlined,
                   color: AppColors.navyMid,
-                  size: 20,
+                  size: 19,
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -564,22 +566,15 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
             builder: (context, settings, _) {
               final isEnabled = settings.isBiometricEnabled;
               return Material(
-                color: const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(12),
+                color: Colors.transparent,
+                borderRadius: BorderRadius.circular(10),
                 child: InkWell(
                   onTap: _isProcessingBiometric
                       ? null
                       : () => _toggleBiometric(!isEnabled, settings),
-                  borderRadius: BorderRadius.circular(12),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                    ),
+                  borderRadius: BorderRadius.circular(10),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
                     child: Row(
                       children: [
                         Container(
@@ -596,10 +591,10 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
                             color: isEnabled
                                 ? const Color(0xFF15803D)
                                 : AppColors.navyMid,
-                            size: 20,
+                            size: 19,
                           ),
                         ),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: 14),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -659,61 +654,27 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
           _guidelineRow('Avoid reusing previous passwords'),
           const SizedBox(height: 6),
           _guidelineRow('Keep station credentials confidential'),
-          if (stretch) const Spacer(),
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF8FAFC),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
-            ),
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.shield_outlined,
-                  color: AppColors.navyMid,
-                  size: 18,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Credentials are protected with standard encryption.',
-                    style: GoogleFonts.poppins(
-                      fontSize: 11.5,
-                      color: const Color(0xFF475569),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
         ],
       ),
     );
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _buildSectionTitle(
-          'Security & Biometrics',
-          Icons.fingerprint_rounded,
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        if (stretch) Expanded(child: card) else card,
-      ],
-    );
+    return card;
   }
 
   Widget _guidelineRow(String text) {
     return Row(
       children: [
-        const Icon(
-          Icons.check_circle_outline_rounded,
-          size: 15,
-          color: AppColors.navyMid,
+        const SizedBox(
+          width: 36,
+          child: Center(
+            child: Icon(
+              Icons.check_circle_outline_rounded,
+              size: 15,
+              color: AppColors.navyMid,
+            ),
+          ),
         ),
-        const SizedBox(width: 8),
+        const SizedBox(width: 14),
         Expanded(
           child: Text(
             text,
@@ -731,21 +692,24 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
     return Row(
       children: [
         Container(
-          padding: const EdgeInsets.all(6),
+          width: 36,
+          height: 36,
           decoration: BoxDecoration(
             color: AppColors.navyMid.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(AppRadius.sm),
+            borderRadius: BorderRadius.circular(10),
           ),
-          child: Icon(icon, size: 18, color: AppColors.navyMid),
+          child: Icon(icon, size: 19, color: AppColors.navyMid),
         ),
-        const SizedBox(width: 10),
-        Text(
-          title,
-          style: GoogleFonts.poppins(
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-            color: AppColors.navyDark,
-            letterSpacing: 0.2,
+        const SizedBox(width: 14),
+        Expanded(
+          child: Text(
+            title,
+            style: GoogleFonts.poppins(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: AppColors.navyDark,
+              letterSpacing: 0.2,
+            ),
           ),
         ),
       ],

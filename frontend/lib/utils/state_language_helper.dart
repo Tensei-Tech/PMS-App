@@ -48,7 +48,7 @@ class MenuLocalizations {
       'sendAlertsDistrict': 'Send District Alert & Reminders',
       'sendReminderIO': 'Send Reminder to IO',
       'myCases': 'My Cases',
-      'switchStation': 'Switch Policestation',
+      'switchStation': 'Switch Police Station',
       'crimeAnalytics': 'Crime Analytics & Performance',
       'pendingTransfers': 'Pending Transfers',
       'pendingPiTransfers': 'Pending PI Transfers',

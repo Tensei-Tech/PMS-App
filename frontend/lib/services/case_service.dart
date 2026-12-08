@@ -174,6 +174,11 @@ class CaseService {
               )
               .toList();
         }
+        if (kDebugMode) {
+          debugPrint(
+            '[CaseService] fetchRecentCases failed: HTTP ${response.statusCode} ${response.errorMessage}',
+          );
+        }
       } catch (e) {
         if (kDebugMode) {
           debugPrint('[CaseService] fetchRecentCases exception: $e');

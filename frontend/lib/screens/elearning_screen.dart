@@ -697,8 +697,9 @@ class _ELearningScreenState extends State<ELearningScreen>
                 ],
               ),
               content: SingleChildScrollView(
-                child: SizedBox(
-                  width: 500,
+                child: Container(
+                  constraints: const BoxConstraints(maxWidth: 500),
+                  width: double.maxFinite,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
@@ -1060,8 +1061,9 @@ class _ELearningScreenState extends State<ELearningScreen>
                 ],
               ),
               content: SingleChildScrollView(
-                child: SizedBox(
-                  width: 520,
+                child: Container(
+                  constraints: const BoxConstraints(maxWidth: 520),
+                  width: double.maxFinite,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
