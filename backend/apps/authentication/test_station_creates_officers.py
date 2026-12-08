@@ -1,7 +1,8 @@
 """
 Station Command Panel -> Create Officers: a Station Head creates officers for
-their own station. The ranks are ASI / WASI, HC / WHC, NPC / WNPC, PC / WPC,
-and also API and PSI when the Station Head is a PI. The new account stays out
+their own station, in the ranks below their own: a PI gets API, PSI, ASI / WASI,
+HC / WHC, NPC / WNPC and PC / WPC; an API gets the same without API; others get
+the four pairs. The new account stays out
 of Pending Approvals: it waits on the Station Head's own list
 (officers/created-by-me/), where they approve it.
 """
@@ -54,6 +55,9 @@ class StationCreatesOfficersTests(SecurityTestBase):
         [row] = self._mine(self.head)
         self.assertEqual((row['uid'], row['designation'], row['badge_number'], row['account_status']),
                          (officer.uid, 'HC', 'MH-1244', 'pending_approval'))
+        # Where they serve, for the officer details dialog
+        self.assertEqual((row['role_id'], row['station_name'], row['district']),
+                         ('officer', STATION, 'Pune'))
         self.assertNotIn(officer.uid, self._pending_uids(self.head))
         self.assertNotIn(officer.uid, self._pending_uids(self.state_admin))
 
@@ -73,13 +77,30 @@ class StationCreatesOfficersTests(SecurityTestBase):
             response, _ = self._create(self.head, rank)
             self.assertEqual(response.status_code, status.HTTP_202_ACCEPTED, (rank, response.data))
 
-    def test_other_heads_may_not_create_api_or_psi(self):
+    def test_an_api_head_may_create_psi_but_not_api_or_pi(self):
         head = self._head('API')
-        for rank in ('API', 'PSI', 'PI'):
+        for rank in ('API', 'PI'):
             response, _ = self._create(head, rank)
             self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST, rank)
-        response, _ = self._create(head, 'ASI')
+        for rank in ('PSI', 'ASI'):
+            response, _ = self._create(head, rank)
+            self.assertEqual(response.status_code, status.HTTP_202_ACCEPTED, (rank, response.data))
+
+    def test_a_psi_head_gets_only_the_four_pairs(self):
+        head = self._head('PSI')
+        response, _ = self._create(head, 'PSI')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_gender_and_personal_email_are_saved(self):
+        email = f'g-{uuid.uuid4().hex[:6]}@mh.gov.in'
+        response = self.client.post('/api/auth/register/', {
+            'email': email, 'password': 'Admin@123', 'full_name': 'Sunita Patil', 'role_id': 'officer',
+            'designation': 'HC', 'state_code': 'MH', 'district': 'Pune', 'station_name': STATION,
+            'gender': 'Female', 'personal_email': ' Sunita.Patil@Gmail.com ',
+        }, format='json', **_officer_headers(self.head))
         self.assertEqual(response.status_code, status.HTTP_202_ACCEPTED, response.data)
+        officer = OfficerProfile.objects.get(email=email)
+        self.assertEqual((officer.gender, officer.personal_email), ('Female', 'sunita.patil@gmail.com'))
 
     def test_only_for_the_heads_own_station(self):
         response, _ = self._create(self.head, 'PC', station='Kothrud Police Station')

@@ -4,7 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../modules/core/models/base_record.dart';
 import '../providers/auth_provider.dart';
-import '../services/firestore_service.dart';
+import '../services/case_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/app_constants.dart';
 import '../widgets/modern_page_shell.dart';
@@ -21,8 +21,41 @@ class AnalyticsPerformanceScreen extends StatefulWidget {
 
 class _AnalyticsPerformanceScreenState
     extends State<AnalyticsPerformanceScreen> {
-  final FirestoreService _firestore = FirestoreService();
   String _selectedTimeFilter = 'All Time';
+
+  // The station's cases from the Django backend (GET /api/cases/).
+  List<ModuleRecord> _records = const [];
+  bool _loading = true;
+  bool _loadFailed = false;
+  String? _loadedStation; // station of the newest load (older ones are dropped)
+  String? _requestedStation; // station build() last asked to load
+
+  /// Statuses that count as Disposed; everything else is Pending.
+  static const Set<String> disposedStatuses = {
+    'disposal',
+    'disposed',
+    'closed',
+    'resolved',
+  };
+
+  static bool isDisposed(ModuleRecord r) =>
+      disposedStatuses.contains(r.status.trim().toLowerCase());
+
+  Future<void> _load(String station) async {
+    _loadedStation = station;
+    setState(() {
+      _loading = true;
+      _loadFailed = false;
+    });
+    final records = await CaseService()
+        .fetchAllStationCases(station.isNotEmpty ? station : 'ALL');
+    if (!mounted || _loadedStation != station) return;
+    setState(() {
+      _loading = false;
+      _loadFailed = records == null;
+      _records = records ?? const [];
+    });
+  }
 
   static const List<String> _timeFilters = [
     'All Time',
@@ -39,6 +72,13 @@ class _AnalyticsPerformanceScreenState
         auth.isAdmin;
 
     final activeStation = auth.activeStation;
+    // Load on open, and again after Switch Policestation.
+    if (_requestedStation != activeStation) {
+      _requestedStation = activeStation;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _load(activeStation);
+      });
+    }
     final stationSubtitle =
         '${auth.designation.toUpperCase()} Executive Monitoring · ${activeStation.isNotEmpty ? activeStation : "City-wide"}';
 
@@ -49,6 +89,11 @@ class _AnalyticsPerformanceScreenState
       heroIcon: Icons.analytics_rounded,
       maxWidth: 1120,
       appBarActions: [
+        IconButton(
+          tooltip: 'Refresh',
+          icon: const Icon(Icons.refresh_rounded, color: AppColors.navyDark),
+          onPressed: _loading ? null : () => _load(activeStation),
+        ),
         Padding(
           padding: const EdgeInsets.only(right: 12),
           child: Center(
@@ -88,10 +133,9 @@ class _AnalyticsPerformanceScreenState
           ),
         ),
       ],
-      child: StreamBuilder<List<ModuleRecord>>(
-        stream: _firestore.getStationCasesStream(activeStation),
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
+      child: Builder(
+        builder: (context) {
+          if (_loading) {
             return Container(
               padding: const EdgeInsets.symmetric(vertical: 48),
               decoration: BoxDecoration(
@@ -102,27 +146,42 @@ class _AnalyticsPerformanceScreenState
               child: const Center(child: CircularProgressIndicator()),
             );
           }
+          if (_loadFailed) {
+            return Container(
+              padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 16),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: Column(children: [
+                const Icon(Icons.cloud_off_rounded,
+                    size: 36, color: AppColors.dangerRed),
+                const SizedBox(height: 10),
+                Text("Couldn't load the station's cases.",
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.poppins(
+                        fontSize: 13, color: AppColors.navyDark)),
+                const SizedBox(height: 12),
+                ElevatedButton.icon(
+                  onPressed: () => _load(activeStation),
+                  icon: const Icon(Icons.refresh_rounded, size: 16),
+                  label: const Text('Retry'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.navyDark,
+                    foregroundColor: Colors.white,
+                  ),
+                ),
+              ]),
+            );
+          }
 
-          final allRecords = snapshot.data ?? [];
-          final filteredRecords = _filterByTime(allRecords);
+          final filteredRecords = _filterByTime(_records);
 
           final totalCases = filteredRecords.length;
-          final pendingCases = filteredRecords
-              .where(
-                (r) =>
-                    r.status != 'Disposal' &&
-                    r.status != 'Closed' &&
-                    r.status != 'Resolved',
-              )
-              .toList();
-          final disposedCases = filteredRecords
-              .where(
-                (r) =>
-                    r.status == 'Disposal' ||
-                    r.status == 'Closed' ||
-                    r.status == 'Resolved',
-              )
-              .toList();
+          final pendingCases =
+              filteredRecords.where((r) => !isDisposed(r)).toList();
+          final disposedCases = filteredRecords.where(isDisposed).toList();
 
           final disposalRate = totalCases > 0
               ? ((disposedCases.length / totalCases) * 100).toStringAsFixed(1)

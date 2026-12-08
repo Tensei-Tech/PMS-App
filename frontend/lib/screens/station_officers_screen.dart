@@ -41,6 +41,10 @@ class _StationOfficersScreenState extends State<StationOfficersScreen> {
 
   static bool _isActive(Map<String, dynamic> o) =>
       o['account_status'] == 'active';
+  static bool _isInactive(Map<String, dynamic> o) =>
+      o['account_status'] == 'inactive';
+  static bool _isPending(Map<String, dynamic> o) =>
+      !_isActive(o) && !_isInactive(o);
 
   Future<void> _load() async {
     setState(() {
@@ -92,7 +96,7 @@ class _StationOfficersScreenState extends State<StationOfficersScreen> {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Station Officers',
+            Text('All officers and staff',
                 style: GoogleFonts.poppins(
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
@@ -154,7 +158,7 @@ class _StationOfficersScreenState extends State<StationOfficersScreen> {
           'You haven\'t created any officers yet.\nUse Create Officers to add them.');
     }
     final active = _officers.where(_isActive).length;
-    final pending = _officers.length - active;
+    final pending = _officers.where(_isPending).length;
     final shown = _officers.where((o) {
       switch (_filter) {
         case StationOfficerFilter.all:
@@ -162,7 +166,7 @@ class _StationOfficersScreenState extends State<StationOfficersScreen> {
         case StationOfficerFilter.active:
           return _isActive(o);
         case StationOfficerFilter.pending:
-          return !_isActive(o);
+          return _isPending(o);
       }
     }).toList();
 
@@ -232,6 +236,7 @@ class _StationOfficersScreenState extends State<StationOfficersScreen> {
     final phone = o['phone']?.toString() ?? '';
     final uid = o['uid']?.toString() ?? '';
     final active = _isActive(o);
+    final inactive = _isInactive(o);
 
     return Card(
       elevation: 1,
@@ -242,7 +247,13 @@ class _StationOfficersScreenState extends State<StationOfficersScreen> {
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(10),
-        onTap: () => OfficerDetailsDialog.show(context, officerData: o),
+        onTap: () => OfficerDetailsDialog.show(
+          context,
+          officerData: o,
+          manageable: true,
+          headDesignation: context.read<AuthProvider>().designation,
+          onChanged: (updated) => setState(() => o.addAll(updated)),
+        ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           child: Row(children: [
@@ -287,6 +298,9 @@ class _StationOfficersScreenState extends State<StationOfficersScreen> {
             if (active)
               _statusTag(
                   'Active', const Color(0xFFE8F5E9), const Color(0xFF1B5E20))
+            else if (inactive)
+              _statusTag('Deactivated', const Color(0xFFFEF2F2),
+                  const Color(0xFFB91C1C))
             else
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,

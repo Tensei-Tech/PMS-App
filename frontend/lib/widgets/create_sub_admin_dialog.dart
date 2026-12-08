@@ -151,6 +151,10 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
       PoliceHierarchyHelper.adminLevelOf(auth.designation, auth.roleId) ==
       AdminLevel.stateAdmin;
 
+  /// Only a Station Head has a Badge / Buckle No.; District, Division and
+  /// City Admins are created without one.
+  bool get _asksBadge => _selectedRole == 'Station Head';
+
   /// A city (police commissionerate) admin works like a district admin; the
   /// city is kept as their district until cities get their own list.
   bool _isCityCaller(AuthProvider auth) =>
@@ -525,7 +529,7 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
         "password": _passwordCtrl.text.trim(),
         "full_name": _nameCtrl.text.trim(),
         "phone": _mobileCtrl.text.replaceAll(RegExp(r'\D'), ''),
-        "badge_number": _badgeCtrl.text.trim(),
+        "badge_number": _asksBadge ? _badgeCtrl.text.trim() : "",
         "designation": _selectedDesignation ?? "PI",
         "role_id":
             _selectedRole?.toLowerCase().replaceAll(" ", "_") ?? "officer",
@@ -1063,8 +1067,10 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Expanded(flex: 6, child: nameField),
-                                  const SizedBox(width: 8),
-                                  Expanded(flex: 4, child: badgeField),
+                                  if (_asksBadge) ...[
+                                    const SizedBox(width: 8),
+                                    Expanded(flex: 4, child: badgeField),
+                                  ],
                                 ],
                               ),
                               const SizedBox(height: 6),
@@ -1141,11 +1147,15 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
                             const SizedBox(height: 10),
                             nameField,
                             const SizedBox(height: 10),
+                            // Mobile & Badge side-by-side (Badge only for a
+                            // Station Head: admins have none)
                             Row(
                               children: [
                                 Expanded(flex: 6, child: mobileField),
-                                const SizedBox(width: 8),
-                                Expanded(flex: 5, child: badgeField),
+                                if (_asksBadge) ...[
+                                  const SizedBox(width: 8),
+                                  Expanded(flex: 5, child: badgeField),
+                                ],
                               ],
                             ),
                             const SizedBox(height: 10),

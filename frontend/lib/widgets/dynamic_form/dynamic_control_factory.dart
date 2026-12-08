@@ -2895,6 +2895,34 @@ class _DynamicMultiSelectWidgetState extends State<_DynamicMultiSelectWidget> {
   List<String> _selected = [];
   bool _isLoading = false;
 
+  // ── field_config {"picker": "dropdown"}: the choices open in a list under
+  // the box (four rows, then a scroll) instead of a dialog; "Other" stays at
+  // the bottom and opens a box to type. The typed text is saved in place of
+  // "Other" (Mischief: Type of Mischief).
+  bool get _asDropdown => widget.fieldDef.fieldConfig?['picker'] == 'dropdown';
+  final _link = LayerLink();
+  final _portal = OverlayPortalController();
+  final _tapGroup = Object();
+  final _otherCtrl = TextEditingController();
+  bool _otherOn = false;
+
+  static bool _isOther(String o) => o.trim().toLowerCase() == 'other';
+  String? get _otherOption {
+    for (final o in _options) {
+      if (_isOther(o)) return o;
+    }
+    return null;
+  }
+
+  List<String> get _plainOptions =>
+      _options.where((o) => !_isOther(o)).toList();
+
+  @override
+  void dispose() {
+    _otherCtrl.dispose();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -2915,9 +2943,32 @@ class _DynamicMultiSelectWidgetState extends State<_DynamicMultiSelectWidget> {
   }
 
   void _initSelected() {
+    _readSelected();
+    if (_asDropdown) _readOther();
+  }
+
+  /// Dropdown mode: a saved value that is not one of the choices is the
+  /// typed "Other" text.
+  void _readOther() {
+    if (_options.isEmpty) return;
+    final typed = _selected.where((s) => !_options.contains(s)).toList();
+    _otherOn = typed.isNotEmpty || _selected.any(_isOther);
+    final text = typed.join(', ');
+    if (_otherCtrl.text != text) _otherCtrl.text = text;
+  }
+
+  void _readSelected() {
     if (widget.value is List) {
       _selected =
           (widget.value as List).map((e) => e.toString().trim()).toList();
+    } else if (widget.value is String &&
+        (widget.value as String).trim().isNotEmpty) {
+      // A multi-select inside a list row comes back as "a, b"
+      _selected = (widget.value as String)
+          .split(',')
+          .map((s) => s.trim())
+          .where((s) => s.isNotEmpty)
+          .toList();
     } else if (widget.controller?.text.isNotEmpty == true) {
       final text = widget.controller!.text.trim();
       final cleaned = text.replaceAll(RegExp(r'^\[|\]$'), '');
@@ -2934,6 +2985,7 @@ class _DynamicMultiSelectWidgetState extends State<_DynamicMultiSelectWidget> {
   void _initOptions() {
     if (widget.fieldDef.options.isNotEmpty) {
       _options = widget.fieldDef.options;
+      if (_asDropdown) _readOther();
       return;
     }
     final src = widget.fieldDef.optionsSource;
@@ -2948,6 +3000,7 @@ class _DynamicMultiSelectWidgetState extends State<_DynamicMultiSelectWidget> {
             setState(() {
               _options = opts;
               _isLoading = false;
+              if (_asDropdown) _readOther();
             });
           }
         }).catchError((_) {
@@ -2955,6 +3008,119 @@ class _DynamicMultiSelectWidgetState extends State<_DynamicMultiSelectWidget> {
         });
       }
     }
+    if (_asDropdown) _readOther();
+  }
+
+  /// Dropdown mode: the ticked choices, with the typed text (or "Other")
+  /// last when Other is ticked.
+  void _emitDropdown(Set<String> ticked) {
+    final typed = _otherCtrl.text.trim();
+    _setSelected([
+      ..._plainOptions.where(ticked.contains),
+      if (_otherOn) typed.isNotEmpty ? typed : (_otherOption ?? 'Other'),
+    ]);
+  }
+
+  void _toggleChoice(String opt) {
+    final ticked = _selected.where(_plainOptions.contains).toSet();
+    if (!ticked.remove(opt)) ticked.add(opt);
+    _emitDropdown(ticked);
+  }
+
+  void _toggleOther() {
+    setState(() {
+      _otherOn = !_otherOn;
+      if (!_otherOn) _otherCtrl.clear();
+    });
+    _emitDropdown(_selected.where(_plainOptions.contains).toSet());
+  }
+
+  String get _dropdownText {
+    if (_selected.isEmpty) return ' ';
+    if (_selected.length == 1) return _selected.first;
+    return '${_selected.length} selected';
+  }
+
+  Widget _choiceRow(String label, bool checked, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      child: SizedBox(
+        height: 32,
+        child: Row(
+          children: [
+            Checkbox(
+              value: checked,
+              onChanged: (_) => onTap(),
+              activeColor: AppColors.navyMid,
+              visualDensity: VisualDensity.compact,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            Expanded(
+              child: Text(label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.poppins(
+                      fontSize: 12.5, color: AppColors.lightText)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _dropdownList(double width) {
+    final other = _otherOption;
+    return SizedBox(
+      width: width,
+      child: Material(
+        elevation: 6,
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ConstrainedBox(
+              // Four rows, then a scroll
+              constraints: const BoxConstraints(maxHeight: 4 * 32 + 8),
+              child: ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                children: [
+                  for (final o in _plainOptions)
+                    _choiceRow(
+                        o, _selected.contains(o), () => _toggleChoice(o)),
+                ],
+              ),
+            ),
+            if (other != null) ...[
+              const Divider(height: 1),
+              _choiceRow('$other (type)', _otherOn, _toggleOther),
+              if (_otherOn)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(40, 0, 10, 8),
+                  child: TextField(
+                    controller: _otherCtrl,
+                    autofocus: true,
+                    style: GoogleFonts.poppins(fontSize: 12.5),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      hintText: 'Type other',
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 9),
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(8)),
+                    ),
+                    onChanged: (_) => _emitDropdown(
+                        _selected.where(_plainOptions.contains).toSet()),
+                  ),
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 
   void _setSelected(List<String> selected) {
@@ -3045,8 +3211,13 @@ class _DynamicMultiSelectWidgetState extends State<_DynamicMultiSelectWidget> {
   @override
   Widget build(BuildContext context) {
     final hasValue = _selected.isNotEmpty;
-    final control = InkWell(
-      onTap: widget.readOnly || _isLoading ? null : _openPicker,
+    final dropdown = _asDropdown;
+    Widget control = InkWell(
+      onTap: widget.readOnly || _isLoading
+          ? null
+          : dropdown
+              ? _portal.toggle
+              : _openPicker,
       borderRadius: BorderRadius.circular(10),
       child: InputDecorator(
         isEmpty: !hasValue,
@@ -3077,11 +3248,47 @@ class _DynamicMultiSelectWidgetState extends State<_DynamicMultiSelectWidget> {
         // box is as high as the text boxes beside it (the 12 hint alone
         // made it lower)
         child: Text(
-          hasValue ? _selected.join(', ') : ' ',
+          dropdown ? _dropdownText : (hasValue ? _selected.join(', ') : ' '),
+          maxLines: dropdown ? 1 : null,
+          overflow: dropdown ? TextOverflow.ellipsis : null,
           style: GoogleFonts.poppins(fontSize: 13, color: AppColors.lightText),
         ),
       ),
     );
+
+    if (dropdown) {
+      final box = control;
+      control = LayoutBuilder(
+        builder: (context, constraints) {
+          final width =
+              constraints.maxWidth.isFinite && constraints.maxWidth > 280
+                  ? constraints.maxWidth
+                  : 280.0;
+          return CompositedTransformTarget(
+            link: _link,
+            child: OverlayPortal(
+              controller: _portal,
+              // Floats over the form: nothing below moves when it opens
+              overlayChildBuilder: (_) => CompositedTransformFollower(
+                link: _link,
+                targetAnchor: Alignment.bottomLeft,
+                offset: const Offset(0, 4),
+                showWhenUnlinked: false,
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  child: TapRegion(
+                    groupId: _tapGroup,
+                    onTapOutside: (_) => _portal.hide(),
+                    child: _dropdownList(width),
+                  ),
+                ),
+              ),
+              child: TapRegion(groupId: _tapGroup, child: box),
+            ),
+          );
+        },
+      );
+    }
 
     if (widget.labelWidget is SizedBox) {
       return control;
