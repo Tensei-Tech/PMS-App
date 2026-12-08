@@ -301,6 +301,10 @@ String? _getDashboardSvgPath(String label) {
     case 'chainsnatching':
     case 'snatching':
       return 'assets/icons/chain_snatching.svg';
+    case 'cheatingcbt':
+    case 'cheating':
+    case 'cbt':
+      return 'assets/icons/cheating.svg';
     default:
       if (clean.contains('passport')) return 'assets/icons/passport.svg';
       if (clean.contains('murder')) return 'assets/icons/murder.svg';
@@ -309,6 +313,9 @@ String? _getDashboardSvgPath(String label) {
       }
       if (clean.contains('snatch')) {
         return 'assets/icons/chain_snatching.svg';
+      }
+      if (clean.contains('cheating')) {
+        return 'assets/icons/cheating.svg';
       }
       return null;
   }

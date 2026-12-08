@@ -77,6 +77,10 @@ void main() {
         'COIN',
         'DAR/IRAD',
         'IRADDAR',
+        'cheating',
+        'Cheating',
+        'Cheating/CBT',
+        'cbt',
       ];
       for (final cat in categories) {
         final path = CategoryIconHelper.getSvgPath(cat);
@@ -117,6 +121,8 @@ void main() {
                 CategoryIconHelper.buildWidget('coin', color: Colors.indigo),
                 CategoryIconHelper.buildWidget('dar/irad',
                     color: Colors.indigo),
+                CategoryIconHelper.buildWidget('cheating',
+                    color: Colors.indigo),
               ],
             ),
           ),
@@ -125,7 +131,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
-      expect(find.byType(SvgPicture), findsNWidgets(7));
+      expect(find.byType(SvgPicture), findsNWidgets(8));
     });
   });
 }

@@ -176,6 +176,11 @@ class CategoryIconHelper {
       case 'riot':
       case 'riots':
         return 'assets/icons/riot.svg';
+      case 'cheating':
+      case 'cheating/cbt':
+      case 'cheating / cbt':
+      case 'cbt':
+        return 'assets/icons/cheating.svg';
       case '1 to 5':
       case 'i to v':
       case 'form 1 to 5':
@@ -217,6 +222,9 @@ class CategoryIconHelper {
     }
     if (k.contains('snatch')) {
       return 'assets/icons/chain_snatching.svg';
+    }
+    if (k.contains('cheating')) {
+      return 'assets/icons/cheating.svg';
     }
     if (k.contains('theft')) {
       return 'assets/icons/theft.svg';
