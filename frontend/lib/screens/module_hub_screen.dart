@@ -974,7 +974,8 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
                                 ? SliverToBoxAdapter(
                                     child: _buildErrorCard(
                                       _watchProvider(context).errorMessage ??
-                                          'Failed to load records.',
+                                          _listText('load_failed',
+                                              'Failed to load records.'),
                                     ),
                                   )
                                 : SliverToBoxAdapter(
@@ -1023,6 +1024,7 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
               _openTabAllowsAdd
           ? ModuleHubScreenAppBar.buildAddCaseButton(
               context: context,
+              label: PreventiveService().of('list', 'add_case'),
               onPressed: () => _openNewEntryForm(context),
             )
           : null,
@@ -1043,7 +1045,10 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
     final categoryName =
         (widget.subCategory != null && widget.subCategory!.isNotEmpty)
             ? TranslationHelper.translate(context, widget.subCategory!)
-            : transTitle;
+            : widget.moduleKey == 'preventive'
+                ? TranslationHelper.translate(
+                    context, PreventiveService().of('list', 'title'))
+                : transTitle;
     final caseWord = total == 1 ? 'case' : 'cases';
     final transCase = TranslationHelper.translate(context, caseWord);
     final bool isPreventiveTabs = widget.moduleKey == 'preventive' &&
@@ -2038,6 +2043,12 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
     );
   }
 
+  /// A list text: the Preventive one is in its database settings.
+  String _listText(String key, String common) =>
+      widget.moduleKey == 'preventive'
+          ? PreventiveService().of('list', key)
+          : common;
+
   Widget _buildStatsRow(int total, int disposal, int pending) {
     FormIVStatusTab selectedTab;
     if (_filter == CaseStatus.pending) {
@@ -2048,7 +2059,12 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
       selectedTab = FormIVStatusTab.total;
     }
 
+    final preventive =
+        widget.moduleKey == 'preventive' ? PreventiveService() : null;
     final statusBar = FormIVStatusTabBar(
+      totalLabel: preventive?.of('list', 'total'),
+      pendingLabel: preventive?.of('list', 'pending'),
+      disposalLabel: preventive?.of('list', 'disposal'),
       selectedTab: selectedTab,
       totalCount: total,
       pendingCount: pending,
@@ -2302,7 +2318,8 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
             ),
             const SizedBox(height: 14),
             Text(
-              TranslationHelper.translate(context, 'Unable to load records'),
+              TranslationHelper.translate(
+                  context, _listText('error_title', 'Unable to load records')),
               style: GoogleFonts.poppins(
                 fontSize: 16,
                 fontWeight: FontWeight.w600,
@@ -2327,7 +2344,8 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
               icon: const Icon(Icons.refresh_rounded,
                   size: 16, color: Colors.white),
               label: Text(
-                TranslationHelper.translate(context, 'Retry'),
+                TranslationHelper.translate(
+                    context, _listText('retry', 'Retry')),
                 style: GoogleFonts.poppins(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
@@ -2392,7 +2410,7 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
             ),
             const SizedBox(height: 12),
             Text(
-              '${TranslationHelper.translate(context, 'No')} ${TranslationHelper.translate(context, widget.moduleLabel)} ${TranslationHelper.translate(context, 'records yet')}',
+              '${TranslationHelper.translate(context, _listText('empty_no', 'No'))} ${TranslationHelper.translate(context, widget.moduleLabel)} ${TranslationHelper.translate(context, _listText('empty_records_yet', 'records yet'))}',
               textAlign: TextAlign.center,
               style: GoogleFonts.poppins(
                 fontSize: 15,
@@ -2402,11 +2420,13 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
             ),
             const SizedBox(height: 6),
             Text(
-              hasFilter
-                  ? TranslationHelper.translate(
-                      context, 'Try clearing filters to see more results.')
-                  : TranslationHelper.translate(
-                      context, 'No registered entries found in this category.'),
+              TranslationHelper.translate(
+                  context,
+                  hasFilter
+                      ? _listText('empty_filtered',
+                          'Try clearing filters to see more results.')
+                      : _listText('empty_none',
+                          'No registered entries found in this category.')),
               textAlign: TextAlign.center,
               style: GoogleFonts.poppins(
                 fontSize: 12,
@@ -2426,7 +2446,8 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
                 },
                 icon: const Icon(Icons.filter_alt_off_rounded, size: 16),
                 label: Text(
-                  TranslationHelper.translate(context, 'Clear Filters'),
+                  TranslationHelper.translate(
+                      context, _listText('clear_filters', 'Clear Filters')),
                   style: GoogleFonts.poppins(
                       fontSize: 12, fontWeight: FontWeight.w600),
                 ),
@@ -2444,7 +2465,7 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
                 icon: const Icon(Icons.add_rounded,
                     size: 16, color: Colors.white),
                 label: Text(
-                  '${TranslationHelper.translate(context, 'Register')} ${TranslationHelper.translate(context, widget.moduleLabel)}',
+                  '${TranslationHelper.translate(context, _listText('register', 'Register'))} ${TranslationHelper.translate(context, widget.moduleLabel)}',
                   style: GoogleFonts.poppins(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
@@ -3977,8 +3998,9 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
     Color? valueColor,
     double? width,
   }) {
-    final shown =
-        (value.trim().isEmpty || value.trim() == '-') ? '—' : value.trim();
+    final shown = (value.trim().isEmpty || value.trim() == '-')
+        ? PreventiveService().text('empty_value')
+        : value.trim();
     final content = SizedBox(
       height: 38,
       child: Column(
@@ -4104,10 +4126,6 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
     final ioName = row['io_name']!;
 
     // Status colors: the app's theme color, like the other cards
-    final isDisposal = record.status.toLowerCase() == 'disposal' ||
-        record.status.toLowerCase() == 'closed' ||
-        record.status.toLowerCase() == 'resolved' ||
-        record.status.toLowerCase().contains('completed');
     const Color statusColor = AppColors.navyMid;
     final Color statusBg = AppColors.navyMid.withValues(alpha: 0.06);
     final Color statusBorder = AppColors.navyMid.withValues(alpha: 0.25);
@@ -4129,7 +4147,7 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
               ),
               alignment: Alignment.center,
               child: Text(
-                'Sr. $index',
+                PreventiveService().of('card', 'sr', {'n': '$index'}),
                 style: GoogleFonts.poppins(
                   fontWeight: FontWeight.w700,
                   fontSize: 12,
@@ -4156,7 +4174,8 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Text(
-                  TranslationHelper.translate(context, 'CR No.'),
+                  TranslationHelper.translate(
+                      context, PreventiveService().of('card', 'cr_no')),
                   style: GoogleFonts.poppins(
                     fontSize: 9,
                     fontWeight: FontWeight.w600,
@@ -4201,7 +4220,8 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Text(
-                    TranslationHelper.translate(context, 'Category'),
+                    TranslationHelper.translate(
+                        context, PreventiveService().of('card', 'category')),
                     style: GoogleFonts.poppins(
                       fontSize: 9,
                       fontWeight: FontWeight.w600,
@@ -4237,7 +4257,7 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
                   flex: 3,
                   child: _buildFieldColumn(
                     context: context,
-                    label: 'Section & Act',
+                    label: PreventiveService().of('card', 'section_act'),
                     value: sectionAct,
                     icon: Icons.gavel_rounded,
                   ),
@@ -4245,7 +4265,7 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
               : _buildFieldColumn(
                   context: context,
                   width: 105,
-                  label: 'Section & Act',
+                  label: PreventiveService().of('card', 'section_act'),
                   value: sectionAct,
                   icon: Icons.gavel_rounded,
                 ),
@@ -4258,7 +4278,7 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
                   flex: 4,
                   child: _buildFieldColumn(
                     context: context,
-                    label: 'Accused Name',
+                    label: PreventiveService().of('card', 'accused_name'),
                     value: accusedName,
                     icon: Icons.person_outline_rounded,
                   ),
@@ -4266,7 +4286,7 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
               : _buildFieldColumn(
                   context: context,
                   width: 130,
-                  label: 'Accused Name',
+                  label: PreventiveService().of('card', 'accused_name'),
                   value: accusedName,
                   icon: Icons.person_outline_rounded,
                 ),
@@ -4279,7 +4299,7 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
                   flex: 3,
                   child: _buildFieldColumn(
                     context: context,
-                    label: 'Arrest Date',
+                    label: PreventiveService().of('card', 'arrest_date'),
                     value: arrestDate,
                     icon: Icons.calendar_today_outlined,
                   ),
@@ -4287,7 +4307,7 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
               : _buildFieldColumn(
                   context: context,
                   width: 95,
-                  label: 'Arrest Date',
+                  label: PreventiveService().of('card', 'arrest_date'),
                   value: arrestDate,
                   icon: Icons.calendar_today_outlined,
                 ),
@@ -4300,7 +4320,8 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
                   flex: 4,
                   child: _buildFieldColumn(
                     context: context,
-                    label: 'Preventive Section Act',
+                    label: PreventiveService()
+                        .of('card', 'preventive_section_act'),
                     value: prevSecAct,
                     icon: Icons.shield_outlined,
                     iconColor: AppColors.navyMid,
@@ -4310,7 +4331,8 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
               : _buildFieldColumn(
                   context: context,
                   width: 135,
-                  label: 'Preventive Section Act',
+                  label:
+                      PreventiveService().of('card', 'preventive_section_act'),
                   value: prevSecAct,
                   icon: Icons.shield_outlined,
                   iconColor: AppColors.navyMid,
@@ -4325,7 +4347,7 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
                   flex: 3,
                   child: _buildFieldColumn(
                     context: context,
-                    label: 'Preventive No.',
+                    label: PreventiveService().of('card', 'preventive_no'),
                     value: prevNo,
                     icon: Icons.tag_rounded,
                   ),
@@ -4333,7 +4355,7 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
               : _buildFieldColumn(
                   context: context,
                   width: 95,
-                  label: 'Preventive No.',
+                  label: PreventiveService().of('card', 'preventive_no'),
                   value: prevNo,
                   icon: Icons.tag_rounded,
                 ),
@@ -4350,7 +4372,7 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
                     flex: 4,
                     child: _buildFieldColumn(
                       context: context,
-                      label: 'Investigating Officer',
+                      label: PreventiveService().of('card', 'io_name'),
                       value: ioName,
                       icon: Icons.badge_outlined,
                     ),
@@ -4358,7 +4380,7 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
                 : _buildFieldColumn(
                     context: context,
                     width: 135,
-                    label: 'Investigating Officer',
+                    label: PreventiveService().of('card', 'io_name'),
                     value: ioName,
                     icon: Icons.badge_outlined,
                   ),
@@ -4484,7 +4506,7 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
                 _buildCompactActionButton(
                   context: context,
                   icon: Icons.edit_outlined,
-                  label: 'Edit',
+                  label: PreventiveService().of('card', 'edit'),
                   onTap: () {
                     final isStandalone = record.moduleKey == 'preventive' ||
                         record.extraFields[kPreventiveFormExtraFieldsKey] !=
@@ -4527,7 +4549,7 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
               _buildCompactActionButton(
                 context: context,
                 icon: Icons.visibility_outlined,
-                label: 'View',
+                label: PreventiveService().of('card', 'view'),
                 onTap: () {
                   final isStandalone = record.moduleKey == 'preventive' ||
                       record.extraFields[kPreventiveFormExtraFieldsKey] != null;
@@ -4555,11 +4577,14 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
               _buildCompactActionButton(
                 context: context,
                 icon: Icons.picture_as_pdf_outlined,
-                label: 'PDF',
+                label: PreventiveService().of('card', 'pdf'),
                 onTap: () {
                   // The short report of a Preventive case (its fields: database)
                   CaseReportPdfHelper.download(context, record,
                       report: 'preventive',
+                      generating:
+                          PreventiveService().of('card', 'pdf_generating'),
+                      failed: PreventiveService().of('card', 'pdf_failed'),
                       title: PreventiveService()
                           .text('pdf_title', {'crime_no': record.caseNumber}));
                 },

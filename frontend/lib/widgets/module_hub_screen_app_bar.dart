@@ -41,6 +41,7 @@ class ModuleHubScreenAppBar extends StatelessWidget
   static Widget buildAddCaseButton({
     required BuildContext context,
     required VoidCallback onPressed,
+    String? label,
     Color? backgroundColor,
     Color? foregroundColor,
   }) {
@@ -64,7 +65,7 @@ class ModuleHubScreenAppBar extends StatelessWidget
           Icon(Icons.add_rounded, size: 16, color: fg),
           const SizedBox(width: 6),
           Text(
-            TranslationHelper.translate(context, 'Add Case'),
+            TranslationHelper.translate(context, label ?? 'Add Case'),
             style: GoogleFonts.poppins(
               fontSize: 12,
               fontWeight: FontWeight.w600,

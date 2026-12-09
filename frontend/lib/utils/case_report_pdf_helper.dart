@@ -42,17 +42,20 @@ class CaseReportPdfHelper {
   }
 
   static Future<void> download(BuildContext context, ModuleRecord record,
-      {String? report, String? title}) async {
+      {String? report,
+      String? title,
+      String? generating,
+      String? failed}) async {
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-          content: Text('Generating case PDF report...'),
-          duration: Duration(seconds: 2)),
+      SnackBar(
+          content: Text(generating ?? 'Generating case PDF report...'),
+          duration: const Duration(seconds: 2)),
     );
     final bytes =
         await CaseService().fetchCaseReportPdfBytes(record.id, report: report);
     if (!context.mounted) return;
     if (bytes == null || bytes.isEmpty) {
-      _fail(context, 'Failed to generate PDF report.');
+      _fail(context, failed ?? 'Failed to generate PDF report.');
       return;
     }
     final docTitle =

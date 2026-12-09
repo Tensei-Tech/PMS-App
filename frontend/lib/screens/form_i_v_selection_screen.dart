@@ -1921,8 +1921,15 @@ class FormIVStatusTabBar extends StatelessWidget {
     required this.disposalCount,
     required this.onTabChanged,
     this.trailingWidget,
+    this.totalLabel,
+    this.pendingLabel,
+    this.disposalLabel,
   });
 
+  /// Tab names a module gives from its database settings.
+  final String? totalLabel;
+  final String? pendingLabel;
+  final String? disposalLabel;
   final FormIVStatusTab selectedTab;
   final int totalCount;
   final int pendingCount;
@@ -1935,21 +1942,21 @@ class FormIVStatusTabBar extends StatelessWidget {
     final tabs = [
       (
         tab: FormIVStatusTab.total,
-        label: 'Total Cases',
+        label: totalLabel ?? 'Total Cases',
         count: totalCount,
         badgeBg: const Color(0xFFE8F1FC),
         badgeFg: const Color(0xFF1976D2),
       ),
       (
         tab: FormIVStatusTab.pending,
-        label: 'Pending',
+        label: pendingLabel ?? 'Pending',
         count: pendingCount,
         badgeBg: const Color(0xFFFFF3E0),
         badgeFg: const Color(0xFFE65100),
       ),
       (
         tab: FormIVStatusTab.disposal,
-        label: 'Disposal',
+        label: disposalLabel ?? 'Disposal',
         count: disposalCount,
         badgeBg: const Color(0xFFE8F5E9),
         badgeFg: const Color(0xFF2E7D32),

@@ -2067,7 +2067,9 @@ class PreventiveFormState extends State<PreventiveForm> {
                 OutlinedButton.icon(
                   onPressed: _step > 0 ? () => _goToStep(_step - 1) : null,
                   icon: const Icon(Icons.arrow_back_rounded, size: 16),
-                  label: Text(_chrome('Previous'), style: btnText),
+                  label: Text(
+                      _chrome(PreventiveService().of('form_nav', 'previous')),
+                      style: btnText),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: _kMid,
                     side: const BorderSide(color: _kBorder),
@@ -2081,7 +2083,7 @@ class PreventiveFormState extends State<PreventiveForm> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        '${_chrome('Section')} ${_step + 1} ${_chrome('of')} $total',
+                        '${_chrome(PreventiveService().of('form_nav', 'section'))} ${_step + 1} ${_chrome(PreventiveService().of('form_nav', 'of'))} $total',
                         style: GoogleFonts.poppins(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
@@ -2116,7 +2118,10 @@ class PreventiveFormState extends State<PreventiveForm> {
                         : const Icon(Icons.check_circle_outline_rounded,
                             size: 16),
                     label: Text(
-                        widget.isSaving ? _tx('saving') : _chrome('Submit'),
+                        widget.isSaving
+                            ? _tx('saving')
+                            : _chrome(
+                                PreventiveService().of('form_nav', 'submit')),
                         style: btnText),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: _kMid,
@@ -2133,7 +2138,7 @@ class PreventiveFormState extends State<PreventiveForm> {
                     onPressed: () => _goToStep(_step + 1),
                     icon: const Icon(Icons.arrow_forward_rounded, size: 16),
                     label: Text(
-                      _chrome('Next'),
+                      _chrome(PreventiveService().of('form_nav', 'next')),
                       style: GoogleFonts.poppins(
                           fontSize: 13,
                           fontWeight: FontWeight.w700,

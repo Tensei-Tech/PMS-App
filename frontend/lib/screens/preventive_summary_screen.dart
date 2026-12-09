@@ -82,6 +82,7 @@ class _PreventiveSummaryScreenState extends State<PreventiveSummaryScreen> {
     final doc = DynamicMapPdf.buildLandscapeDataTableDocument(
       theme: theme,
       title: service.summaryText('title'),
+      pageLabel: service.summaryText('pdf_page'),
       rows: preventiveSummaryRows(widget.records),
       columnOrder: [for (final c in columns) c['key'].toString()],
       columnLabels: {
@@ -296,12 +297,13 @@ class _SummaryTable extends StatelessWidget {
 
   Widget _cell(String value, {bool center = false}) {
     final trimmed = value.trim();
-    final isDash = trimmed.isEmpty || trimmed == '-' || trimmed == '—';
+    final dash = PreventiveService().text('empty_value');
+    final isDash = trimmed.isEmpty || trimmed == '-' || trimmed == dash;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
       alignment: center ? Alignment.center : Alignment.centerLeft,
       child: Text(
-        isDash ? '—' : trimmed,
+        isDash ? dash : trimmed,
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
         style: GoogleFonts.poppins(
@@ -363,7 +365,7 @@ class _SummaryTable extends StatelessWidget {
       );
     }
     if (key == 'remind') {
-      if (done) return _cell('—', center: true);
+      if (done) return _cell('', center: true);
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: Center(

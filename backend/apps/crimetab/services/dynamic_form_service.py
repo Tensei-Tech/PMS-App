@@ -59,43 +59,7 @@ def get_preventive_configuration() -> Dict[str, Any]:
     Pulls settings from ModuleSetting and dynamic dropdown options from OptionValue.
     """
     from apps.crimetab.models.dynamic_engine import ModuleSetting
-    config = {
-        "target_category_code": "STAND_PREVENTIVE",
-        "template_name": "Preventive Module Configuration Template",
-        "section_title": "Preventive Action",
-        "section_order": 10,
-        "defaults": {
-            "crime_category": "",
-            "act": "",
-            "section": "",
-            "has_preventive_no": "No",
-            "case_status": "Under Investigation",
-            "risk_flag": "\U0001F6A8 High Priority",
-            "action_status": "\U0001F7E2 Preventive Action Completed",
-            "accused_action_type": "Arrested",
-            "bond_taken": "No",
-            "date_default": "current_date",
-            "complainant": ""
-        },
-        "section_titles": {
-            "case_ref": "Case & Crime Reference",
-            "sections": "Sections & Acts",
-            "accused": "Accused Details",
-            "istegasha": "Preventive / Istegasha Details",
-            "risk_status": "Risk Flag & Action Status",
-            "preventive_action": "Preventive Action"
-        },
-        "action_labels": {
-            "add": "Add Preventive Case",
-            "edit": "Edit",
-            "view": "View",
-            "pdf": "PDF"
-        },
-        "messages": {
-            "no_station": "No valid police station assigned to the current user or session. Please select or switch to a police station before saving.",
-            "empty_request": "Please enter Crime No. / FIR No. / NC No. or Preventive No."
-        }
-    }
+    config: Dict[str, Any] = {}
     try:
         setting = ModuleSetting.objects.filter(module_key='preventive', setting_key='config').first()
         if setting and setting.setting_value:
@@ -106,19 +70,11 @@ def get_preventive_configuration() -> Dict[str, Any]:
         logger.warning(f"[dynamic_form_service] Failed to load preventive configuration: {e}")
 
     # Merge dynamic option values from OptionValue table
-    config['case_statuses'] = get_option_values_by_group('preventive_case_statuses') or [
-        'Under Investigation', 'Chargesheeted'
-    ]
-    config['risk_flags'] = get_option_values_by_group('preventive_risk_flags') or [
-        '\U0001F6A8 High Priority', '\U0001F6D1 Sensitive'
-    ]
-    config['action_statuses'] = get_option_values_by_group('preventive_action_statuses') or [
-        '\U0001F7E2 Preventive Action Completed', '\U0001F7E1 Partially Completed', '\U0001F534 No Preventive Action Recorded'
-    ]
-    config['accused_action_types'] = get_option_values_by_group('preventive_accused_actions') or [
-        'Arrested', 'Notice Issued', 'Not Arrested'
-    ]
-    config['yes_no_options'] = get_option_values_by_group('yes_no') or ['Yes', 'No']
+    config['case_statuses'] = get_option_values_by_group('preventive_case_statuses')
+    config['risk_flags'] = get_option_values_by_group('preventive_risk_flags')
+    config['action_statuses'] = get_option_values_by_group('preventive_action_statuses')
+    config['accused_action_types'] = get_option_values_by_group('preventive_accused_actions')
+    config['yes_no_options'] = get_option_values_by_group('yes_no')
     return config
 
 

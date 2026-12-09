@@ -120,10 +120,15 @@ class PreventiveService {
   // (module_settings preventive / config). A key the database does not hold
   // gives an empty string: the app holds no texts of its own.
 
-  Map<String, dynamic> _group(String name) {
+  /// One block of the configuration (texts, card, list, row ...).
+  Map<String, dynamic> group(String name) {
     final m = _cachedConfig?[name];
     return m is Map ? Map<String, dynamic>.from(m) : const {};
   }
+
+  /// A text inside a block, e.g. `of('card', 'edit')`.
+  String of(String block, String key, [Map<String, String>? args]) =>
+      _fill(group(block)[key]?.toString() ?? '', args);
 
   static String _fill(String text, Map<String, String>? args) {
     var out = text;
@@ -133,27 +138,27 @@ class PreventiveService {
 
   /// A button, message or heading; `{name}` parts are filled from [args].
   String text(String key, [Map<String, String>? args]) =>
-      _fill(_group('texts')[key]?.toString() ?? '', args);
+      _fill(group('texts')[key]?.toString() ?? '', args);
 
   /// A field label.
   String label(String key, [Map<String, String>? args]) =>
-      _fill(_group('labels')[key]?.toString() ?? '', args);
+      _fill(group('labels')[key]?.toString() ?? '', args);
 
   /// A field's hint (placeholder).
   String hint(String key, [Map<String, String>? args]) =>
-      _fill(_group('hints')[key]?.toString() ?? '', args);
+      _fill(group('hints')[key]?.toString() ?? '', args);
 
   /// A word the form's logic compares with (yes, no, other ...).
-  String value(String key) => _group('values')[key]?.toString() ?? '';
+  String value(String key) => group('values')[key]?.toString() ?? '';
 
   /// A card title; the Marathi one is [sectionMarathiTitle].
   String cardTitle(String key) => sectionTitles[key] ?? '';
 
   String sectionMarathiTitle(String key) =>
-      _group('section_titles_marathi')[key]?.toString() ?? '';
+      group('section_titles_marathi')[key]?.toString() ?? '';
 
   /// 'danger' / 'warning' / 'success' for an option the database marks, else null.
-  String? tone(String option) => _group('tones')[option]?.toString();
+  String? tone(String option) => group('tones')[option]?.toString();
 
   /// Template fields the form draws itself (not repeated under Additional Information).
   Set<String> get knownFieldKeys {
@@ -238,17 +243,17 @@ class PreventiveService {
   }
 
   /// A text of the Summary screen (database: preventive / config -> summary).
-  String summaryText(String key) => _group('summary')[key]?.toString() ?? '';
+  String summaryText(String key) => group('summary')[key]?.toString() ?? '';
 
   /// The Summary table's columns, in the database's order.
   List<Map<String, dynamic>> get summaryColumns => [
-        for (final c in (_group('summary')['columns'] as List? ?? const []))
+        for (final c in (group('summary')['columns'] as List? ?? const []))
           if (c is Map) Map<String, dynamic>.from(c)
       ];
 
   /// Whether the case's status is one the database counts as done.
   bool summaryDone(String caseId) =>
-      (_group('summary')['done_statuses'] as List? ?? const [])
+      (group('summary')['done_statuses'] as List? ?? const [])
           .contains(_statuses[caseId]?['key']);
 
   /// The status label of a case (the database's wording), or null while unknown.
