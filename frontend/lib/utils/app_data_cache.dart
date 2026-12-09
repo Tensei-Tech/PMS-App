@@ -25,6 +25,10 @@ class AppDataCache {
   @visibleForTesting
   static DateTime Function() now = DateTime.now;
 
+  /// The user/state/station the caches were last filled for; null after
+  /// login, logout or before the first fill.
+  static String? get currentScope => _scope;
+
   @visibleForTesting
   static void Function() clearCaches = _clearServiceCaches;
 
