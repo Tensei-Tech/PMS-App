@@ -152,12 +152,35 @@ class CategoryIconHelper {
         return 'assets/icons/repeatoffender.svg';
       case 'dar':
         return 'assets/icons/dar.svg';
+      case 'dar/irad':
+      case 'dar / irad':
+      case 'irad/dar':
+      case 'iraddar':
+        return 'assets/icons/IRADDAR.svg';
       case 'irad':
         return 'assets/icons/IRAD.svg';
       case 'irda':
         return 'assets/icons/IRDA.svg';
       case 'itsso':
         return 'assets/icons/itsso.svg';
+      case 'nafis':
+      case 'fingerprint':
+      case 'nafis/fingerprint':
+        return 'assets/icons/fingerprint.svg';
+      case 'elearning':
+      case 'e-learning':
+        return 'assets/icons/elearning.svg';
+      case 'hbt':
+      case 'house breaking':
+        return 'assets/icons/hbt.svg';
+      case 'riot':
+      case 'riots':
+        return 'assets/icons/riot.svg';
+      case 'cheating':
+      case 'cheating/cbt':
+      case 'cheating / cbt':
+      case 'cbt':
+        return 'assets/icons/cheating.svg';
       case '1 to 5':
       case 'i to v':
       case 'form 1 to 5':
@@ -199,6 +222,9 @@ class CategoryIconHelper {
     }
     if (k.contains('snatch')) {
       return 'assets/icons/chain_snatching.svg';
+    }
+    if (k.contains('cheating')) {
+      return 'assets/icons/cheating.svg';
     }
     if (k.contains('theft')) {
       return 'assets/icons/theft.svg';

@@ -36,7 +36,8 @@ class _StationAdminPanelScreenState extends State<StationAdminPanelScreen> {
     _fetchOfficerCount();
   }
 
-  /// How many officers this Station Head created (Station Officers card).
+  /// How many officers and staff this Station Head created (All officers and
+  /// staff card).
   Future<void> _fetchOfficerCount() async {
     try {
       final res = await _apiService.get(ApiConfig.authStationCreatedOfficers);
@@ -134,8 +135,7 @@ class _StationAdminPanelScreenState extends State<StationAdminPanelScreen> {
               final isWide = constraints.maxWidth >= 720;
               final createCard = _buildCommandCard(
                 title: 'Create Officers',
-                subtitle:
-                    'Add ASIs, Head Constables and Constables to $stationName.',
+                subtitle: 'Add officers and staff to $stationName.',
                 icon: Icons.person_add_alt_1_rounded,
                 iconColor: Colors.green.shade700,
                 onTap: () async {
@@ -150,8 +150,9 @@ class _StationAdminPanelScreenState extends State<StationAdminPanelScreen> {
               );
 
               final officersCard = _buildCommandCard(
-                title: 'Station Officers',
-                subtitle: 'View the officers you created in $stationName.',
+                title: 'All officers and staff',
+                subtitle:
+                    'View the officers and staff you created in $stationName.',
                 icon: Icons.groups_rounded,
                 iconColor: Colors.teal.shade700,
                 trailingBadge: (_officerCount ?? 0) > 0
@@ -169,18 +170,18 @@ class _StationAdminPanelScreenState extends State<StationAdminPanelScreen> {
               );
 
               final approvalsCard = _buildCommandCard(
-                title: 'Station Staff Approvals (Pending)',
+                title: 'Approval pending',
                 subtitle:
-                    'Approve or reject pending registration requests for officers in $stationName.',
+                    'Approve or reject pending registration requests for officers and staff in $stationName.',
                 icon: Icons.how_to_reg_rounded,
-                iconColor: AppColors.navyMid,
+                iconColor: Colors.amber.shade800,
                 trailingBadge: _isLoadingPending
-                    ? const SizedBox(
+                    ? SizedBox(
                         width: 14,
                         height: 14,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: AppColors.navyMid,
+                          color: Colors.amber.shade800,
                         ),
                       )
                     : _pendingCount > 0
@@ -190,7 +191,7 @@ class _StationAdminPanelScreenState extends State<StationAdminPanelScreen> {
                               vertical: 3,
                             ),
                             decoration: BoxDecoration(
-                              color: AppColors.navyMid,
+                              color: Colors.amber.shade800,
                               borderRadius: BorderRadius.circular(20),
                             ),
                             child: Text(
@@ -217,7 +218,7 @@ class _StationAdminPanelScreenState extends State<StationAdminPanelScreen> {
               final auditCard = _buildCommandCard(
                 title: 'Station Audit Trail & Logs',
                 subtitle:
-                    'View security events, logins, and officer activity inside $stationName.',
+                    'View security events, logins, and officer and staff activity inside $stationName.',
                 icon: Icons.manage_search_rounded,
                 iconColor: AppColors.cyanDark,
                 onTap: () {
@@ -245,9 +246,9 @@ class _StationAdminPanelScreenState extends State<StationAdminPanelScreen> {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    pair(createCard, officersCard),
+                    pair(createCard, approvalsCard),
                     const SizedBox(height: 16),
-                    pair(approvalsCard, auditCard),
+                    pair(officersCard, auditCard),
                   ],
                 );
               }
@@ -257,9 +258,9 @@ class _StationAdminPanelScreenState extends State<StationAdminPanelScreen> {
                 children: [
                   createCard,
                   const SizedBox(height: 12),
-                  officersCard,
-                  const SizedBox(height: 12),
                   approvalsCard,
+                  const SizedBox(height: 12),
+                  officersCard,
                   const SizedBox(height: 12),
                   auditCard,
                 ],
@@ -300,7 +301,10 @@ class _StationAdminPanelScreenState extends State<StationAdminPanelScreen> {
           borderRadius: BorderRadius.circular(16),
           child: Padding(
             padding: const EdgeInsets.all(18),
+            // Text starts at the top, so the titles of two cards side by
+            // side line up even when one description takes two lines.
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
                   width: 44,
@@ -315,9 +319,9 @@ class _StationAdminPanelScreenState extends State<StationAdminPanelScreen> {
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Expanded(
                             child: Text(
@@ -350,10 +354,12 @@ class _StationAdminPanelScreenState extends State<StationAdminPanelScreen> {
                   ),
                 ),
                 const SizedBox(width: 10),
-                const Icon(
-                  Icons.arrow_forward_ios_rounded,
-                  size: 14,
-                  color: AppColors.lightSubText,
+                const Align(
+                  child: Icon(
+                    Icons.arrow_forward_ios_rounded,
+                    size: 14,
+                    color: AppColors.lightSubText,
+                  ),
                 ),
               ],
             ),

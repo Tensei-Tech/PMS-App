@@ -94,9 +94,20 @@ class ApiConfig {
   static String get appVersion => '$baseUrl/app-version/';
   static String get authPendingApprovals =>
       '$baseUrl/auth/notifications/pending-approvals/';
+  // The officers and staff of the logged-in person's own station (My Station)
+  static String get authMyStationStaff => '$baseUrl/auth/my-station/staff/';
   // Officers the logged-in Station Head created (Create Officers page)
   static String get authStationCreatedOfficers =>
       '$baseUrl/auth/officers/created-by-me/';
+  // A Station Head's actions on an officer of their station (Officer Details)
+  static String authStationOfficer(String uid) =>
+      '$baseUrl/auth/officers/${Uri.encodeComponent(uid)}/';
+  static String authStationOfficerPassword(String uid) =>
+      '${authStationOfficer(uid)}password/';
+  static String authStationOfficerStatus(String uid) =>
+      '${authStationOfficer(uid)}status/';
+  static String authStationOfficerTransfer(String uid) =>
+      '${authStationOfficer(uid)}transfer/';
   static String authApproveRegistration(String uid) =>
       '$baseUrl/auth/users/$uid/approve-registration/';
 
@@ -109,6 +120,8 @@ class ApiConfig {
   static String get caseRemindersSeen => '$baseUrl/cases/reminders/seen/';
   static String get caseReminderSend => '$baseUrl/cases/reminders/send/';
   static String get broadcastSend => '$baseUrl/cases/broadcasts/send/';
+  static String get broadcastRecipients =>
+      '$baseUrl/cases/broadcasts/recipients/';
   static String get master => '$baseUrl/master/';
   static String get uiConfig => '${master}ui-config/'; // master ends with '/'
   static String get masterStates => '$baseUrl/master/states/';

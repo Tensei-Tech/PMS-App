@@ -131,6 +131,7 @@ def provision_state_schema(schema_name: str, state_code: str = None, state_name:
             badge_number VARCHAR(64),
             designation VARCHAR(128),
             email VARCHAR(255) UNIQUE,
+            personal_email VARCHAR(254) DEFAULT '',
             phone VARCHAR(32),
             station_name VARCHAR(255),
             station_id VARCHAR(64),

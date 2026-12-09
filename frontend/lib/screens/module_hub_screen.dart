@@ -75,13 +75,12 @@ import '../widgets/read_only_module_record_hub_card.dart';
 import 'absconded_hub_screen.dart';
 import 'victim_hub_screen.dart';
 import 'ad_form_screen.dart';
-import 'ad_record_detail_screen.dart';
 import 'common_form_screen.dart';
 import 'form_i_v_selection_screen.dart';
 import 'form_vi_selection_screen.dart' hide FormIVEmptyCasesState;
 import 'hurt_cases_screen.dart';
 import 'module_form_screen.dart';
-import 'module_record_detail_screen.dart';
+import '../widgets/view_case_card.dart';
 import '../widgets/dynamic_form/dynamic_form_screen.dart';
 import 'filtered_pending_screen.dart';
 import 'pending_io_wise_screens.dart';
@@ -123,10 +122,19 @@ class ModuleHubScreen extends StatefulWidget {
 }
 
 class _ModuleHubScreenState extends State<ModuleHubScreen> {
-  /// Edit and Delete show only on cases the signed-in officer created.
+  /// Edit shows on cases the signed-in officer created, and on every case of
+  /// their station for its station head.
   bool _canChange(ModuleRecord record) =>
       !widget.readOnly &&
       PoliceRbacHelper.canEditRecord(
+        record,
+        Provider.of<AuthProvider>(context, listen: false),
+      );
+
+  /// Delete shows only on cases the signed-in officer created.
+  bool _canDelete(ModuleRecord record) =>
+      !widget.readOnly &&
+      PoliceRbacHelper.canDeleteRecord(
         record,
         Provider.of<AuthProvider>(context, listen: false),
       );
@@ -2566,19 +2574,9 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
             Container(width: 1, height: 24, color: AppColors.lightBorder),
             _actionBtn(Icons.visibility_rounded, 'View', AppColors.goldPrimary,
                 () {
-              Navigator.push(
-                  ctx,
-                  AppTheme.fadeSlideRoute(
-                    page: widget.moduleKey == 'ad'
-                        ? AdRecordDetailScreen(
-                            record: record,
-                          )
-                        : ModuleRecordDetailScreen(
-                            record: record,
-                          ),
-                  ));
+              openCaseDetail(ctx, record, ad: widget.moduleKey == 'ad');
             }),
-            if (_canChange(record)) ...[
+            if (_canDelete(record)) ...[
               Container(width: 1, height: 24, color: AppColors.lightBorder),
               _actionBtn(Icons.delete_outline_rounded, 'Delete',
                   AppColors.warningOrange, () {
@@ -2747,14 +2745,7 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
   }
 
   void _handleView(BuildContext ctx, ModuleRecord record) {
-    Navigator.push(
-      ctx,
-      AppTheme.fadeSlideRoute(
-        page: widget.moduleKey == 'ad'
-            ? AdRecordDetailScreen(record: record)
-            : ModuleRecordDetailScreen(record: record),
-      ),
-    );
+    openCaseDetail(ctx, record, ad: widget.moduleKey == 'ad');
   }
 
   void _handlePdf(BuildContext ctx, ModuleRecord record) {
@@ -3211,7 +3202,7 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
                       label: 'PDF',
                       onTap: () => _handlePdf(ctx, record),
                     ),
-                    if (_canChange(record)) ...[
+                    if (_canDelete(record)) ...[
                       const SizedBox(width: 6),
                       _buildCompactIconBtn(
                         icon: Icons.delete_outline_rounded,
@@ -4445,12 +4436,7 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
                       ),
                     );
                   } else {
-                    Navigator.push(
-                      context,
-                      AppTheme.fadeSlideRoute(
-                        page: ModuleRecordDetailScreen(record: record),
-                      ),
-                    );
+                    openCaseDetail(context, record);
                   }
                 },
               ),

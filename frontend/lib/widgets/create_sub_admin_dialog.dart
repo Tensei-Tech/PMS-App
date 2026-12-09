@@ -151,6 +151,10 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
       PoliceHierarchyHelper.adminLevelOf(auth.designation, auth.roleId) ==
       AdminLevel.stateAdmin;
 
+  /// Only a Station Head has a Badge / Buckle No.; District, Division and
+  /// City Admins are created without one.
+  bool get _asksBadge => _selectedRole == 'Station Head';
+
   /// A city (police commissionerate) admin works like a district admin; the
   /// city is kept as their district until cities get their own list.
   bool _isCityCaller(AuthProvider auth) =>
@@ -298,14 +302,15 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
         .toList();
   }
 
-  Widget _buildDivisionStationsPicker() {
+  Widget _buildDivisionStationsPicker({bool compact = false}) {
     if (_dbStations.isEmpty) {
       return TextFormField(
         controller: _divisionStationsCtrl,
         style: GoogleFonts.poppins(fontSize: 12.5),
         decoration: _buildInputDecoration(
             hintText: 'Station names, separated by commas',
-            prefixIcon: Icons.local_police_outlined),
+            prefixIcon: Icons.local_police_outlined,
+            compact: compact),
       );
     }
     // A dropdown-style field: shows the picked stations and opens a
@@ -318,10 +323,11 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
         decoration: _buildInputDecoration(
           prefixIcon: Icons.local_police_outlined,
           suffixIcon: const Icon(Icons.arrow_drop_down_rounded),
+          compact: compact,
         ),
         child: Text(
           picked.isEmpty ? 'Select police stations' : picked.join(', '),
-          maxLines: 2,
+          maxLines: compact ? 1 : 2,
           overflow: TextOverflow.ellipsis,
           style: GoogleFonts.poppins(
             fontSize: 12.5,
@@ -346,35 +352,38 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
             title: Text('Police stations in this division',
                 style: GoogleFonts.poppins(
                     fontSize: 14, fontWeight: FontWeight.w700)),
-            content: SizedBox(
-              width: 420,
-              height: 420,
-              child: Column(
-                children: [
-                  TextField(
-                    onChanged: (v) => setLocal(() => query = v),
-                    style: GoogleFonts.poppins(fontSize: 12.5),
-                    decoration: _buildInputDecoration(
-                        hintText: 'Search stations',
-                        prefixIcon: Icons.search_rounded),
-                  ),
-                  const SizedBox(height: 8),
-                  Expanded(
-                    child: ListView(
-                      children: shown
-                          .map((st) => CheckboxListTile(
-                                dense: true,
-                                value: selection.contains(st),
-                                title: Text(st,
-                                    style: GoogleFonts.poppins(fontSize: 12.5)),
-                                onChanged: (on) => setLocal(() => on == true
-                                    ? selection.add(st)
-                                    : selection.remove(st)),
-                              ))
-                          .toList(),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420, maxHeight: 420),
+              child: SizedBox(
+                width: double.maxFinite,
+                child: Column(
+                  children: [
+                    TextField(
+                      onChanged: (v) => setLocal(() => query = v),
+                      style: GoogleFonts.poppins(fontSize: 12.5),
+                      decoration: _buildInputDecoration(
+                          hintText: 'Search stations',
+                          prefixIcon: Icons.search_rounded),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 8),
+                    Expanded(
+                      child: ListView(
+                        children: shown
+                            .map((st) => CheckboxListTile(
+                                  dense: true,
+                                  value: selection.contains(st),
+                                  title: Text(st,
+                                      style:
+                                          GoogleFonts.poppins(fontSize: 12.5)),
+                                  onChanged: (on) => setLocal(() => on == true
+                                      ? selection.add(st)
+                                      : selection.remove(st)),
+                                ))
+                            .toList(),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
             actions: [
@@ -405,6 +414,7 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
     required String? value,
     required IconData icon,
     required ValueChanged<String> onChanged,
+    bool compact = false,
   }) {
     final shown = _getValidValue(items, value);
     return InkWell(
@@ -417,6 +427,7 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
         decoration: _buildInputDecoration(
           prefixIcon: icon,
           suffixIcon: const Icon(Icons.arrow_drop_down_rounded),
+          compact: compact,
         ),
         child: Text(
           shown ?? 'Select',
@@ -445,43 +456,45 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
             title: Text(title,
                 style: GoogleFonts.poppins(
                     fontSize: 14, fontWeight: FontWeight.w700)),
-            content: SizedBox(
-              width: 420,
-              height: 420,
-              child: Column(
-                children: [
-                  TextField(
-                    autofocus: true,
-                    onChanged: (v) => setLocal(() => query = v),
-                    style: GoogleFonts.poppins(fontSize: 12.5),
-                    decoration: _buildInputDecoration(
-                        hintText: 'Search', prefixIcon: Icons.search_rounded),
-                  ),
-                  const SizedBox(height: 8),
-                  Expanded(
-                    child: shown.isEmpty
-                        ? Center(
-                            child: Text('No match',
-                                style: GoogleFonts.poppins(
-                                    fontSize: 12.5,
-                                    color: Colors.grey.shade500)))
-                        : ListView(
-                            children: shown
-                                .map((it) => ListTile(
-                                      dense: true,
-                                      title: Text(it,
-                                          style: GoogleFonts.poppins(
-                                              fontSize: 12.5)),
-                                      trailing: it == current
-                                          ? const Icon(Icons.check_rounded,
-                                              color: AppColors.navyDark)
-                                          : null,
-                                      onTap: () => Navigator.pop(ctx, it),
-                                    ))
-                                .toList(),
-                          ),
-                  ),
-                ],
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420, maxHeight: 420),
+              child: SizedBox(
+                width: double.maxFinite,
+                child: Column(
+                  children: [
+                    TextField(
+                      autofocus: true,
+                      onChanged: (v) => setLocal(() => query = v),
+                      style: GoogleFonts.poppins(fontSize: 12.5),
+                      decoration: _buildInputDecoration(
+                          hintText: 'Search', prefixIcon: Icons.search_rounded),
+                    ),
+                    const SizedBox(height: 8),
+                    Expanded(
+                      child: shown.isEmpty
+                          ? Center(
+                              child: Text('No match',
+                                  style: GoogleFonts.poppins(
+                                      fontSize: 12.5,
+                                      color: Colors.grey.shade500)))
+                          : ListView(
+                              children: shown
+                                  .map((it) => ListTile(
+                                        dense: true,
+                                        title: Text(it,
+                                            style: GoogleFonts.poppins(
+                                                fontSize: 12.5)),
+                                        trailing: it == current
+                                            ? const Icon(Icons.check_rounded,
+                                                color: AppColors.navyDark)
+                                            : null,
+                                        onTap: () => Navigator.pop(ctx, it),
+                                      ))
+                                  .toList(),
+                            ),
+                    ),
+                  ],
+                ),
               ),
             ),
             actions: [
@@ -516,7 +529,7 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
         "password": _passwordCtrl.text.trim(),
         "full_name": _nameCtrl.text.trim(),
         "phone": _mobileCtrl.text.replaceAll(RegExp(r'\D'), ''),
-        "badge_number": _badgeCtrl.text.trim(),
+        "badge_number": _asksBadge ? _badgeCtrl.text.trim() : "",
         "designation": _selectedDesignation ?? "PI",
         "role_id":
             _selectedRole?.toLowerCase().replaceAll(" ", "_") ?? "officer",
@@ -595,15 +608,303 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     final allowedRoles = _getAllowedRoleOptions(auth);
+    final screenWidth = MediaQuery.of(context).size.width;
+    final isNarrowScreen = screenWidth < 620;
+
+    final roleField = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildInputLabel(isNarrowScreen ? 'Role Level' : 'Admin Role Level'),
+        DropdownButtonFormField<String>(
+          initialValue: _getValidValue(allowedRoles, _selectedRole),
+          isExpanded: true,
+          items: allowedRoles
+              .map((r) => DropdownMenuItem(
+                  value: r,
+                  child: Text(r,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.poppins(fontSize: 12.5))))
+              .toList(),
+          onChanged: (val) {
+            if (val != null) {
+              setState(() {
+                _selectedRole = val;
+                _selectedDesignation = _getDesignationOptionsForRole(val).first;
+              });
+            }
+          },
+          decoration: _buildInputDecoration(
+            prefixIcon: Icons.military_tech_outlined,
+            compact: isNarrowScreen,
+          ),
+        ),
+      ],
+    );
+
+    final designationField = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildInputLabel(isNarrowScreen ? 'Rank' : 'Police Rank / Designation'),
+        DropdownButtonFormField<String>(
+          initialValue: _getValidValue(
+              _getDesignationOptionsForRole(_selectedRole),
+              _selectedDesignation),
+          isExpanded: true,
+          items: _getDesignationOptionsForRole(_selectedRole)
+              .map((d) => DropdownMenuItem(
+                  value: d,
+                  child: Text(d,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.poppins(fontSize: 12.5))))
+              .toList(),
+          onChanged: (val) => setState(() => _selectedDesignation = val),
+          decoration: _buildInputDecoration(
+            prefixIcon: Icons.badge_outlined,
+            compact: isNarrowScreen,
+          ),
+        ),
+      ],
+    );
+
+    final districtOrCityField = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildInputLabel(_selectedRole == 'City Admin'
+            ? 'City (Police Commissionerate)'
+            : (isNarrowScreen
+                ? 'Assigned District (DB)'
+                : 'Assigned District Jurisdiction (DB)')),
+        if (_selectedRole == 'City Admin')
+          // Cities have no list in the DB yet: type it.
+          TextFormField(
+            controller: _cityCtrl,
+            style: GoogleFonts.poppins(fontSize: 12.5),
+            validator: (v) =>
+                (v == null || v.trim().isEmpty) ? 'Enter the city' : null,
+            decoration: _buildInputDecoration(
+              hintText: 'City name, e.g. Pune City',
+              prefixIcon: Icons.location_city_outlined,
+              compact: isNarrowScreen,
+            ),
+          )
+        else if (_isLoadingLocations)
+          const SizedBox(
+            height: 38,
+            child: Center(
+                child: SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: AppColors.navyDark))),
+          )
+        else
+          _buildSearchablePicker(
+            title: 'Select district',
+            items: _dbDistricts,
+            value: _selectedDistrict,
+            icon: Icons.location_city_outlined,
+            compact: isNarrowScreen,
+            onChanged: (val) {
+              setState(() {
+                _selectedDistrict = val;
+                // Stations belong to one district.
+                _divisionStations.clear();
+              });
+              _fetchStations(val);
+            },
+          ),
+      ],
+    );
+
+    final divisionNameField = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildInputLabel(isNarrowScreen
+            ? 'Sub-Division Name'
+            : 'Sub-Division Name (within the district)'),
+        TextFormField(
+          controller: _divisionCtrl,
+          style: GoogleFonts.poppins(fontSize: 12.5),
+          validator: (v) => (v == null || v.trim().isEmpty)
+              ? 'Enter the sub-division name'
+              : null,
+          decoration: _buildInputDecoration(
+            hintText: 'e.g. Shirdi Sub-Division',
+            prefixIcon: Icons.hub_outlined,
+            compact: isNarrowScreen,
+          ),
+        ),
+      ],
+    );
+
+    final divisionStationsField = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildInputLabel(isNarrowScreen
+            ? 'Stations (${_divisionStationList().length})'
+            : 'Police Stations in this Division (select 2 or more) — ${_divisionStationList().length} selected'),
+        _buildDivisionStationsPicker(compact: isNarrowScreen),
+      ],
+    );
+
+    final stationField = _dbStations.isEmpty
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildInputLabel('Police Station Name'),
+              TextFormField(
+                controller: _stationCtrl,
+                style: GoogleFonts.poppins(fontSize: 12.5),
+                validator: (v) => (v == null || v.trim().isEmpty)
+                    ? 'Enter the police station'
+                    : null,
+                decoration: _buildInputDecoration(
+                  hintText: 'e.g. Shivajinagar Police Station',
+                  prefixIcon: Icons.local_police_outlined,
+                  compact: isNarrowScreen,
+                ),
+              ),
+            ],
+          )
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildInputLabel(isNarrowScreen
+                  ? 'Police Station (DB)'
+                  : 'Assigned Police Station (DB)'),
+              _buildSearchablePicker(
+                title: 'Select police station',
+                items: _dbStations,
+                value: _selectedStation,
+                icon: Icons.local_police_outlined,
+                compact: isNarrowScreen,
+                onChanged: (val) => setState(() => _selectedStation = val),
+              ),
+            ],
+          );
+
+    final nameField = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildInputLabel(
+            isNarrowScreen ? 'Officer Full Name' : 'Officer Full Name'),
+        TextFormField(
+          controller: _nameCtrl,
+          style: GoogleFonts.poppins(fontSize: 12.5),
+          decoration: _buildInputDecoration(
+            hintText: 'e.g. Ramesh K. Patil',
+            prefixIcon: Icons.person_rounded,
+            compact: isNarrowScreen,
+          ),
+          validator: (v) =>
+              v == null || v.trim().isEmpty ? 'Full name is required' : null,
+        ),
+      ],
+    );
+
+    final mobileField = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildInputLabel('Mobile Number'),
+        TextFormField(
+          controller: _mobileCtrl,
+          keyboardType: TextInputType.phone,
+          style: GoogleFonts.poppins(fontSize: 12.5),
+          inputFormatters: [
+            FilteringTextInputFormatter.digitsOnly,
+            LengthLimitingTextInputFormatter(10)
+          ],
+          decoration: _buildInputDecoration(
+            hintText: '10-digit no.',
+            prefixIcon: Icons.phone_android_rounded,
+            compact: isNarrowScreen,
+          ),
+          validator: (v) =>
+              v == null || v.length != 10 ? 'Enter 10-digits' : null,
+        ),
+      ],
+    );
+
+    final badgeField = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildInputLabel(isNarrowScreen ? 'Badge No.' : 'Badge / Buckle No.'),
+        TextFormField(
+          controller: _badgeCtrl,
+          style: GoogleFonts.poppins(fontSize: 12.5),
+          decoration: _buildInputDecoration(
+            hintText: 'e.g. MH-1244',
+            prefixIcon: Icons.pin_outlined,
+            compact: isNarrowScreen,
+          ),
+        ),
+      ],
+    );
+
+    final emailField = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildInputLabel(
+            isNarrowScreen ? 'Government Email' : 'Government Email Address'),
+        TextFormField(
+          controller: _emailCtrl,
+          keyboardType: TextInputType.emailAddress,
+          style: GoogleFonts.poppins(fontSize: 12.5),
+          decoration: _buildInputDecoration(
+            hintText: 'officer@mahapolice.gov.in',
+            prefixIcon: Icons.alternate_email_rounded,
+            compact: isNarrowScreen,
+          ),
+          validator: (v) =>
+              v == null || !v.contains('@') ? 'Enter valid email' : null,
+        ),
+      ],
+    );
+
+    final passwordField = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildInputLabel('Login Password'),
+        TextFormField(
+          controller: _passwordCtrl,
+          obscureText: _obscurePassword,
+          style: GoogleFonts.poppins(fontSize: 12.5),
+          decoration: _buildInputDecoration(
+            hintText:
+                isNarrowScreen ? 'Min 6 chars' : 'Initial access password',
+            prefixIcon: Icons.lock_outline_rounded,
+            compact: isNarrowScreen,
+            suffixIcon: IconButton(
+              icon: Icon(
+                _obscurePassword
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+                size: 17,
+                color: AppColors.lightSubText,
+              ),
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              onPressed: () =>
+                  setState(() => _obscurePassword = !_obscurePassword),
+            ),
+          ),
+          validator: (v) =>
+              v == null || v.length < 6 ? 'Min 6 characters' : null,
+        ),
+      ],
+    );
 
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       elevation: 12,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: isNarrowScreen ? 12 : 20,
+        vertical: isNarrowScreen ? 10 : 24,
+      ),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(
-          maxWidth: 780,
-        ),
+        constraints: const BoxConstraints(maxWidth: 780),
         child: Container(
           decoration: BoxDecoration(
             color: Colors.white,
@@ -611,7 +912,9 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
           ),
           child: SingleChildScrollView(
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+              padding: isNarrowScreen
+                  ? const EdgeInsets.fromLTRB(14, 12, 14, 12)
+                  : const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
               child: Form(
                 key: _formKey,
                 child: Column(
@@ -622,7 +925,7 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
                     Row(
                       children: [
                         Container(
-                          padding: const EdgeInsets.all(9),
+                          padding: EdgeInsets.all(isNarrowScreen ? 7 : 9),
                           decoration: BoxDecoration(
                             gradient: AppColors.primaryGradient,
                             borderRadius: BorderRadius.circular(10),
@@ -634,18 +937,23 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
                               ),
                             ],
                           ),
-                          child: const Icon(Icons.admin_panel_settings_rounded,
-                              color: Colors.white, size: 22),
+                          child: Icon(
+                            Icons.admin_panel_settings_rounded,
+                            color: Colors.white,
+                            size: isNarrowScreen ? 19 : 22,
+                          ),
                         ),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: 10),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Assign ${allowedRoles.join(' / ')}',
+                                'Create Sub-Admin',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: GoogleFonts.poppins(
-                                  fontSize: 16,
+                                  fontSize: isNarrowScreen ? 15 : 16,
                                   fontWeight: FontWeight.w700,
                                   color: AppColors.navyDark,
                                 ),
@@ -656,8 +964,10 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
                                     : _isDivisionCaller(auth)
                                         ? 'Division Command Provisioning Portal'
                                         : 'District Command Provisioning Portal',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: GoogleFonts.poppins(
-                                  fontSize: 11,
+                                  fontSize: 10.5,
                                   fontWeight: FontWeight.w500,
                                   color: AppColors.lightSubText,
                                 ),
@@ -667,25 +977,27 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
                         ),
                         IconButton(
                           onPressed: () => Navigator.pop(context),
-                          icon: const Icon(Icons.close_rounded, size: 20),
+                          icon: const Icon(Icons.close_rounded, size: 19),
                           tooltip: 'Close',
                           style: IconButton.styleFrom(
                             backgroundColor: Colors.grey.shade100,
                             padding: const EdgeInsets.all(6),
+                            minimumSize: const Size(32, 32),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 14),
+                    SizedBox(height: isNarrowScreen ? 8 : 14),
                     const Divider(height: 1, color: Color(0xFFE2E8F0)),
-                    const SizedBox(height: 14),
+                    SizedBox(height: isNarrowScreen ? 8 : 14),
 
                     // Error Alert (if any)
                     if (_errorMessage != null) ...[
                       Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 8),
-                        margin: const EdgeInsets.only(bottom: 12),
+                            horizontal: 12, vertical: 7),
+                        margin:
+                            EdgeInsets.only(bottom: isNarrowScreen ? 8 : 12),
                         decoration: BoxDecoration(
                           color: AppColors.dangerRed.withValues(alpha: 0.08),
                           border: Border.all(
@@ -702,7 +1014,7 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
                               child: Text(
                                 _errorMessage!,
                                 style: GoogleFonts.poppins(
-                                    fontSize: 12,
+                                    fontSize: 11.5,
                                     color: AppColors.dangerRed,
                                     fontWeight: FontWeight.w500),
                               ),
@@ -712,10 +1024,69 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
                       ),
                     ],
 
-                    // Two-Column Balanced Form (Hierarchy Left, Officer Details Right)
                     LayoutBuilder(
                       builder: (context, constraints) {
                         final isCompact = constraints.maxWidth < 620;
+
+                        if (isCompact) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _buildSectionHeader(Icons.account_tree_outlined,
+                                  'Jurisdiction & Hierarchy'),
+                              const SizedBox(height: 6),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(child: roleField),
+                                  const SizedBox(width: 8),
+                                  Expanded(child: designationField),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              districtOrCityField,
+                              if (_showsDivisionPicker(auth)) ...[
+                                const SizedBox(height: 6),
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(child: divisionNameField),
+                                    const SizedBox(width: 8),
+                                    Expanded(child: divisionStationsField),
+                                  ],
+                                ),
+                              ] else if (_selectedRole == 'Station Head') ...[
+                                const SizedBox(height: 6),
+                                stationField,
+                              ],
+                              const SizedBox(height: 10),
+                              _buildSectionHeader(Icons.person_outline_rounded,
+                                  'Officer Identity & Credentials'),
+                              const SizedBox(height: 6),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(flex: 6, child: nameField),
+                                  if (_asksBadge) ...[
+                                    const SizedBox(width: 8),
+                                    Expanded(flex: 4, child: badgeField),
+                                  ],
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(child: mobileField),
+                                  const SizedBox(width: 8),
+                                  Expanded(child: passwordField),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              emailField,
+                            ],
+                          );
+                        }
 
                         final leftColumn = Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -723,150 +1094,18 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
                             _buildSectionHeader(Icons.account_tree_outlined,
                                 'Jurisdiction & Hierarchy'),
                             const SizedBox(height: 10),
-
-                            // Role Level
-                            _buildInputLabel('Admin Role Level'),
-                            DropdownButtonFormField<String>(
-                              initialValue:
-                                  _getValidValue(allowedRoles, _selectedRole),
-                              isExpanded: true,
-                              items: allowedRoles
-                                  .map((r) => DropdownMenuItem(
-                                      value: r,
-                                      child: Text(r,
-                                          style: GoogleFonts.poppins(
-                                              fontSize: 12.5))))
-                                  .toList(),
-                              onChanged: (val) {
-                                if (val != null) {
-                                  setState(() {
-                                    _selectedRole = val;
-                                    _selectedDesignation =
-                                        _getDesignationOptionsForRole(val)
-                                            .first;
-                                  });
-                                }
-                              },
-                              decoration: _buildInputDecoration(
-                                  prefixIcon: Icons.military_tech_outlined),
-                            ),
+                            roleField,
                             const SizedBox(height: 10),
-
-                            // Police Rank / Designation
-                            _buildInputLabel('Police Rank / Designation'),
-                            DropdownButtonFormField<String>(
-                              initialValue: _getValidValue(
-                                  _getDesignationOptionsForRole(_selectedRole),
-                                  _selectedDesignation),
-                              isExpanded: true,
-                              items:
-                                  _getDesignationOptionsForRole(_selectedRole)
-                                      .map((d) => DropdownMenuItem(
-                                          value: d,
-                                          child: Text(d,
-                                              style: GoogleFonts.poppins(
-                                                  fontSize: 12.5))))
-                                      .toList(),
-                              onChanged: (val) =>
-                                  setState(() => _selectedDesignation = val),
-                              decoration: _buildInputDecoration(
-                                  prefixIcon: Icons.badge_outlined),
-                            ),
+                            designationField,
                             const SizedBox(height: 10),
-
-                            // District Jurisdiction
-                            _buildInputLabel(_selectedRole == 'City Admin'
-                                ? 'City (Police Commissionerate)'
-                                : 'Assigned District Jurisdiction (DB)'),
-                            if (_selectedRole == 'City Admin')
-                              // Cities have no list in the DB yet: type it.
-                              TextFormField(
-                                controller: _cityCtrl,
-                                style: GoogleFonts.poppins(fontSize: 12.5),
-                                validator: (v) =>
-                                    (v == null || v.trim().isEmpty)
-                                        ? 'Enter the city'
-                                        : null,
-                                decoration: _buildInputDecoration(
-                                    hintText: 'City name, e.g. Pune City',
-                                    prefixIcon: Icons.location_city_outlined),
-                              )
-                            else if (_isLoadingLocations)
-                              const SizedBox(
-                                height: 42,
-                                child: Center(
-                                    child: SizedBox(
-                                        width: 18,
-                                        height: 18,
-                                        child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                            color: AppColors.navyDark))),
-                              )
-                            else
-                              _buildSearchablePicker(
-                                title: 'Select district',
-                                items: _dbDistricts,
-                                value: _selectedDistrict,
-                                icon: Icons.location_city_outlined,
-                                onChanged: (val) {
-                                  setState(() {
-                                    _selectedDistrict = val;
-                                    // Stations belong to one district.
-                                    _divisionStations.clear();
-                                  });
-                                  _fetchStations(val);
-                                },
-                              ),
+                            districtOrCityField,
                             const SizedBox(height: 10),
-
-                            // Dynamic sub-jurisdiction or district command badge to maintain perfect height symmetry
                             if (_showsDivisionPicker(auth)) ...[
-                              // A division is a sub-division of the district
-                              // above; the list of them is not in the DB yet.
-                              _buildInputLabel(
-                                  'Sub-Division Name (within the district)'),
-                              TextFormField(
-                                controller: _divisionCtrl,
-                                style: GoogleFonts.poppins(fontSize: 12.5),
-                                validator: (v) =>
-                                    (v == null || v.trim().isEmpty)
-                                        ? 'Enter the sub-division name'
-                                        : null,
-                                decoration: _buildInputDecoration(
-                                    hintText: 'e.g. Shirdi Sub-Division',
-                                    prefixIcon: Icons.hub_outlined),
-                              ),
+                              divisionNameField,
                               const SizedBox(height: 10),
-                              _buildInputLabel(
-                                  'Police Stations in this Division (select 2 or more) — ${_divisionStationList().length} selected'),
-                              _buildDivisionStationsPicker(),
-                            ] else if (_selectedRole == 'Station Head' &&
-                                _dbStations.isEmpty) ...[
-                              // No stations in the DB for this district or
-                              // city yet (e.g. a new city): type the name.
-                              _buildInputLabel('Police Station Name'),
-                              TextFormField(
-                                controller: _stationCtrl,
-                                style: GoogleFonts.poppins(fontSize: 12.5),
-                                validator: (v) =>
-                                    (v == null || v.trim().isEmpty)
-                                        ? 'Enter the police station'
-                                        : null,
-                                decoration: _buildInputDecoration(
-                                    hintText:
-                                        'e.g. Shivajinagar Police Station',
-                                    prefixIcon: Icons.local_police_outlined),
-                              ),
+                              divisionStationsField,
                             ] else if (_selectedRole == 'Station Head') ...[
-                              _buildInputLabel('Assigned Police Station (DB)'),
-                              _buildSearchablePicker(
-                                title: 'Select police station',
-                                items: _dbStations,
-                                value: _selectedStation,
-                                icon: Icons.local_police_outlined,
-                                onChanged: (val) =>
-                                    setState(() => _selectedStation = val),
-                              ),
+                              stationField,
                             ] else ...[
                               _buildInputLabel('Jurisdiction Scope'),
                               Container(
@@ -906,132 +1145,25 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
                             _buildSectionHeader(Icons.person_outline_rounded,
                                 'Officer Identity & Credentials'),
                             const SizedBox(height: 10),
-
-                            // Officer Full Name
-                            _buildInputLabel('Officer Full Name'),
-                            TextFormField(
-                              controller: _nameCtrl,
-                              style: GoogleFonts.poppins(fontSize: 12.5),
-                              decoration: _buildInputDecoration(
-                                hintText: 'e.g. Ramesh K. Patil',
-                                prefixIcon: Icons.person_rounded,
-                              ),
-                              validator: (v) => v == null || v.trim().isEmpty
-                                  ? 'Full name is required'
-                                  : null,
-                            ),
+                            nameField,
                             const SizedBox(height: 10),
-
-                            // Mobile & Badge side-by-side
+                            // Mobile & Badge side-by-side (Badge only for a
+                            // Station Head: admins have none)
                             Row(
                               children: [
-                                Expanded(
-                                  flex: 6,
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      _buildInputLabel('Mobile Number'),
-                                      TextFormField(
-                                        controller: _mobileCtrl,
-                                        keyboardType: TextInputType.phone,
-                                        style:
-                                            GoogleFonts.poppins(fontSize: 12.5),
-                                        inputFormatters: [
-                                          FilteringTextInputFormatter
-                                              .digitsOnly,
-                                          LengthLimitingTextInputFormatter(10)
-                                        ],
-                                        decoration: _buildInputDecoration(
-                                          hintText: '10-digit number',
-                                          prefixIcon:
-                                              Icons.phone_android_rounded,
-                                        ),
-                                        validator: (v) =>
-                                            v == null || v.length != 10
-                                                ? 'Enter 10-digits'
-                                                : null,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  flex: 5,
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      _buildInputLabel('Badge / Buckle No.'),
-                                      TextFormField(
-                                        controller: _badgeCtrl,
-                                        style:
-                                            GoogleFonts.poppins(fontSize: 12.5),
-                                        decoration: _buildInputDecoration(
-                                          hintText: 'e.g. MH-1244',
-                                          prefixIcon: Icons.pin_outlined,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
+                                Expanded(flex: 6, child: mobileField),
+                                if (_asksBadge) ...[
+                                  const SizedBox(width: 8),
+                                  Expanded(flex: 5, child: badgeField),
+                                ],
                               ],
                             ),
                             const SizedBox(height: 10),
-
-                            // Email Address
-                            _buildInputLabel('Government Email Address'),
-                            TextFormField(
-                              controller: _emailCtrl,
-                              keyboardType: TextInputType.emailAddress,
-                              style: GoogleFonts.poppins(fontSize: 12.5),
-                              decoration: _buildInputDecoration(
-                                hintText: 'officer@mahapolice.gov.in',
-                                prefixIcon: Icons.alternate_email_rounded,
-                              ),
-                              validator: (v) => v == null || !v.contains('@')
-                                  ? 'Enter valid email'
-                                  : null,
-                            ),
+                            emailField,
                             const SizedBox(height: 10),
-
-                            // Password Field (With Show / Hide Toggle)
-                            _buildInputLabel('Login Password'),
-                            TextFormField(
-                              controller: _passwordCtrl,
-                              obscureText: _obscurePassword,
-                              style: GoogleFonts.poppins(fontSize: 12.5),
-                              decoration: _buildInputDecoration(
-                                hintText: 'Initial access password',
-                                prefixIcon: Icons.lock_outline_rounded,
-                                suffixIcon: IconButton(
-                                  icon: Icon(
-                                    _obscurePassword
-                                        ? Icons.visibility_off_outlined
-                                        : Icons.visibility_outlined,
-                                    size: 18,
-                                    color: AppColors.lightSubText,
-                                  ),
-                                  onPressed: () => setState(() =>
-                                      _obscurePassword = !_obscurePassword),
-                                ),
-                              ),
-                              validator: (v) => v == null || v.length < 6
-                                  ? 'Min 6 characters'
-                                  : null,
-                            ),
+                            passwordField,
                           ],
                         );
-
-                        if (isCompact) {
-                          return Column(
-                            children: [
-                              leftColumn,
-                              const SizedBox(height: 14),
-                              rightColumn,
-                            ],
-                          );
-                        }
 
                         return Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1044,92 +1176,30 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
                       },
                     ),
 
-                    const SizedBox(height: 16),
+                    SizedBox(height: isNarrowScreen ? 10 : 16),
                     const Divider(height: 1, color: Color(0xFFE2E8F0)),
-                    const SizedBox(height: 14),
+                    SizedBox(height: isNarrowScreen ? 10 : 14),
 
-                    // Actions Footer
-                    SizedBox(
-                      width: double.infinity,
-                      child: LayoutBuilder(
-                        builder: (context, footerConstraints) {
-                          final isNarrow = footerConstraints.maxWidth < 440;
-
-                          final cancelButton = OutlinedButton(
-                            onPressed: _isSubmitting
-                                ? null
-                                : () => Navigator.pop(context),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppColors.navyDark,
-                              side: const BorderSide(color: Color(0xFFCBD5E1)),
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 20, vertical: 12),
-                              minimumSize: const Size(0, 44),
-                              shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(8)),
-                            ),
-                            child: Text(
-                              'Cancel',
-                              style: GoogleFonts.poppins(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.lightSubText,
-                              ),
-                            ),
-                          );
-
-                          final createButton = ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.navyDark,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 22, vertical: 12),
-                              minimumSize: const Size(0, 44),
-                              shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(8)),
-                              elevation: 0,
-                            ),
-                            onPressed: _isSubmitting ? null : _submitOnboarding,
-                            icon: _isSubmitting
-                                ? const SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(
-                                        strokeWidth: 2, color: Colors.white))
-                                : const Icon(Icons.check_circle_rounded,
-                                    color: Colors.white, size: 18),
-                            label: Text(
-                              _isSubmitting
-                                  ? 'Provisioning...'
-                                  : 'Create & Provision Account',
-                              style: GoogleFonts.poppins(
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 13,
-                                  color: Colors.white),
-                            ),
-                          );
-
-                          if (isNarrow) {
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                createButton,
-                                const SizedBox(height: 10),
-                                cancelButton,
-                              ],
-                            );
-                          }
-
-                          return Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              cancelButton,
-                              const SizedBox(width: 14),
-                              createButton,
-                            ],
-                          );
-                        },
-                      ),
+                    // Actions Footer (side-by-side on all widths)
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        if (isNarrowScreen)
+                          Expanded(
+                            flex: 2,
+                            child: _buildCancelButton(compact: true),
+                          )
+                        else
+                          _buildCancelButton(compact: false),
+                        SizedBox(width: isNarrowScreen ? 8 : 14),
+                        if (isNarrowScreen)
+                          Expanded(
+                            flex: 3,
+                            child: _buildCreateButton(compact: true),
+                          )
+                        else
+                          _buildCreateButton(compact: false),
+                      ],
                     ),
                   ],
                 ),
@@ -1141,18 +1211,80 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
     );
   }
 
+  Widget _buildCancelButton({required bool compact}) {
+    return OutlinedButton(
+      onPressed: _isSubmitting ? null : () => Navigator.pop(context),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: AppColors.navyDark,
+        side: const BorderSide(color: Color(0xFFCBD5E1)),
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 12 : 20,
+          vertical: compact ? 8 : 12,
+        ),
+        minimumSize: Size(0, compact ? 38 : 44),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      ),
+      child: Text(
+        'Cancel',
+        style: GoogleFonts.poppins(
+          fontSize: 12.5,
+          fontWeight: FontWeight.w600,
+          color: AppColors.lightSubText,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCreateButton({required bool compact}) {
+    return ElevatedButton.icon(
+      style: ElevatedButton.styleFrom(
+        backgroundColor: AppColors.navyDark,
+        foregroundColor: Colors.white,
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 12 : 22,
+          vertical: compact ? 8 : 12,
+        ),
+        minimumSize: Size(0, compact ? 38 : 44),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        elevation: 0,
+      ),
+      onPressed: _isSubmitting ? null : _submitOnboarding,
+      icon: _isSubmitting
+          ? const SizedBox(
+              width: 15,
+              height: 15,
+              child: CircularProgressIndicator(
+                  strokeWidth: 2, color: Colors.white))
+          : const Icon(Icons.check_circle_rounded,
+              color: Colors.white, size: 17),
+      label: Text(
+        _isSubmitting
+            ? 'Provisioning...'
+            : (compact ? 'Create Account' : 'Create & Provision Account'),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: GoogleFonts.poppins(
+            fontWeight: FontWeight.w600, fontSize: 12.5, color: Colors.white),
+      ),
+    );
+  }
+
   Widget _buildSectionHeader(IconData icon, String title) {
     return Row(
       children: [
         Icon(icon, size: 15, color: AppColors.navyMid),
         const SizedBox(width: 6),
-        Text(
-          title,
-          style: GoogleFonts.poppins(
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-            color: AppColors.navyMid,
-            letterSpacing: 0.3,
+        Expanded(
+          child: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: GoogleFonts.poppins(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: AppColors.navyMid,
+              letterSpacing: 0.3,
+            ),
           ),
         ),
       ],
@@ -1161,11 +1293,13 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
 
   Widget _buildInputLabel(String label) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.only(bottom: 3),
       child: Text(
         label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: GoogleFonts.poppins(
-          fontSize: 11.5,
+          fontSize: 11,
           fontWeight: FontWeight.w600,
           color: const Color(0xFF334155),
         ),
@@ -1173,16 +1307,27 @@ class _CreateSubAdminDialogState extends State<CreateSubAdminDialog> {
     );
   }
 
-  InputDecoration _buildInputDecoration(
-      {String? hintText, IconData? prefixIcon, Widget? suffixIcon}) {
+  InputDecoration _buildInputDecoration({
+    String? hintText,
+    IconData? prefixIcon,
+    Widget? suffixIcon,
+    bool compact = false,
+  }) {
     return InputDecoration(
       hintText: hintText,
-      hintStyle: GoogleFonts.poppins(fontSize: 12, color: Colors.grey.shade400),
+      hintStyle:
+          GoogleFonts.poppins(fontSize: 11.5, color: Colors.grey.shade400),
       isDense: true,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      contentPadding: EdgeInsets.symmetric(
+        horizontal: compact ? 10 : 12,
+        vertical: compact ? 7 : 10,
+      ),
+      prefixIconConstraints:
+          compact ? const BoxConstraints(minWidth: 32, minHeight: 32) : null,
       prefixIcon: prefixIcon != null
           ? Icon(prefixIcon,
-              size: 17, color: AppColors.navyMid.withValues(alpha: 0.8))
+              size: compact ? 15 : 17,
+              color: AppColors.navyMid.withValues(alpha: 0.8))
           : null,
       suffixIcon: suffixIcon,
       fillColor: const Color(0xFFF8FAFC),

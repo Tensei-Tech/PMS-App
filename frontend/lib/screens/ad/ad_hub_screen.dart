@@ -40,9 +40,11 @@ class AdHubScreen extends StatefulWidget {
 
 class _AdHubScreenState extends State<AdHubScreen>
     with SingleTickerProviderStateMixin {
-  /// Edit shows only on records the signed-in officer created.
-  bool _isOwn(Map<String, dynamic> item) => PoliceRbacHelper.isCreatedBy(
+  /// Edit shows on records the signed-in officer created, and on every
+  /// record of their station for its station head.
+  bool _canEdit(Map<String, dynamic> item) => PoliceRbacHelper.canEdit(
         item['created_by']?.toString(),
+        item['station_name']?.toString(),
         Provider.of<AuthProvider>(context, listen: false),
       );
 
@@ -798,10 +800,10 @@ class _AdHubScreenState extends State<AdHubScreen>
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.poppins(
-                    fontSize: 9.0,
+                    fontSize: 10.0,
                     fontWeight: FontWeight.w500,
                     color: const Color(0xFF64748B),
-                    height: 1.0,
+                    height: 1.1,
                   ),
                 ),
               ),
@@ -817,10 +819,10 @@ class _AdHubScreenState extends State<AdHubScreen>
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: GoogleFonts.poppins(
-                  fontSize: parts.length > 1 ? 10.0 : 11.5,
+                  fontSize: parts.length > 1 ? 10.5 : 12.0,
                   fontWeight: FontWeight.w600,
                   color: valueColor ?? AppColors.navyDark,
-                  height: 1.05,
+                  height: 1.15,
                 ),
               ),
             ),
@@ -1064,7 +1066,7 @@ class _AdHubScreenState extends State<AdHubScreen>
                 label: viewLabel,
                 onTap: () => _openView(item),
               ),
-              if (_isOwn(item)) ...[
+              if (_canEdit(item)) ...[
                 const SizedBox(width: 6),
                 _buildCompactActionButton(
                   context: context,

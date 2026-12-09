@@ -40,9 +40,11 @@ class NcHubScreen extends StatefulWidget {
 
 class _NcHubScreenState extends State<NcHubScreen>
     with SingleTickerProviderStateMixin {
-  /// Edit shows only on records the signed-in officer created.
-  bool _isOwn(Map<String, dynamic> item) => PoliceRbacHelper.isCreatedBy(
+  /// Edit shows on records the signed-in officer created, and on every
+  /// record of their station for its station head.
+  bool _canEdit(Map<String, dynamic> item) => PoliceRbacHelper.canEdit(
         item['created_by']?.toString(),
+        item['station_name']?.toString(),
         Provider.of<AuthProvider>(context, listen: false),
       );
 
@@ -511,7 +513,7 @@ class _NcHubScreenState extends State<NcHubScreen>
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.poppins(
-                    fontSize: 9.5,
+                    fontSize: 10.0,
                     fontWeight: FontWeight.w500,
                     color: const Color(0xFF64748B),
                     height: 1.1,
@@ -528,7 +530,7 @@ class _NcHubScreenState extends State<NcHubScreen>
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: GoogleFonts.poppins(
-                fontSize: 11.5,
+                fontSize: 12.0,
                 fontWeight: FontWeight.w600,
                 color: valueColor ?? AppColors.navyDark,
                 height: 1.15,
@@ -789,7 +791,7 @@ class _NcHubScreenState extends State<NcHubScreen>
                 label: viewLabel,
                 onTap: () => _openView(item),
               ),
-              if (_isOwn(item)) ...[
+              if (_canEdit(item)) ...[
                 const SizedBox(width: 6),
                 _buildCompactActionButton(
                   context: context,

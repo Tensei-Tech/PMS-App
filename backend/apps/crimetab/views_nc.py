@@ -28,7 +28,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.tenancy import TenantContext
-from apps.crimetab.case_access import is_case_creator
+from apps.crimetab.case_access import can_edit_record
 from apps.crimetab.models.nc import NcPerson, NcRecord
 from apps.crimetab.services import nc_service as svc
 from apps.crimetab.standalone_helpers import log_standalone_audit, resolve_tenant_and_auth
@@ -344,7 +344,7 @@ class NcDetailView(APIView):
                 record, children = _load_one(pk, stations, settings)
                 if record is None:
                     return _err(settings, 'not_found_message', status.HTTP_404_NOT_FOUND)
-                if not is_case_creator(request.user, record):
+                if not can_edit_record(request.user, record):
                     return Response({'error': 'You can edit only the records you created.'}, status=status.HTTP_403_FORBIDDEN)
                 # Validate the MERGED state: stored values overlaid with the request
                 merged = svc.record_form_data(record, children, settings)

@@ -10,6 +10,8 @@ class OfficerProfile(models.Model):
     ACCOUNT_STATUS_CHOICES = (
         ('active', 'Active'),
         ('archived', 'Archived'),
+        # Turned off by their Station Head: can't sign in until activated again
+        ('inactive', 'Inactive'),
         ('pending_approval', 'Pending Approval'),
         ('rejected', 'Rejected'),
     )
@@ -20,6 +22,8 @@ class OfficerProfile(models.Model):
     badge_number = models.CharField(max_length=64, blank=True)
     designation = models.CharField(max_length=128, blank=True)
     email = models.EmailField(blank=True, unique=True)
+    # The officer's own email, besides the government one they sign in with
+    personal_email = models.EmailField(blank=True, default='')
     phone = models.CharField(max_length=32, blank=True)
     station_name = models.CharField(max_length=255, blank=True)
     station_id = models.CharField(max_length=64, blank=True, null=True)

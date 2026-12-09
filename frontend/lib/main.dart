@@ -19,11 +19,13 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'l10n/app_localizations.dart';
 import 'theme/app_theme.dart';
 import 'utils/app_constants.dart';
+import 'utils/font_preloader.dart';
 import 'utils/pdf_loading_helper.dart';
 import 'utils/notification_service.dart';
 import 'services/fcm_service.dart';
 import 'providers/notification_provider.dart';
 import 'screens/login_screen.dart';
+import 'screens/pms_splash_screen.dart';
 import 'screens/register_screen.dart';
 import 'screens/register_pin_setup_screen.dart';
 import 'screens/pending_approval_screen.dart';
@@ -136,6 +138,10 @@ void main() async {
     debugPrint('[MAIN] Stack: $stack');
   }
 
+  // Web: load the Poppins weights before the first frame, so the text does
+  // not redraw (blink) a few seconds after the app opens.
+  if (kIsWeb) await preloadAppFonts();
+
   runApp(
     MultiProvider(
       providers: [
@@ -175,6 +181,11 @@ class _PoliceMgmtAppState extends State<PoliceMgmtApp>
   final GlobalKey<NavigatorState> _navKey = GlobalKey<NavigatorState>();
 
   late final AppLifecycleListener _lifecycleListener;
+
+  // The animated splash plays once when the app opens; the sign-in check
+  // runs underneath it.
+  final SplashStyle _splashStyle = launchSplashStyle();
+  bool _splashDone = false;
 
   @override
   void initState() {
@@ -307,7 +318,11 @@ class _PoliceMgmtAppState extends State<PoliceMgmtApp>
             child: ConnectivityBannerWrapper(
               navigatorKey: _navKey,
               child: AppUpdateGate(
-                child: _AppLockNavigator(navigatorKey: _navKey, child: child),
+                child: _AppLockNavigator(
+                  navigatorKey: _navKey,
+                  splashDone: _splashDone,
+                  child: child,
+                ),
               ),
             ),
           ),
@@ -317,12 +332,13 @@ class _PoliceMgmtAppState extends State<PoliceMgmtApp>
   }
 
   Widget _buildHome(AuthProvider auth) {
-    if (!auth.isInitialized) {
-      return const Scaffold(
-        backgroundColor: AppColors.lightBg,
-        body: Center(
-          child: CircularProgressIndicator(color: AppColors.navyMid),
-        ),
+    // Keep the splash up until it has played and the sign-in is checked.
+    if (!_splashDone || !auth.isInitialized) {
+      return PmsSplashScreen(
+        style: _splashStyle,
+        onFinished: () {
+          if (mounted) setState(() => _splashDone = true);
+        },
       );
     }
 
@@ -338,7 +354,14 @@ class _PoliceMgmtAppState extends State<PoliceMgmtApp>
 class _AppLockNavigator extends StatefulWidget {
   final GlobalKey<NavigatorState> navigatorKey;
   final Widget? child;
-  const _AppLockNavigator({required this.navigatorKey, this.child});
+
+  /// While the splash is playing, do not jump to the login screen.
+  final bool splashDone;
+  const _AppLockNavigator({
+    required this.navigatorKey,
+    this.splashDone = true,
+    this.child,
+  });
 
   @override
   State<_AppLockNavigator> createState() => _AppLockNavigatorState();
@@ -351,7 +374,7 @@ class _AppLockNavigatorState extends State<_AppLockNavigator> {
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
 
-    if (!auth.isInitialized) {
+    if (!auth.isInitialized || !widget.splashDone) {
       return widget.child ?? const SizedBox.shrink();
     }
 

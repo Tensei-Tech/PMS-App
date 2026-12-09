@@ -222,6 +222,57 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     );
   }
 
+  (int, int)? _subStepOfContext(BuildContext ctx) {
+    (int, int)? found;
+    ctx.visitAncestorElements((el) {
+      final key = el.widget.key;
+      if (key is ValueKey<String> && key.value.startsWith('substep_')) {
+        final parts = key.value.split('_');
+        if (parts.length == 3) {
+          final step = int.tryParse(parts[1]);
+          final sub = int.tryParse(parts[2]);
+          if (step != null && sub != null) {
+            found = (step, sub);
+            return false;
+          }
+        }
+      }
+      return true;
+    });
+    return found;
+  }
+
+  void _focusAndRevealField(BuildContext fieldCtx) {
+    if (!mounted || !fieldCtx.mounted) return;
+    Scrollable.ensureVisible(
+      fieldCtx,
+      alignment: 0.25,
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+    );
+    FocusNode? targetNode;
+    void search(Element el) {
+      if (targetNode != null) return;
+      final w = el.widget;
+      if (w is EditableText && w.focusNode.canRequestFocus) {
+        targetNode = w.focusNode;
+        return;
+      }
+      if (w is Focus && (w.focusNode?.canRequestFocus ?? false)) {
+        targetNode = w.focusNode;
+        return;
+      }
+      el.visitChildren(search);
+    }
+
+    if (fieldCtx is Element) {
+      fieldCtx.visitChildren(search);
+    }
+    targetNode?.requestFocus();
+  }
+
   void _goTo(int step, int sub) {
     setState(() {
       _untickBoxesWithoutDate();
@@ -419,7 +470,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
   /// Accused's relation to the victim (/api/options/victim_accused_relations/)
   List<String> _victimRelationOptions = [];
 
-  final bool _hideEmptyInViewMode = true;
+  /// The view page shows every section and field, filled or not, like the
+  /// edit form. True would hide the empty ones.
+  final bool _hideEmptyInViewMode = false;
   List<String> _designationOptions = [];
 
   bool get isEdit =>
@@ -2086,7 +2139,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
 
   Future<void> _submitForm() async {
     if (_isSubmitting) return;
-    if (!_formKey.currentState!.validate()) {
+    final invalidFields = _formKey.currentState!.validateGranularly();
+    if (invalidFields.isNotEmpty) {
       DynamicFieldDef? firstErrorField;
       for (final f in _formDef?.fields ?? <DynamicFieldDef>[]) {
         if (f.isRequired && _isFieldVisible(f)) {
@@ -2110,38 +2164,64 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
               (f.section ?? '').isNotEmpty)
             f.section!,
       };
-      setState(() => _errorSections
-        ..clear()
-        ..addAll(missingSections));
 
-      if (firstErrorField != null) {
-        final sec = firstErrorField.section;
-        if (sec != null && sec.isNotEmpty) {
-          setState(() {
-            _collapsedReadOnlySections.remove(sec);
-            _readOnlyAllCollapsed = false;
-            _formStep = _stepOfSection(sec);
-            _formSub = 0;
-            for (var i = 0; i < _lastSteps.length; i++) {
-              final j = _lastSteps[i].indexWhere((x) => x.keys.contains(sec));
-              if (j >= 0) {
-                _formStep = i;
-                _formSub = j;
-                break;
-              }
-            }
-          });
+      final firstInvalid = invalidFields.first;
+      final targetLoc = _subStepOfContext(firstInvalid.context);
+      for (final inv in invalidFields) {
+        final loc = _subStepOfContext(inv.context);
+        if (loc != null &&
+            loc.$1 < _lastSteps.length &&
+            loc.$2 < _lastSteps[loc.$1].length) {
+          missingSections.addAll(_lastSteps[loc.$1][loc.$2].keys);
         }
       }
 
-      ScaffoldMessenger.of(context).showSnackBar(
+      setState(() {
+        _errorSections
+          ..clear()
+          ..addAll(missingSections);
+        if (firstErrorField?.section != null &&
+            firstErrorField!.section!.isNotEmpty) {
+          _collapsedReadOnlySections.remove(firstErrorField.section);
+          _readOnlyAllCollapsed = false;
+        }
+      });
+
+      if (targetLoc != null) {
+        _goTo(targetLoc.$1, targetLoc.$2);
+      } else if (firstErrorField != null) {
+        final sec = firstErrorField.section;
+        if (sec != null && sec.isNotEmpty) {
+          var step = _stepOfSection(sec);
+          var sub = 0;
+          for (var i = 0; i < _lastSteps.length; i++) {
+            final j = _lastSteps[i].indexWhere((x) => x.keys.contains(sec));
+            if (j >= 0) {
+              step = i;
+              sub = j;
+              break;
+            }
+          }
+          _goTo(step, sub);
+        }
+      }
+
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _focusAndRevealField(firstInvalid.context);
+      });
+
+      final errText = firstInvalid.errorText?.trim() ?? '';
+      final snackMsg = errText.isNotEmpty
+          ? errText
+          : (firstErrorField != null
+              ? 'Please fill required field: ${firstErrorField.fieldLabel}'
+              : 'Please fill the required fields and fix the ones marked in red.');
+
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
         SnackBar(
-          content: Text(
-            firstErrorField != null
-                ? 'Please fill required field: ${firstErrorField.fieldLabel}'
-                : 'Please fill the required fields and fix the ones marked in red.',
-            style: GoogleFonts.poppins(),
-          ),
+          content: Text(snackMsg, style: GoogleFonts.poppins()),
           backgroundColor: AppColors.dangerRed,
         ),
       );
@@ -2967,30 +3047,36 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
               color: AppColors.navyDark, size: 20),
           onPressed: () => Navigator.pop(context),
         ),
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              widget.readOnly
-                  ? (widget.existingRecord?.caseNumber.isNotEmpty == true
-                      ? widget.existingRecord!.caseNumber
-                      : '${widget.subCategory ?? widget.moduleLabel} Details')
-                  : (isEdit
-                      ? 'Edit ${widget.subCategory ?? widget.moduleLabel}'
-                      : '${widget.subCategory ?? widget.moduleLabel} Registration'),
-              style: GoogleFonts.poppins(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: AppColors.navyDark,
+        title: Builder(builder: (context) {
+          final isPhone = MediaQuery.sizeOf(context).width < 600;
+          final subTitle = widget.subCategory ?? widget.moduleLabel;
+          final mainTitle = widget.readOnly
+              ? (widget.existingRecord?.caseNumber.isNotEmpty == true
+                  ? widget.existingRecord!.caseNumber
+                  : '$subTitle Details')
+              : (isEdit ? 'Edit $subTitle' : '$subTitle Registration');
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                mainTitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.poppins(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.navyDark,
+                ),
               ),
-            ),
-            Text(
-              widget.subCategory ?? widget.moduleLabel,
-              style: GoogleFonts.poppins(
-                  fontSize: 11, color: AppColors.lightSubText),
-            ),
-          ],
-        ),
+              if (!isPhone)
+                Text(
+                  subTitle,
+                  style: GoogleFonts.poppins(
+                      fontSize: 11, color: AppColors.lightSubText),
+                ),
+            ],
+          );
+        }),
         actions: [
           if (widget.existingRecord != null && widget.readOnly) ...[
             FilledButton.icon(
@@ -3030,29 +3116,34 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             ),
             const SizedBox(width: 8),
           ],
-          Container(
-            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              color: AppColors.goldPrimary.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.hub_rounded,
-                    size: 14, color: AppColors.navyMid),
-                const SizedBox(width: 4),
-                Text(
-                  widget.moduleKey.toUpperCase(),
-                  style: GoogleFonts.poppins(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.navyMid,
+          Builder(builder: (context) {
+            if (MediaQuery.sizeOf(context).width < 600) {
+              return const SizedBox.shrink();
+            }
+            return Container(
+              margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: AppColors.goldPrimary.withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.hub_rounded,
+                      size: 14, color: AppColors.navyMid),
+                  const SizedBox(width: 4),
+                  Text(
+                    widget.moduleKey.toUpperCase(),
+                    style: GoogleFonts.poppins(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.navyMid,
+                    ),
                   ),
-                ),
-              ],
-            ),
-          ),
+                ],
+              ),
+            );
+          }),
         ],
       ),
       body: _buildBody(),
@@ -4101,11 +4192,13 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             allFormFields: fields,
             // Post-Mortem & FSL: two tick boxes (with their dates) per line;
             // Vehicle Theft: three fields per line (nine in three rows);
-            // CAW Victims: five (Name, Age, Gender, Religion, Caste)
+            // CAW Victims: five (Name, Age, Gender, Religion, Caste);
+            // Type of Cheating: Mode, Nature of Fraud, Total Value
             columns: lower.contains('post-mortem')
                 ? 2
                 : switch (lower) {
                     'vehicle theft' => 3,
+                    'type of cheating' => 3,
                     'caw - victims' => 5,
                     _ => 4,
                   },
@@ -4177,37 +4270,47 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
         children: [
           if (shownSteps.length > 1)
             Padding(
-              padding: EdgeInsets.symmetric(
-                  horizontal:
-                      (steps[step].isEmpty || isCompact) ? 0 : _tabArrowGutter),
+              padding: EdgeInsets.fromLTRB(
+                isCompact
+                    ? pad
+                    : (steps[step].isEmpty ? 0 : _tabArrowGutter) + pad,
+                pad,
+                isCompact
+                    ? pad
+                    : (steps[step].isEmpty ? 0 : _tabArrowGutter) + pad,
+                0,
+              ),
               child: _buildStepTabs(shownSteps, step, isCompact),
             ),
-          // Box only as tall as its section, the bar right under it; a long
-          // section scrolls inside the box and the bar stays on screen
           Expanded(
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Flexible(
-                    child: steps[step].isEmpty
-                        ? SingleChildScrollView(child: sectionArea)
-                        : _buildFolderTabPanel(
-                            steps[step], step, sub, sectionArea),
-                  ),
-                  Padding(
-                    padding: EdgeInsets.symmetric(
-                        horizontal: (steps[step].isEmpty || isCompact)
-                            ? 0
-                            : _tabArrowGutter),
-                    child: nav,
-                  ),
-                ],
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                  pad, shownSteps.length > 1 ? 0 : pad, pad, 0),
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: Column(
+                  mainAxisSize: isCompact ? MainAxisSize.max : MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Flexible(
+                      child: steps[step].isEmpty
+                          ? SingleChildScrollView(child: sectionArea)
+                          : _buildFolderTabPanel(
+                              steps[step], step, sub, sectionArea),
+                    ),
+                    if (!isCompact)
+                      Padding(
+                        padding: EdgeInsets.symmetric(
+                            horizontal:
+                                steps[step].isEmpty ? 0 : _tabArrowGutter),
+                        child: nav,
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
+          if (isCompact) nav,
         ],
       );
 
@@ -4217,7 +4320,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
           constraints: const BoxConstraints(maxWidth: 1080),
           child: Form(
             key: _formKey,
-            child: Padding(padding: EdgeInsets.all(pad), child: body),
+            child: isCompact
+                ? body
+                : Padding(padding: EdgeInsets.only(bottom: pad), child: body),
           ),
         ),
       );
@@ -4431,13 +4536,25 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       'Post-Mortem & FSL',
       'Inquest & Exhumation Panchnama',
     ];
+    // Extra sections drawn right after Accused (Mischief: its damaged
+    // property; Cheating, Coin, Extortion: Type of Cheating, Victim Details)
+    const afterAccused = [
+      'Damage Property Details',
+      'Type of Cheating',
+      'Victim Details',
+    ];
     final early = [
       for (final name in afterComplainant)
         ...extraCards.where((e) => e.key == name),
     ];
+    final postAccused = [
+      for (final name in afterAccused)
+        ...extraCards.where((e) => e.key == name),
+    ];
     final late = [
       for (final e in extraCards)
-        if (!afterComplainant.contains(e.key)) e,
+        if (!afterComplainant.contains(e.key) && !afterAccused.contains(e.key))
+          e,
     ];
 
     final steps = <List<_SubStep>>[];
@@ -4468,12 +4585,19 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
           continue;
         }
         final build = byKey[key];
-        if (build == null) continue;
-        subs.add(_SubStep(
-          title: _subStepNames[key] ?? key,
-          keys: key == 'Accused' ? _accusedTypeKeys : [key],
-          card: build(label()),
-        ));
+        if (build != null) {
+          subs.add(_SubStep(
+            title: _subStepNames[key] ?? key,
+            keys: key == 'Accused' ? _accusedTypeKeys : [key],
+            card: build(label()),
+          ));
+        }
+        if (key == 'Accused') {
+          for (final e in postAccused) {
+            subs.add(
+                _SubStep(title: e.key, keys: [e.key], card: e.value(label())));
+          }
+        }
       }
       if (s == 1) {
         for (final e in late) {
@@ -5431,18 +5555,16 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
   }
 
   /// Step header: the steps as segmented tabs in a soft grey bar. The
-  /// current step is a raised white tab with a solid navy number; finished
-  /// steps show a green tick; later ones a plain number. Same on PC and
-  /// phone (narrow tabs shorten long names).
+  /// current step is a raised white tab with a solid navy badge; steps whose
+  /// sections are all filled show a green tick; incomplete ones a number.
   Widget _buildStepTabs(List<int> shown, int current, bool isCompact) {
     const doneFg = Color(0xFF2E7D32);
     const doneBg = Color(0xFFE8F5E9);
-    final at = shown.indexOf(current);
 
     if (isCompact) {
       Widget compactTab(int n) {
-        final isOn = n == at;
-        final isDone = n < at;
+        final isOn = shown[n] == current;
+        final isDone = _isStepDone(shown[n]);
         final badge = Container(
           width: 20,
           height: 20,
@@ -5459,7 +5581,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             ),
           ),
           child: isDone
-              ? const Icon(Icons.check_rounded, size: 12, color: doneFg)
+              ? Icon(Icons.check_rounded,
+                  size: 12, color: isOn ? Colors.white : doneFg)
               : Text(
                   '${n + 1}',
                   style: GoogleFonts.poppins(
@@ -5520,37 +5643,30 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       }
 
       return Container(
-        margin: const EdgeInsets.only(bottom: 16),
+        margin: const EdgeInsets.only(bottom: 10),
         padding: const EdgeInsets.all(4),
         decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(AppRadius.lg),
-          border: Border.all(color: AppColors.lightBorder),
+          color: const Color(0xFFF1F5F9),
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
         ),
-        child: Container(
-          padding: const EdgeInsets.all(3),
-          decoration: BoxDecoration(
-            color: const Color(0xFFF1F5F9),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Row(
-            children: [
-              for (var n = 0; n < shown.length; n++) ...[
-                if (n > 0) const SizedBox(width: 4),
-                Expanded(
-                  flex: _stepHints[shown[n]].length <= 4 ? 3 : 5,
-                  child: compactTab(n),
-                ),
-              ],
+        child: Row(
+          children: [
+            for (var n = 0; n < shown.length; n++) ...[
+              if (n > 0) const SizedBox(width: 4),
+              Expanded(
+                flex: _stepHints[shown[n]].length <= 4 ? 3 : 5,
+                child: compactTab(n),
+              ),
             ],
-          ),
+          ],
         ),
       );
     }
 
     Widget tab(int n) {
-      final isOn = n == at;
-      final isDone = n < at;
+      final isOn = shown[n] == current;
+      final isDone = _isStepDone(shown[n]);
       final badge = Container(
         width: 24,
         height: 24,
@@ -5567,7 +5683,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
           ),
         ),
         child: isDone
-            ? const Icon(Icons.check_rounded, size: 15, color: doneFg)
+            ? Icon(Icons.check_rounded,
+                size: 15, color: isOn ? Colors.white : doneFg)
             : Text(
                 '${n + 1}',
                 style: GoogleFonts.poppins(
@@ -5622,36 +5739,52 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     }
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(8),
+      margin: EdgeInsets.only(bottom: isCompact ? 10 : 16),
+      padding: EdgeInsets.all(isCompact ? 4 : 8),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(color: AppColors.lightBorder),
+        color: isCompact ? const Color(0xFFF1F5F9) : Colors.white,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(
+            color: isCompact ? const Color(0xFFE2E8F0) : AppColors.lightBorder),
       ),
-      child: Container(
-        padding: const EdgeInsets.all(4),
-        decoration: BoxDecoration(
-          color: const Color(0xFFF1F5F9),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Row(
-          children: [
-            for (var n = 0; n < shown.length; n++) ...[
-              if (n > 0) const SizedBox(width: 4),
-              tab(n),
-            ],
-          ],
-        ),
-      ),
+      child: isCompact
+          ? Row(
+              children: [
+                for (var n = 0; n < shown.length; n++) ...[
+                  if (n > 0) const SizedBox(width: 4),
+                  tab(n),
+                ],
+              ],
+            )
+          : Container(
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  for (var n = 0; n < shown.length; n++) ...[
+                    if (n > 0) const SizedBox(width: 4),
+                    tab(n),
+                  ],
+                ],
+              ),
+            ),
     );
   }
 
   // ── Step layout on wide screens: slim step bar, section list on the left
   // with a status mark per section, the section and its buttons on the right
 
-  bool _fieldEmpty(DynamicFieldDef f) =>
-      _isBlankValue(_controllers[f.fieldKey]?.text ?? _values[f.fieldKey]);
+  bool _fieldEmpty(DynamicFieldDef f) {
+    final layout = f.fieldConfig?['layout']?.toString();
+    if (layout == 'part_of' || layout == 'recovery_of') {
+      final src = _values[f.fieldConfig?['source']?.toString()];
+      return src is! List || src.isEmpty;
+    }
+    return _isBlankValue(_controllers[f.fieldKey]?.text ?? _values[f.fieldKey]);
+  }
 
   /// Empty in the eyes of a user: nothing typed, unticked, or a table whose
   /// rows are all blank (a repeating group starts with one empty row, which
@@ -5667,6 +5800,13 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     return false;
   }
 
+  bool _isStepDone(int stepIdx) {
+    if (stepIdx < 0 || stepIdx >= _lastSteps.length) return false;
+    final subs = _lastSteps[stepIdx];
+    return subs.isNotEmpty &&
+        subs.every((s) => _subStatus(s) == _SubStatus.done);
+  }
+
   /// done / error / none for a sub-step, from its required fields (or, for
   /// a section without required fields, whether anything is filled in).
   _SubStatus _subStatus(_SubStep s) {
@@ -5678,12 +5818,19 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
 
     var customFilled = false;
     if (s.keys.contains('Acts & Sections Filed')) {
-      final c = _values['charges'];
-      customFilled = c is List && c.isNotEmpty;
-    }
-    if (s.keys.contains('Accused')) {
+      customFilled = _hasAnyLegalCharges;
+    } else if (s.keys.contains('Accused')) {
       customFilled =
           _accusedTypeKeys.any((t) => _accusedTypeList(t).isNotEmpty);
+    } else if (s.keys.contains('Arrest') ||
+        s.keys.contains('Remand & Custody')) {
+      customFilled = _hasAnyArrestData || _hasAnyCustodyData;
+    } else if (s.keys.contains('Preventive Action')) {
+      customFilled = _hasAnyPreventiveData;
+    } else if (s.keys.contains('Discharge Accused')) {
+      customFilled = _hasAnyDischargeData;
+    } else if (s.keys.contains('Scrutiny')) {
+      customFilled = _hasAnyScrutinyData;
     }
 
     if (missing > 0 && s.keys.any(_errorSections.contains)) {
@@ -5815,16 +5962,13 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
 
     _scrollOpenTabFirst('${step}_$current');
 
-    final panel = Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // Room after the last tab, so the strip can always slide the open
-        // tab to the first place (even when all tabs would fit)
-        SizedBox(
-          height: _folderTabHeight,
-          child: LayoutBuilder(
-            builder: (context, constraints) => SingleChildScrollView(
+    final isPhone = MediaQuery.sizeOf(context).width < 600;
+    final tabStrip = SizedBox(
+      height: _folderTabHeight,
+      child: LayoutBuilder(
+        builder: (context, constraints) => Stack(
+          children: [
+            SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
@@ -5834,8 +5978,39 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                 ],
               ),
             ),
-          ),
+            if (isPhone && subs.length > 2)
+              Positioned(
+                top: 0,
+                right: 0,
+                bottom: 0,
+                width: 24,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.centerLeft,
+                        end: Alignment.centerRight,
+                        colors: [
+                          AppColors.lightBg.withValues(alpha: 0),
+                          AppColors.lightBg,
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
+      ),
+    );
+
+    final panel = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Room after the last tab, so the strip can always slide the open
+        // tab to the first place (even when all tabs would fit)
+        tabStrip,
         // The box: only as tall as the shown section; a long section
         // scrolls inside it
         Flexible(
@@ -5855,6 +6030,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
         ),
       ],
     );
+
+    if (isPhone) return panel;
 
     // Arrows outside the panel, in gutters as wide as the indent of the
     // step header and the bottom bar, so all three line up.
@@ -5963,9 +6140,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     final btnShape = RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadius.md));
     final btnPad = EdgeInsets.symmetric(
-        horizontal: isPhone ? 6 : 18, vertical: isPhone ? 8 : 13);
+        horizontal: isPhone ? 10 : 18, vertical: isPhone ? 10 : 13);
     final btnText = GoogleFonts.poppins(
-        fontSize: isPhone ? 12 : 13, fontWeight: FontWeight.w600);
+        fontSize: isPhone ? 12.5 : 13, fontWeight: FontWeight.w600);
 
     final prevBtn = prev == null
         ? null
@@ -5976,7 +6153,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
               side: const BorderSide(color: AppColors.lightBorder),
               shape: btnShape,
               padding: btnPad,
-              minimumSize: isPhone ? const Size(0, 38) : const Size(64, 44),
+              minimumSize: const Size(0, 44),
               tapTargetSize: isPhone ? MaterialTapTargetSize.shrinkWrap : null,
             ),
             child: Row(
@@ -6005,7 +6182,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
               elevation: 0,
               shape: btnShape,
               padding: btnPad,
-              minimumSize: isPhone ? const Size(0, 38) : const Size(64, 44),
+              minimumSize: const Size(0, 44),
               tapTargetSize: isPhone ? MaterialTapTargetSize.shrinkWrap : null,
             ),
             child: Row(
@@ -6056,7 +6233,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                   elevation: 0,
                   shape: btnShape,
                   padding: btnPad,
-                  minimumSize: isPhone ? const Size(0, 38) : const Size(64, 44),
+                  minimumSize: const Size(0, 44),
                   tapTargetSize:
                       isPhone ? MaterialTapTargetSize.shrinkWrap : null,
                 ),
@@ -6069,7 +6246,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                   side: const BorderSide(color: AppColors.navyMid),
                   shape: btnShape,
                   padding: btnPad,
-                  minimumSize: isPhone ? const Size(0, 38) : const Size(64, 44),
+                  minimumSize: const Size(0, 44),
                   tapTargetSize:
                       isPhone ? MaterialTapTargetSize.shrinkWrap : null,
                 ),
@@ -6112,6 +6289,109 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       if (isLast && submitBtn != null) submitBtn,
     ];
 
+    if (isPhone && !inPanel) {
+      final ratio = total == 0 ? 0.0 : done / total;
+      final sectionPicker = InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () => _showSectionPickerSheet(steps, shown, step, sub),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Section $done of $total',
+                style: GoogleFonts.poppins(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.navyDark,
+                ),
+              ),
+              const SizedBox(width: 4),
+              const Icon(Icons.unfold_more_rounded,
+                  size: 15, color: Color(0xFF64748B)),
+            ],
+          ),
+        ),
+      );
+      final quickSubmitBtn = (!isLast && !widget.readOnly)
+          ? TextButton.icon(
+              onPressed: _isSubmitting ? null : _submitForm,
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.navyMid,
+                backgroundColor: AppColors.navyMid.withValues(alpha: 0.08),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                minimumSize: const Size(0, 36),
+                tapTargetSize: MaterialTapTargetSize.padded,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              icon: submitIcon,
+              label: Text(
+                effectiveSubmitLabel,
+                style: GoogleFonts.poppins(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            )
+          : null;
+
+      return Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              LinearProgressIndicator(
+                value: ratio,
+                minHeight: 3,
+                backgroundColor: const Color(0xFFE2E8F0),
+                color: AppColors.navyMid,
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (quickSubmitBtn != null)
+                      Row(
+                        children: [
+                          sectionPicker,
+                          const Spacer(),
+                          quickSubmitBtn,
+                        ],
+                      )
+                    else
+                      Center(child: sectionPicker),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        if (prevBtn != null) ...[
+                          Expanded(child: prevBtn),
+                          const SizedBox(width: 12),
+                        ],
+                        if (nextBtn != null) Expanded(child: nextBtn),
+                        if (isLast && submitBtn != null)
+                          Expanded(child: submitBtn),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return Container(
       margin: inPanel ? EdgeInsets.zero : const EdgeInsets.only(top: 10),
       padding: EdgeInsets.symmetric(
@@ -6123,46 +6403,123 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
               borderRadius: BorderRadius.circular(AppRadius.lg),
               border: Border.all(color: AppColors.lightBorder),
             ),
-      child: isPhone
-          // Phone: progress on top, buttons split evenly on one line without overflow
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(child: progress),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    if (prevBtn != null) ...[
-                      Expanded(child: prevBtn),
-                      const SizedBox(width: 6),
-                    ],
-                    if (submitBtn != null && !isLast) ...[
-                      Expanded(child: submitBtn),
-                      const SizedBox(width: 6),
-                    ],
-                    if (nextBtn != null) Expanded(child: nextBtn),
-                    if (isLast && submitBtn != null) Expanded(child: submitBtn),
-                  ],
-                ),
-              ],
-            )
-          : Row(
-              children: [
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: prevBtn ?? const SizedBox.shrink(),
-                  ),
-                ),
-                progress,
-                Expanded(
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: rightButtons,
-                  ),
-                ),
-              ],
+      child: Row(
+        children: [
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: prevBtn ?? const SizedBox.shrink(),
             ),
+          ),
+          progress,
+          Expanded(
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: rightButtons,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showSectionPickerSheet(
+      List<List<_SubStep>> steps, List<int> shown, int step, int sub) {
+    showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (sheetCtx) {
+        return DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.6,
+          maxChildSize: 0.85,
+          minChildSize: 0.35,
+          builder: (_, scrollCtrl) => ListView(
+            controller: scrollCtrl,
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFCBD5E1),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              Text(
+                'Jump to Section',
+                style: GoogleFonts.poppins(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.navyDark,
+                ),
+              ),
+              const SizedBox(height: 8),
+              for (final s in shown) ...[
+                Padding(
+                  padding: const EdgeInsets.only(top: 10, bottom: 4),
+                  child: Text(
+                    _stepLabel(s),
+                    style: GoogleFonts.poppins(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF64748B),
+                    ),
+                  ),
+                ),
+                for (var j = 0; j < steps[s].length; j++)
+                  () {
+                    final selected = s == step && j == sub;
+                    final st = _subStatus(steps[s][j]);
+                    return ListTile(
+                      dense: true,
+                      selected: selected,
+                      selectedTileColor:
+                          AppColors.navyMid.withValues(alpha: 0.08),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10)),
+                      leading: Icon(
+                        st == _SubStatus.error
+                            ? Icons.error_rounded
+                            : (st == _SubStatus.done
+                                ? Icons.check_circle_rounded
+                                : Icons.radio_button_unchecked_rounded),
+                        size: 18,
+                        color: st == _SubStatus.error
+                            ? AppColors.dangerRed
+                            : (st == _SubStatus.done
+                                ? const Color(0xFF16A34A)
+                                : const Color(0xFF94A3B8)),
+                      ),
+                      title: Text(
+                        folderTabLabel(steps[s][j].title),
+                        style: GoogleFonts.poppins(
+                          fontSize: 13,
+                          fontWeight:
+                              selected ? FontWeight.w700 : FontWeight.w500,
+                          color:
+                              selected ? AppColors.navyMid : AppColors.navyDark,
+                        ),
+                      ),
+                      onTap: () {
+                        Navigator.pop(sheetCtx);
+                        _goTo(s, j);
+                      },
+                    );
+                  }(),
+              ],
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -9847,12 +10204,16 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             color: !isEnabled ? const Color(0xFF64748B) : AppColors.navyMid,
           ),
           const SizedBox(width: 3),
-          Text(
-            !isEnabled ? 'Locked' : (hasDate ? 'Recorded' : 'Active'),
-            style: GoogleFonts.poppins(
-              fontSize: 9.5,
-              fontWeight: FontWeight.w600,
-              color: !isEnabled ? const Color(0xFF64748B) : AppColors.navyMid,
+          Flexible(
+            child: Text(
+              !isEnabled ? 'Locked' : (hasDate ? 'Recorded' : 'Active'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.poppins(
+                fontSize: 9.5,
+                fontWeight: FontWeight.w600,
+                color: !isEnabled ? const Color(0xFF64748B) : AppColors.navyMid,
+              ),
             ),
           ),
         ],
@@ -9944,17 +10305,25 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                             ],
                           ),
                           const SizedBox(height: 8),
-                          _buildScrutinyDateField(
-                            label: 'Send Date',
-                            fieldKey: sendKey,
-                            enabled: isEnabled,
-                          ),
-                          const SizedBox(height: 6),
-                          _buildScrutinyDateField(
-                            label: 'Grant Date',
-                            fieldKey: grantKey,
-                            enabled: isEnabled,
-                            afterKey: sendKey,
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _buildScrutinyDateField(
+                                  label: 'Send Date',
+                                  fieldKey: sendKey,
+                                  enabled: isEnabled,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: _buildScrutinyDateField(
+                                  label: 'Grant Date',
+                                  fieldKey: grantKey,
+                                  enabled: isEnabled,
+                                  afterKey: sendKey,
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       )
@@ -10010,6 +10379,33 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
   /// Grant date key -> its Send date key, filled as the steps are drawn.
   final Map<String, String> _scrutinyGrantSendKeys = {};
 
+  /// The approval steps in order, as (Send date key, Grant date key).
+  static const _scrutinyStepKeys = [
+    ('sdpo_acp_send_date', 'sdpo_acp_grant_date'),
+    ('addl_sp_dcp_send_date', 'addl_sp_dcp_grant_date'),
+    ('addl_cp_send_date', 'addl_cp_grant_date'),
+    ('app_send_date', 'app_grant_date'),
+  ];
+
+  /// A step unlocks only once the step above has a date. When a date is
+  /// cleared and a step above is left empty, every step below it is locked
+  /// again, so its dates are cleared too instead of staying behind the lock.
+  void _clearStepsBelowAnEmptyStep() {
+    var locked = false;
+    for (final (send, grant) in _scrutinyStepKeys) {
+      if (locked) {
+        for (final key in [send, grant]) {
+          _controllers[key]?.clear();
+          _values[key] = '';
+        }
+        continue;
+      }
+      String text(String key) =>
+          (_controllers[key]?.text ?? _values[key]?.toString() ?? '').trim();
+      if (text(send).isEmpty && text(grant).isEmpty) locked = true;
+    }
+  }
+
   /// [afterKey]: the Send date of the same step. A Grant date can only be
   /// picked once that is set, starting on that same day.
   Widget _buildScrutinyDateField({
@@ -10036,7 +10432,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     // Inline (one-line card): no label above; the box reads "Send date"
     // until a date is picked, then "Send date: 23/11/2026"
     final shown = waiting
-        ? 'Add send date first'
+        ? 'Send first'
         : inline
             ? (val.isNotEmpty ? '$label: $val' : (enabled ? label : 'Locked'))
             : (val.isNotEmpty ? val : (enabled ? 'Select Date' : 'Locked'));
@@ -10108,6 +10504,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                       onTap: () {
                         ctrl.clear();
                         _values[fieldKey] = '';
+                        _clearStepsBelowAnEmptyStep();
                         setState(() {});
                       },
                       borderRadius: BorderRadius.circular(12),
@@ -10385,9 +10782,10 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
   }) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        // PC: label above its box, like every other field
-        final isWide = constraints.maxWidth >= 280 &&
-            MediaQuery.sizeOf(context).width < 1000;
+        // PC and phone: label above its box; side-by-side sits on tablets only.
+        final screenW = MediaQuery.sizeOf(context).width;
+        final isWide =
+            constraints.maxWidth >= 280 && screenW >= 600 && screenW < 1000;
         final isMultiline = maxLines > 1;
 
         // Mobile / Aadhaar / PAN are optional, but when filled they must be
@@ -10533,13 +10931,14 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
             color: AppColors.navyDark,
           ),
         );
-        // PC: label above its box, like every other field; the label sits
+        // PC and phone: label above its box; the label sits
         // beside the box only on a tablet-width card
-        final sideBySide = constraints.maxWidth >= 280 &&
-            MediaQuery.sizeOf(context).width < 1000;
+        final screenW = MediaQuery.sizeOf(context).width;
+        final sideBySide =
+            constraints.maxWidth >= 280 && screenW >= 600 && screenW < 1000;
         if (!sideBySide) {
           return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(padding: const EdgeInsets.only(bottom: 4), child: text),
               input,
@@ -10662,12 +11061,13 @@ class _InlinePersonCardState extends State<_InlinePersonCard> {
     final genders = widget.genderOptions;
     return LayoutBuilder(
       builder: (context, constraints) {
-        // PC: label above its box, like every other field
-        final isWide = constraints.maxWidth >= 280 &&
-            MediaQuery.sizeOf(context).width < 1000;
+        // PC and phone: label above its box; side-by-side sits on tablets only.
+        final screenW = MediaQuery.sizeOf(context).width;
+        final isWide =
+            constraints.maxWidth >= 280 && screenW >= 600 && screenW < 1000;
         if (!isWide) {
           return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),

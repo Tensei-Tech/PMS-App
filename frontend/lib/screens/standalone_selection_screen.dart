@@ -14,7 +14,7 @@ import '../utils/category_navigation_helper.dart';
 import '../utils/translation_helper.dart';
 import '../utils/category_icon_helper.dart';
 import '../widgets/module_hub_screen_app_bar.dart';
-import 'module_record_detail_screen.dart';
+import '../widgets/view_case_card.dart';
 
 /// Offline fallback list of all 26 standalone category names from database master
 const List<String> kDefaultStandaloneCategories = [
@@ -495,14 +495,7 @@ class _StandaloneSelectionScreenState extends State<StandaloneSelectionScreen> {
             ),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
-              Navigator.push(
-                context,
-                AppTheme.fadeSlideRoute(
-                  page: ModuleRecordDetailScreen(
-                    record: rec,
-                  ),
-                ),
-              );
+              openCaseDetail(context, rec);
             },
           ),
         );

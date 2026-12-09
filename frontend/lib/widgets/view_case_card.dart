@@ -4,9 +4,9 @@ import 'package:intl/intl.dart';
 
 import '../modules/core/models/base_record.dart';
 import '../screens/ad_record_detail_screen.dart';
-import '../screens/module_record_detail_screen.dart';
 import '../theme/app_theme.dart';
 import '../utils/ad_disposal_helper.dart';
+import '../utils/case_report_pdf_helper.dart';
 import '../utils/module_pdf_helper.dart';
 import '../utils/translation_helper.dart';
 
@@ -17,16 +17,20 @@ String _safeTrim(dynamic val, [String fallback = '']) {
   return s.isEmpty ? fallback : s;
 }
 
-/// Opens a case's view page (My Cases, dashboard Recent Cases).
-void openCaseDetail(BuildContext context, ModuleRecord record) {
-  Navigator.push(
-    context,
-    MaterialPageRoute(
-      builder: (context) => record.moduleKey == 'ad'
-          ? AdRecordDetailScreen(record: record)
-          : ModuleRecordDetailScreen(record: record),
-    ),
-  );
+/// Opens a case's view: the case report the server builds (the same view
+/// as Home -> Form I-V -> View). A.D. cases keep their A.D. page; [ad]
+/// overrides the record's own module when a screen already knows it.
+Future<void> openCaseDetail(BuildContext context, ModuleRecord record,
+    {bool? ad}) async {
+  if (ad ?? record.moduleKey == 'ad') {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+          builder: (context) => AdRecordDetailScreen(record: record)),
+    );
+    return;
+  }
+  await CaseReportPdfHelper.view(context, record);
 }
 
 /// Modern unified data table for case lists in My Cases and Dashboard.

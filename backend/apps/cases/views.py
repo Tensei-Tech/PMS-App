@@ -1471,9 +1471,45 @@ def _broadcasts_for(user):
         reach |= Q(target_role_id__iexact=f'{_DIVISION_PREFIX}{division}')
     for st in stations:
         reach |= Q(target_station_name__iexact=st)
+    # A reminder sent to chosen officers reaches only them
+    reach = empty('target_user_uid') & reach
+    if uid:
+        reach |= Q(target_user_uid=uid)
     since = timezone.now() - _dt.timedelta(days=BROADCAST_SHOW_DAYS)
     q = Q(category__in=list(BROADCAST_CATEGORIES.values()), created_at__gte=since) & reach
     return q & ~Q(registration_uid=uid) if uid else q
+
+
+def _station_recipients(user):
+    """Active officers and staff of a Station Head's own station (not the head),
+    the people a station reminder can be sent to. Run inside the tenant context."""
+    from apps.users.models import OfficerProfile
+    station = str(getattr(user, 'station_name', '') or '').strip()
+    if not station:
+        return OfficerProfile.objects.none()
+    return (OfficerProfile.objects
+            .filter(station_name__iexact=station, account_status='active')
+            .exclude(uid=str(getattr(user, 'uid', '') or '')))
+
+
+class BroadcastRecipientsView(APIView):
+    """
+    GET /api/cases/broadcasts/recipients/ - the officers and staff a Station
+    Head can choose in Send Reminder: active officers of their own station.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        from apps.authentication.approval_scope import caller_level, STATION
+        target_schema, err_resp = _resolve_tenant_and_validate(request)
+        if err_resp:
+            return err_resp
+        if caller_level(request.user) != STATION:
+            return Response([])
+        with TenantContext(target_schema):
+            rows = list(_station_recipients(request.user).values(
+                'uid', 'name', 'designation', 'badge_number', 'role_id'))
+        return Response([{k: (v or '') for k, v in r.items()} for r in rows])
 
 
 class SendBroadcastView(APIView):
@@ -1481,6 +1517,8 @@ class SendBroadcastView(APIView):
     POST /api/cases/broadcasts/send/ - Dispatch Broadcast / Alert dialog.
     Body: type ('Alert' or 'Reminder'), message. Reaches every officer in the
     sender's state / district / division / station (by the sender's role).
+    A Station Head's Reminder may name recipient_uids: officers of their own
+    station; then only those officers get it.
     """
     permission_classes = [permissions.IsAuthenticated]
 
@@ -1513,6 +1551,34 @@ class SendBroadcastView(APIView):
         sender = getattr(user, 'name', '') or 'Senior officer'
         designation = getattr(user, 'designation', '') or ''
         sender_label = f"{sender} ({designation})" if designation else sender
+
+        if 'recipient_uids' in request.data:
+            from apps.authentication.approval_scope import caller_level, STATION
+            uids = request.data.get('recipient_uids')
+            if kind != 'Reminder' or caller_level(user) != STATION:
+                return Response({'error': 'Only a Station Head can send a reminder to chosen officers.'},
+                                status=status.HTTP_403_FORBIDDEN)
+            if not isinstance(uids, list) or not uids:
+                return Response({'error': 'Choose at least one officer.'}, status=status.HTTP_400_BAD_REQUEST)
+            uids = {str(u).strip() for u in uids if str(u).strip()}
+            with TenantContext(target_schema):
+                found = set(_station_recipients(user).filter(uid__in=uids).values_list('uid', flat=True))
+                if found != uids:
+                    return Response({'error': 'You can only remind active officers of your own station.'},
+                                    status=status.HTTP_400_BAD_REQUEST)
+                for uid in sorted(found):
+                    NotificationRecord.objects.create(
+                        title=f"Reminder from {sender_label}",
+                        body=message,
+                        category=BROADCAST_CATEGORIES[kind],
+                        registration_uid=str(getattr(user, 'uid', '') or ''),
+                        status='sent',
+                        target_user_uid=uid,
+                        target_station_name=str(getattr(user, 'station_name', '') or '').strip(),
+                    )
+            return Response({'status': 'success', 'scope': scope_label, 'sent_to': len(found)},
+                            status=status.HTTP_201_CREATED)
+
         with TenantContext(target_schema):
             rec = NotificationRecord.objects.create(
                 title=f"{scope_label} {kind} from {sender_label}",
