@@ -1,6 +1,7 @@
 // ignore_for_file: unused_element, unused_field, unused_local_variable, dead_code, use_build_context_synchronously
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -16,6 +17,7 @@ import '../utils/common_form_module.dart';
 import '../utils/case_report_pdf_helper.dart';
 import '../utils/translation_helper.dart';
 import '../widgets/form_vi_category_button.dart';
+import '../widgets/keyboard_grid_navigator.dart';
 import '../widgets/module_hub_screen_app_bar.dart';
 import '../widgets/dynamic_form/dynamic_form_screen.dart';
 import '../utils/category_icon_helper.dart';
@@ -161,6 +163,11 @@ class _FormVISelectionScreenState extends State<FormVISelectionScreen> {
 
   // Search over the case-type tiles.
   final TextEditingController _categorySearch = TextEditingController();
+  final FocusNode _categorySearchFocus = FocusNode();
+  final ScrollController _gridScroll = ScrollController();
+  final ScrollController _listScroll = ScrollController();
+  final GridKeyboardController _gridKeyboard = GridKeyboardController();
+  final GridKeyboardController _listKeyboard = GridKeyboardController();
   String _categoryQuery = '';
 
   /// The tiles to show for the current search ("All" is hidden while typing).
@@ -185,6 +192,11 @@ class _FormVISelectionScreenState extends State<FormVISelectionScreen> {
   @override
   void dispose() {
     _categorySearch.dispose();
+    _categorySearchFocus.dispose();
+    _gridScroll.dispose();
+    _listScroll.dispose();
+    _gridKeyboard.dispose();
+    _listKeyboard.dispose();
     super.dispose();
   }
 
@@ -946,45 +958,52 @@ class _FormVISelectionScreenState extends State<FormVISelectionScreen> {
   }
 
   Widget _buildCategorySearchField(BuildContext context) {
-    return SizedBox(
-      height: 42,
-      child: TextField(
-        key: const Key('form-vi-category-search'),
-        controller: _categorySearch,
-        onChanged: (v) => setState(() => _categoryQuery = v),
-        textInputAction: TextInputAction.search,
-        style: GoogleFonts.poppins(fontSize: 13, color: AppColors.navyDark),
-        decoration: InputDecoration(
-          hintText: TranslationHelper.translate(context, 'Search case type'),
-          hintStyle: GoogleFonts.poppins(
-            fontSize: 13,
-            color: const Color(0xFF94A3B8),
-          ),
-          prefixIcon: const Icon(Icons.search_rounded,
-              size: 20, color: AppColors.navyMid),
-          suffixIcon: _categoryQuery.isEmpty
-              ? null
-              : IconButton(
-                  tooltip: 'Clear search',
-                  icon: const Icon(Icons.close_rounded,
-                      size: 18, color: AppColors.lightSubText),
-                  onPressed: _clearCategorySearch,
-                ),
-          filled: true,
-          fillColor: Colors.white,
-          isDense: true,
-          contentPadding: const EdgeInsets.symmetric(vertical: 10),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: AppColors.navyMid, width: 1.4),
+    return Focus(
+      skipTraversal: true,
+      canRequestFocus: false,
+      onKeyEvent: (_, event) => _gridKeyboard.handleSearchKeyEvent(event),
+      child: SizedBox(
+        height: 42,
+        child: TextField(
+          key: const Key('form-vi-category-search'),
+          controller: _categorySearch,
+          focusNode: _categorySearchFocus,
+          onChanged: (v) => setState(() => _categoryQuery = v),
+          textInputAction: TextInputAction.search,
+          style: GoogleFonts.poppins(fontSize: 13, color: AppColors.navyDark),
+          decoration: InputDecoration(
+            hintText: TranslationHelper.translate(context, 'Search case type'),
+            hintStyle: GoogleFonts.poppins(
+              fontSize: 13,
+              color: const Color(0xFF94A3B8),
+            ),
+            prefixIcon: const Icon(Icons.search_rounded,
+                size: 20, color: AppColors.navyMid),
+            suffixIcon: _categoryQuery.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: 'Clear search',
+                    icon: const Icon(Icons.close_rounded,
+                        size: 18, color: AppColors.lightSubText),
+                    onPressed: _clearCategorySearch,
+                  ),
+            filled: true,
+            fillColor: Colors.white,
+            isDense: true,
+            contentPadding: const EdgeInsets.symmetric(vertical: 10),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide:
+                  const BorderSide(color: AppColors.navyMid, width: 1.4),
+            ),
           ),
         ),
       ),
@@ -1646,299 +1665,373 @@ class _FormVISelectionScreenState extends State<FormVISelectionScreen> {
         if (didPop) return;
         _handleBackNavigation();
       },
-      child: Scaffold(
-        backgroundColor: AppColors.lightBg,
-        appBar: ModuleHubScreenAppBar(
-          title: TranslationHelper.translate(
-            context,
-            widget.customTitle ?? 'Form VI Cases',
-          ),
-          subtitle: subtitle,
-          actionWidget: actionWidget,
-          onBackPressed: _handleBackNavigation,
-        ),
-        body: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _StatusTabBar(
-              selectedTab: _selectedStatusTab,
-              totalCount: totalCount,
-              pendingCount: pendingCount,
-              disposalCount: disposalCount,
-              onTabChanged: (tab) {
-                setState(() => _selectedStatusTab = tab);
-              },
-              trailingWidget: null,
+      child: Focus(
+        skipTraversal: true,
+        canRequestFocus: false,
+        onKeyEvent: (_, event) {
+          if (_selectedCategory != null) return KeyEventResult.ignored;
+          return _gridKeyboard.handleKeyEvent(
+            event,
+            exitTopFocus: _categorySearchFocus,
+            allowEntryFromOutside: true,
+            onActivate: (i) {
+              final shown = _searchedCategories(_currentDisplayCategories);
+              if (i >= 0 && i < shown.length) {
+                _clearCategorySearch();
+                _handleCategoryTap(shown[i]);
+              }
+            },
+          );
+        },
+        child: Scaffold(
+          backgroundColor: AppColors.lightBg,
+          appBar: ModuleHubScreenAppBar(
+            title: TranslationHelper.translate(
+              context,
+              widget.customTitle ?? 'Form VI Cases',
             ),
-            if (kDebugMode && _isUsingFallbackCategories)
-              Container(
-                margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: Colors.amber.shade100,
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: Colors.amber.shade700),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.warning_amber_rounded,
-                        size: 16, color: Colors.amber.shade900),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        'DEBUG NOTICE: Using offline fallback category list for Group 2.',
-                        style: TextStyle(
-                            fontSize: 11,
-                            color: Colors.amber.shade900,
-                            fontWeight: FontWeight.w600),
-                      ),
-                    ),
-                  ],
-                ),
+            subtitle: subtitle,
+            actionWidget: actionWidget,
+            onBackPressed: _handleBackNavigation,
+            searchFocusNode: _categorySearchFocus,
+          ),
+          body: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _StatusTabBar(
+                selectedTab: _selectedStatusTab,
+                totalCount: totalCount,
+                pendingCount: pendingCount,
+                disposalCount: disposalCount,
+                onTabChanged: (tab) {
+                  setState(() => _selectedStatusTab = tab);
+                },
+                trailingWidget: null,
               ),
-            if (_isLoadingApiCategories && _apiCategories.isEmpty)
-              const LinearProgressIndicator(minHeight: 2),
-            if (_selectedCategory == null) ...[
-              if (_isLoadingCategory)
-                const LinearProgressIndicator(minHeight: 2),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-                child: LayoutBuilder(builder: (context, constraints) {
-                  final showTitle = _categoryBreadcrumb.isEmpty;
-                  final title = Row(
+              if (kDebugMode && _isUsingFallbackCategories)
+                Container(
+                  margin:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: Colors.amber.shade100,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: Colors.amber.shade700),
+                  ),
+                  child: Row(
                     children: [
-                      const Icon(
-                        Icons.grid_view_rounded,
-                        size: 16,
-                        color: AppColors.navyMid,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        TranslationHelper.translate(
-                          context,
-                          'Filter by Case Type',
-                        ),
-                        style: GoogleFonts.poppins(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.navyDark,
-                          letterSpacing: 0.2,
+                      Icon(Icons.warning_amber_rounded,
+                          size: 16, color: Colors.amber.shade900),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'DEBUG NOTICE: Using offline fallback category list for Group 2.',
+                          style: TextStyle(
+                              fontSize: 11,
+                              color: Colors.amber.shade900,
+                              fontWeight: FontWeight.w600),
                         ),
                       ),
-                      if (_isLoadingCategory) ...[
-                        const SizedBox(width: 12),
-                        const SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Color(0xFF1976D2),
+                    ],
+                  ),
+                ),
+              if (_isLoadingApiCategories && _apiCategories.isEmpty)
+                const LinearProgressIndicator(minHeight: 2),
+              if (_selectedCategory == null) ...[
+                if (_isLoadingCategory)
+                  const LinearProgressIndicator(minHeight: 2),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+                  child: LayoutBuilder(builder: (context, constraints) {
+                    final showTitle = _categoryBreadcrumb.isEmpty;
+                    final title = Row(
+                      children: [
+                        const Icon(
+                          Icons.grid_view_rounded,
+                          size: 16,
+                          color: AppColors.navyMid,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          TranslationHelper.translate(
+                            context,
+                            'Filter by Case Type',
+                          ),
+                          style: GoogleFonts.poppins(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.navyDark,
+                            letterSpacing: 0.2,
                           ),
                         ),
-                      ],
-                    ],
-                  );
-                  final search = _buildCategorySearchField(context);
-                  if (constraints.maxWidth < 600) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (showTitle) ...[title, const SizedBox(height: 10)],
-                        search,
+                        if (_isLoadingCategory) ...[
+                          const SizedBox(width: 12),
+                          const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Color(0xFF1976D2),
+                            ),
+                          ),
+                        ],
                       ],
                     );
-                  }
-                  return Row(children: [
-                    if (showTitle) Expanded(child: title) else const Spacer(),
-                    const SizedBox(width: 12),
-                    SizedBox(width: 320, child: search),
-                  ]);
-                }),
-              ),
-              Expanded(
-                child: Builder(builder: (context) {
-                  final shown = _searchedCategories(_currentDisplayCategories);
-                  if (shown.isEmpty && _categoryQuery.trim().isNotEmpty) {
-                    return _buildNoCategoryMatch(context);
-                  }
-                  return _CategoryGridView(
-                    categories: shown,
-                    labels: _tabLabels,
-                    records: statusRecords,
-                    getDescendantNames: _getDescendantCategoryNames,
-                    onCategorySelected: (c) {
-                      _clearCategorySearch();
-                      _handleCategoryTap(c);
-                    },
-                    statusTabName: _selectedStatusTab.name,
-                  );
-                }),
-              ),
-            ] else ...[
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 6,
+                    final search = _buildCategorySearchField(context);
+                    if (constraints.maxWidth < 600) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (showTitle) ...[title, const SizedBox(height: 10)],
+                          search,
+                        ],
+                      );
+                    }
+                    return Row(children: [
+                      if (showTitle) Expanded(child: title) else const Spacer(),
+                      const SizedBox(width: 12),
+                      SizedBox(width: 320, child: search),
+                    ]);
+                  }),
                 ),
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                  border: Border(bottom: BorderSide(color: Color(0xFFE2E8F0))),
+                Expanded(
+                  child: Builder(builder: (context) {
+                    final shown =
+                        _searchedCategories(_currentDisplayCategories);
+                    if (shown.isEmpty && _categoryQuery.trim().isNotEmpty) {
+                      return _buildNoCategoryMatch(context);
+                    }
+                    return _CategoryGridView(
+                      categories: shown,
+                      labels: _tabLabels,
+                      records: statusRecords,
+                      getDescendantNames: _getDescendantCategoryNames,
+                      onCategorySelected: (c) {
+                        _clearCategorySearch();
+                        _handleCategoryTap(c);
+                      },
+                      statusTabName: _selectedStatusTab.name,
+                      scrollController: _gridScroll,
+                      keyboardController: _gridKeyboard,
+                    );
+                  }),
                 ),
-                width: double.infinity,
-                // One line: the sub-tab's name and count, then the date filter
-                // and sort. The app bar's back arrow returns to the categories.
-                child: Align(
-                  alignment: Alignment.center,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 1600),
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        final isCompact = constraints.maxWidth < 600;
-                        final categoryTitle = Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Flexible(
-                              child: Text(
-                                TranslationHelper.translate(
-                                  context,
-                                  _selectedCategory!,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: GoogleFonts.poppins(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.navyDark,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFE8F1FC),
-                                borderRadius: BorderRadius.circular(
-                                  AppRadius.full,
-                                ),
-                              ),
-                              child: Text(
-                                '${visibleRecords.length}',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: const Color(0xFF1976D2),
-                                ),
-                              ),
-                            ),
-                          ],
-                        );
-
-                        if (isCompact) {
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
+              ] else ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 6,
+                  ),
+                  decoration: const BoxDecoration(
+                    color: Colors.white,
+                    border:
+                        Border(bottom: BorderSide(color: Color(0xFFE2E8F0))),
+                  ),
+                  width: double.infinity,
+                  // One line: the sub-tab's name and count, then the date filter
+                  // and sort. The app bar's back arrow returns to the categories.
+                  child: Align(
+                    alignment: Alignment.center,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1600),
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final isCompact = constraints.maxWidth < 600;
+                          final categoryTitle = Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              categoryTitle,
-                              const SizedBox(height: 6),
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child:
-                                      _buildDateAndSortControls(visibleRecords),
+                              Flexible(
+                                child: Text(
+                                  TranslationHelper.translate(
+                                    context,
+                                    _selectedCategory!,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.navyDark,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFE8F1FC),
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadius.full,
+                                  ),
+                                ),
+                                child: Text(
+                                  '${visibleRecords.length}',
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: const Color(0xFF1976D2),
+                                  ),
                                 ),
                               ),
                             ],
                           );
-                        }
 
-                        return Row(
-                          children: [
-                            Expanded(child: categoryTitle),
-                            const SizedBox(width: 8),
-                            FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: _buildDateAndSortControls(visibleRecords),
-                            ),
-                          ],
-                        );
-                      },
+                          if (isCompact) {
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                categoryTitle,
+                                const SizedBox(height: 6),
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: _buildDateAndSortControls(
+                                        visibleRecords),
+                                  ),
+                                ),
+                              ],
+                            );
+                          }
+
+                          return Row(
+                            children: [
+                              Expanded(child: categoryTitle),
+                              const SizedBox(width: 8),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child:
+                                    _buildDateAndSortControls(visibleRecords),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
                     ),
                   ),
                 ),
-              ),
-              if (_selectedDateRange != null)
-                Align(
-                  alignment: Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 1600),
-                    child: _buildActiveDateFilterBanner(visibleRecords.length),
+                if (_selectedDateRange != null)
+                  Align(
+                    alignment: Alignment.topCenter,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1600),
+                      child:
+                          _buildActiveDateFilterBanner(visibleRecords.length),
+                    ),
                   ),
-                ),
-              Expanded(
-                child: visibleRecords.isEmpty
-                    ? (provider.isLoading
-                        ? _buildCaseListSkeleton()
-                        : _EmptyCasesState(
-                            category: _selectedCategory!,
-                            readOnly: _readOnly,
-                            statusTab: _selectedStatusTab,
-                            onNewCase: _showNewCaseFab ? _onNewCase : null,
-                            selectedDateRange: _selectedDateRange,
-                            onClearDateFilter: _clearDateFilter,
-                          ))
-                    : Align(
-                        alignment: Alignment.topCenter,
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 1600),
-                          child: ListView.builder(
-                            key: PageStorageKey(
-                              'category_${_selectedCategory}_${_selectedStatusTab.name}',
-                            ),
-                            padding: const EdgeInsets.fromLTRB(
-                              AppSpacing.lg,
-                              5,
-                              AppSpacing.lg,
-                              88,
-                            ),
-                            itemCount: visibleRecords.length,
-                            itemBuilder: (context, index) {
-                              final record = visibleRecords[index];
-                              return _FormIVCaseCard(
-                                record: record,
-                                readOnly: _readOnly,
-                                selectedCategory: _selectedCategory,
-                                onChargeSheetSubmitted: () async {
-                                  if (!mounted) return;
-                                  await context
-                                      .read<FormVIProvider>()
-                                      .refresh();
-                                  if (!mounted) return;
-                                  setState(() {
-                                    _selectedStatusTab =
-                                        FormVIStatusTab.disposal;
-                                  });
-                                },
-                                onEdit: () => _openForm(
-                                  record.subCategory?.isNotEmpty == true
-                                      ? record.subCategory!
-                                      : record.title,
-                                  existingRecord: record,
-                                ),
-                                onView: () =>
-                                    CaseReportPdfHelper.view(context, record),
+                Expanded(
+                  child: visibleRecords.isEmpty
+                      ? (provider.isLoading
+                          ? _buildCaseListSkeleton()
+                          : _EmptyCasesState(
+                              category: _selectedCategory!,
+                              readOnly: _readOnly,
+                              statusTab: _selectedStatusTab,
+                              onNewCase: _showNewCaseFab ? _onNewCase : null,
+                              selectedDateRange: _selectedDateRange,
+                              onClearDateFilter: _clearDateFilter,
+                            ))
+                      : Align(
+                          alignment: Alignment.topCenter,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 1600),
+                            child: Builder(builder: (context) {
+                              _listKeyboard.updateMetrics(
+                                itemCount: visibleRecords.length,
+                                crossAxisCount: 1,
+                                scrollController: _listScroll,
                               );
-                            },
+                              return Focus(
+                                skipTraversal: true,
+                                canRequestFocus: false,
+                                onKeyEvent: (_, event) =>
+                                    _listKeyboard.handleKeyEvent(
+                                  event,
+                                  onActivate: (i) {
+                                    if (i >= 0 && i < visibleRecords.length) {
+                                      CaseReportPdfHelper.view(
+                                        context,
+                                        visibleRecords[i],
+                                      );
+                                    }
+                                  },
+                                ),
+                                child: ListView.builder(
+                                  controller: _listScroll,
+                                  key: PageStorageKey(
+                                    'category_${_selectedCategory}_${_selectedStatusTab.name}',
+                                  ),
+                                  padding: const EdgeInsets.fromLTRB(
+                                    AppSpacing.lg,
+                                    5,
+                                    AppSpacing.lg,
+                                    88,
+                                  ),
+                                  itemCount: visibleRecords.length,
+                                  itemBuilder: (context, index) {
+                                    final record = visibleRecords[index];
+                                    final rowNode =
+                                        _listKeyboard.focusNodeFor(index);
+                                    return Focus(
+                                      focusNode: rowNode,
+                                      child: ListenableBuilder(
+                                        listenable: rowNode,
+                                        builder: (_, child) => Container(
+                                          decoration: rowNode.hasFocus
+                                              ? BoxDecoration(
+                                                  borderRadius:
+                                                      BorderRadius.circular(14),
+                                                  border: Border.all(
+                                                    color: AppColors.navyMid,
+                                                    width: 1.5,
+                                                  ),
+                                                )
+                                              : null,
+                                          child: child,
+                                        ),
+                                        child: _FormIVCaseCard(
+                                          record: record,
+                                          readOnly: _readOnly,
+                                          selectedCategory: _selectedCategory,
+                                          onChargeSheetSubmitted: () async {
+                                            if (!mounted) return;
+                                            await context
+                                                .read<FormVIProvider>()
+                                                .refresh();
+                                            if (!mounted) return;
+                                            setState(() {
+                                              _selectedStatusTab =
+                                                  FormVIStatusTab.disposal;
+                                            });
+                                          },
+                                          onEdit: () => _openForm(
+                                            record.subCategory?.isNotEmpty ==
+                                                    true
+                                                ? record.subCategory!
+                                                : record.title,
+                                            existingRecord: record,
+                                          ),
+                                          onView: () =>
+                                              CaseReportPdfHelper.view(
+                                                  context, record),
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              );
+                            }),
                           ),
                         ),
-                      ),
-              ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -1947,7 +2040,7 @@ class _FormVISelectionScreenState extends State<FormVISelectionScreen> {
 
 typedef _StatusTabBar = FormVIStatusTabBar;
 
-class FormVIStatusTabBar extends StatelessWidget {
+class FormVIStatusTabBar extends StatefulWidget {
   const FormVIStatusTabBar({
     super.key,
     required this.selectedTab,
@@ -1966,36 +2059,51 @@ class FormVIStatusTabBar extends StatelessWidget {
   final Widget? trailingWidget;
 
   @override
+  State<FormVIStatusTabBar> createState() => _FormVIStatusTabBarState();
+}
+
+class _FormVIStatusTabBarState extends State<FormVIStatusTabBar> {
+  final GridKeyboardController _tabKeyboard = GridKeyboardController();
+
+  @override
+  void dispose() {
+    _tabKeyboard.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final tabs = [
       (
         tab: FormVIStatusTab.total,
         label: 'Total Cases',
-        count: totalCount,
+        count: widget.totalCount,
         badgeBg: const Color(0xFFE8F1FC),
         badgeFg: const Color(0xFF1976D2),
       ),
       (
         tab: FormVIStatusTab.pending,
         label: 'Pending',
-        count: pendingCount,
+        count: widget.pendingCount,
         badgeBg: const Color(0xFFFFF3E0),
         badgeFg: const Color(0xFFE65100),
       ),
       (
         tab: FormVIStatusTab.disposal,
         label: 'Disposal',
-        count: disposalCount,
+        count: widget.disposalCount,
         badgeBg: const Color(0xFFE8F5E9),
         badgeFg: const Color(0xFF2E7D32),
       ),
     ];
+    _tabKeyboard.updateMetrics(itemCount: tabs.length, crossAxisCount: 3);
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final isMobile = constraints.maxWidth < 600;
 
         Widget buildTabItem(
+          int tabIndex,
           ({
             FormVIStatusTab tab,
             String label,
@@ -2005,101 +2113,145 @@ class FormVIStatusTabBar extends StatelessWidget {
           }) item, {
           bool expand = false,
         }) {
-          final isSelected = selectedTab == item.tab;
-          final tabContent = Container(
-            padding: EdgeInsets.symmetric(
-              vertical: 9,
-              horizontal: isMobile ? 4 : 12,
-            ),
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(
-                  color:
-                      isSelected ? const Color(0xFF1976D2) : Colors.transparent,
-                  width: 2.5,
+          final isSelected = widget.selectedTab == item.tab;
+          final node = _tabKeyboard.focusNodeFor(tabIndex);
+          final inkWell = ListenableBuilder(
+            listenable: node,
+            builder: (_, __) {
+              final focused = node.hasFocus;
+              final tabContent = Container(
+                padding: EdgeInsets.symmetric(
+                  vertical: 9,
+                  horizontal: isMobile ? 4 : 12,
                 ),
-              ),
-            ),
-            alignment: Alignment.center,
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.center,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    TranslationHelper.translate(context, item.label),
-                    style: GoogleFonts.poppins(
-                      fontSize: isMobile ? 12.5 : 13.5,
-                      fontWeight:
-                          isSelected ? FontWeight.w700 : FontWeight.w500,
+                decoration: BoxDecoration(
+                  color: focused
+                      ? AppColors.navyMid.withValues(alpha: 0.05)
+                      : Colors.transparent,
+                  border: Border(
+                    bottom: BorderSide(
                       color: isSelected
-                          ? AppColors.navyDark
-                          : AppColors.lightSubText,
+                          ? const Color(0xFF1976D2)
+                          : (focused
+                              ? AppColors.navyMid.withValues(alpha: 0.45)
+                              : Colors.transparent),
+                      width: 2.5,
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 7,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: item.badgeBg,
-                      borderRadius: BorderRadius.circular(AppRadius.full),
-                    ),
-                    child: Text(
-                      '${item.count}',
-                      style: GoogleFonts.poppins(
-                        fontSize: isMobile ? 10.5 : 11,
-                        fontWeight: FontWeight.w700,
-                        color: item.badgeFg,
+                ),
+                alignment: Alignment.center,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.center,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        TranslationHelper.translate(context, item.label),
+                        style: GoogleFonts.poppins(
+                          fontSize: isMobile ? 12.5 : 13.5,
+                          fontWeight:
+                              isSelected ? FontWeight.w700 : FontWeight.w500,
+                          color: isSelected
+                              ? AppColors.navyDark
+                              : AppColors.lightSubText,
+                        ),
                       ),
-                    ),
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: item.badgeBg,
+                          borderRadius: BorderRadius.circular(AppRadius.full),
+                        ),
+                        child: Text(
+                          '${item.count}',
+                          style: GoogleFonts.poppins(
+                            fontSize: isMobile ? 10.5 : 11,
+                            fontWeight: FontWeight.w700,
+                            color: item.badgeFg,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-            ),
-          );
+                ),
+              );
 
-          final inkWell = InkWell(
-            onTap: () {
-              onTabChanged(item.tab);
+              return InkWell(
+                focusNode: node,
+                onTap: () {
+                  widget.onTabChanged(item.tab);
+                },
+                hoverColor: Colors.transparent,
+                splashColor: AppColors.navyMid.withValues(alpha: 0.08),
+                child: tabContent,
+              );
             },
-            hoverColor: Colors.transparent,
-            splashColor: AppColors.navyMid.withValues(alpha: 0.08),
-            child: tabContent,
           );
 
           return expand ? Expanded(child: inkWell) : inkWell;
         }
 
-        return Container(
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            border: Border(
-              bottom: BorderSide(color: Color(0xFFE2E8F0), width: 1.0),
+        return Focus(
+          skipTraversal: true,
+          canRequestFocus: false,
+          onKeyEvent: (_, event) {
+            if (event.logicalKey == LogicalKeyboardKey.arrowUp ||
+                event.logicalKey == LogicalKeyboardKey.arrowDown) {
+              return KeyEventResult.ignored;
+            }
+            final res = _tabKeyboard.handleKeyEvent(
+              event,
+              onActivate: (i) {
+                if (i >= 0 && i < tabs.length) {
+                  widget.onTabChanged(tabs[i].tab);
+                }
+              },
+            );
+            if (res == KeyEventResult.handled &&
+                (event.logicalKey == LogicalKeyboardKey.arrowLeft ||
+                    event.logicalKey == LogicalKeyboardKey.arrowRight ||
+                    event.logicalKey == LogicalKeyboardKey.home ||
+                    event.logicalKey == LogicalKeyboardKey.end)) {
+              final next = _tabKeyboard.activeIndex;
+              if (next >= 0 && next < tabs.length) {
+                widget.onTabChanged(tabs[next].tab);
+              }
+            }
+            return res;
+          },
+          child: Container(
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              border: Border(
+                bottom: BorderSide(color: Color(0xFFE2E8F0), width: 1.0),
+              ),
             ),
-          ),
-          child: Row(
-            children: [
-              if (isMobile) ...[
-                for (final t in tabs) buildTabItem(t, expand: true),
-              ] else ...[
-                const SizedBox(width: 16),
-                for (final t in tabs) ...[
-                  buildTabItem(t, expand: false),
+            child: Row(
+              children: [
+                if (isMobile) ...[
+                  for (var i = 0; i < tabs.length; i++)
+                    buildTabItem(i, tabs[i], expand: true),
+                ] else ...[
                   const SizedBox(width: 16),
+                  for (var i = 0; i < tabs.length; i++) ...[
+                    buildTabItem(i, tabs[i], expand: false),
+                    const SizedBox(width: 16),
+                  ],
+                  const Spacer(),
                 ],
-                const Spacer(),
+                if (widget.trailingWidget != null) ...[
+                  const SizedBox(width: 8),
+                  widget.trailingWidget!,
+                  if (!isMobile) const SizedBox(width: 16),
+                ],
               ],
-              if (trailingWidget != null) ...[
-                const SizedBox(width: 8),
-                trailingWidget!,
-                if (!isMobile) const SizedBox(width: 16),
-              ],
-            ],
+            ),
           ),
         );
       },
@@ -2115,6 +2267,8 @@ class _CategoryGridView extends StatelessWidget {
     required this.onCategorySelected,
     this.getDescendantNames,
     this.statusTabName = 'total',
+    this.scrollController,
+    this.keyboardController,
   });
 
   final List<String> categories;
@@ -2125,6 +2279,8 @@ class _CategoryGridView extends StatelessWidget {
   final ValueChanged<String> onCategorySelected;
   final Set<String> Function(String category)? getDescendantNames;
   final String statusTabName;
+  final ScrollController? scrollController;
+  final GridKeyboardController? keyboardController;
 
   int _countFor(String category) {
     if (category == FormVISelectionScreen.allFilterLabel) {
@@ -2158,8 +2314,18 @@ class _CategoryGridView extends StatelessWidget {
           cols = 1;
         }
 
+        keyboardController?.updateMetrics(
+          itemCount: categories.length,
+          crossAxisCount: cols,
+          scrollController: scrollController,
+          itemExtent: 74,
+          mainAxisSpacing: 12,
+          topPadding: 12,
+        );
+
         return GridView.builder(
           key: PageStorageKey<String>('form_vi_category_grid_$statusTabName'),
+          controller: scrollController,
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
           itemCount: categories.length,
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
@@ -2181,6 +2347,7 @@ class _CategoryGridView extends StatelessWidget {
               icon: isAll ? Icons.ballot_outlined : _iconForCategory(category),
               count: count,
               isAll: isAll,
+              focusNode: keyboardController?.focusNodeFor(index),
               onTap: () => onCategorySelected(category),
             );
           },
@@ -2198,6 +2365,7 @@ class _CategoryGridCard extends StatefulWidget {
     required this.count,
     required this.isAll,
     required this.onTap,
+    this.focusNode,
   });
 
   final String category;
@@ -2206,6 +2374,7 @@ class _CategoryGridCard extends StatefulWidget {
   final int count;
   final bool isAll;
   final VoidCallback onTap;
+  final FocusNode? focusNode;
 
   @override
   State<_CategoryGridCard> createState() => _CategoryGridCardState();
@@ -2213,10 +2382,12 @@ class _CategoryGridCard extends StatefulWidget {
 
 class _CategoryGridCardState extends State<_CategoryGridCard> {
   bool _hovered = false;
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
     final hasCases = widget.count > 0;
+    final isActive = _hovered || _focused;
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -2228,22 +2399,24 @@ class _CategoryGridCardState extends State<_CategoryGridCard> {
           color: Colors.white,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: _hovered ? AppColors.navyMid : const Color(0xFFE2E8F0),
-            width: _hovered ? 1.5 : 1.0,
+            color: isActive ? AppColors.navyMid : const Color(0xFFE2E8F0),
+            width: isActive ? 1.5 : 1.0,
           ),
           boxShadow: [
             BoxShadow(
-              color: _hovered
+              color: isActive
                   ? AppColors.navyMid.withValues(alpha: 0.12)
                   : Colors.black.withValues(alpha: 0.03),
-              blurRadius: _hovered ? 10 : 3,
-              offset: Offset(0, _hovered ? 3 : 1),
+              blurRadius: isActive ? 10 : 3,
+              offset: Offset(0, isActive ? 3 : 1),
             ),
           ],
         ),
         child: Material(
           color: Colors.transparent,
           child: InkWell(
+            focusNode: widget.focusNode,
+            onFocusChange: (focused) => setState(() => _focused = focused),
             onTap: () {
               widget.onTap();
             },

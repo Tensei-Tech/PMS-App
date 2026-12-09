@@ -301,7 +301,7 @@ class CategoryIconHelper {
       case 'molestation':
         return Icons.front_hand_rounded;
       case 'extortion':
-        return Icons.request_quote_rounded;
+        return Icons.currency_rupee_rounded;
       case 'other ipc':
       case 'ipc':
         return Icons.balance_rounded;

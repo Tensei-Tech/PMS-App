@@ -10,6 +10,7 @@ import '../utils/category_icon_helper.dart';
 import '../utils/category_navigation_helper.dart';
 import '../utils/translation_helper.dart';
 import 'form_vi_category_button.dart';
+import 'keyboard_grid_navigator.dart';
 
 /// Item descriptor for the 8 top-level module pills in My Cases.
 class MyCasesPillItem {
@@ -28,7 +29,7 @@ class MyCasesPillItem {
 
 /// Landing screen widget showing the 8 module cards for My Cases.
 /// Tapping a pill lists the officer's own cases of that module.
-class MyCasesPillsLandingView extends StatelessWidget {
+class MyCasesPillsLandingView extends StatefulWidget {
   final List<ModuleRecord> records;
 
   const MyCasesPillsLandingView({
@@ -290,6 +291,33 @@ class MyCasesPillsLandingView extends StatelessWidget {
       list.where((r) => matchesPill(r, key)).length;
 
   @override
+  State<MyCasesPillsLandingView> createState() =>
+      _MyCasesPillsLandingViewState();
+}
+
+class _MyCasesPillsLandingViewState extends State<MyCasesPillsLandingView> {
+  final GridKeyboardController _gridKeyboard = GridKeyboardController();
+
+  @override
+  void dispose() {
+    _gridKeyboard.dispose();
+    super.dispose();
+  }
+
+  void _openPill(MyCasesPillItem pill) {
+    Navigator.push(
+      context,
+      AppTheme.fadeSlideRoute(
+        page: MyCasesListScreen(
+          title: pill.label,
+          records:
+              MyCasesPillsLandingView.recordsForPill(widget.records, pill.key),
+        ),
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -303,38 +331,53 @@ class MyCasesPillsLandingView extends StatelessWidget {
           cols = 2;
         }
         final isCompact = availableWidth < 600;
-
-        return GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
+        final modules = MyCasesPillsLandingView.modules;
+        _gridKeyboard.updateMetrics(
           itemCount: modules.length,
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: cols,
-            crossAxisSpacing: isCompact ? 10 : 14,
-            mainAxisSpacing: isCompact ? 10 : 14,
-            mainAxisExtent: isCompact ? 76 : 80,
-          ),
-          itemBuilder: (context, index) {
-            final pill = modules[index];
-            final count = countForPill(records, pill.key);
+          crossAxisCount: cols,
+          itemExtent: isCompact ? 76 : 80,
+          mainAxisSpacing: isCompact ? 10 : 14,
+          topPadding: 0,
+        );
 
-            return MyCasesPillCard(
-              pill: pill,
-              count: count,
-              isCompact: isCompact,
-              // My Cases lists only the officer's own cases (the ones
-              // counted on this card), not the whole station's module.
-              onTap: () => Navigator.push(
-                context,
-                AppTheme.fadeSlideRoute(
-                  page: MyCasesListScreen(
-                    title: pill.label,
-                    records: recordsForPill(records, pill.key),
-                  ),
-                ),
-              ),
-            );
-          },
+        return Focus(
+          skipTraversal: true,
+          canRequestFocus: false,
+          onKeyEvent: (_, event) => _gridKeyboard.handleKeyEvent(
+            event,
+            allowEntryFromOutside: true,
+            onActivate: (i) {
+              if (i >= 0 && i < modules.length) {
+                _openPill(modules[i]);
+              }
+            },
+          ),
+          child: GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: modules.length,
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: cols,
+              crossAxisSpacing: isCompact ? 10 : 14,
+              mainAxisSpacing: isCompact ? 10 : 14,
+              mainAxisExtent: isCompact ? 76 : 80,
+            ),
+            itemBuilder: (context, index) {
+              final pill = modules[index];
+              final count = MyCasesPillsLandingView.countForPill(
+                  widget.records, pill.key);
+
+              return MyCasesPillCard(
+                pill: pill,
+                count: count,
+                isCompact: isCompact,
+                focusNode: _gridKeyboard.focusNodeFor(index),
+                // My Cases lists only the officer's own cases (the ones
+                // counted on this card), not the whole station's module.
+                onTap: () => _openPill(pill),
+              );
+            },
+          ),
         );
       },
     );
@@ -347,6 +390,7 @@ class MyCasesPillCard extends StatefulWidget {
   final int count;
   final bool isCompact;
   final VoidCallback onTap;
+  final FocusNode? focusNode;
 
   const MyCasesPillCard({
     super.key,
@@ -354,6 +398,7 @@ class MyCasesPillCard extends StatefulWidget {
     required this.count,
     this.isCompact = false,
     required this.onTap,
+    this.focusNode,
   });
 
   @override
@@ -362,11 +407,13 @@ class MyCasesPillCard extends StatefulWidget {
 
 class _MyCasesPillCardState extends State<MyCasesPillCard> {
   bool _hovered = false;
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
     final hasCases = widget.count > 0;
     final isCompact = widget.isCompact;
+    final isActive = _hovered || _focused;
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -378,22 +425,24 @@ class _MyCasesPillCardState extends State<MyCasesPillCard> {
           color: Colors.white,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: _hovered ? AppColors.navyMid : const Color(0xFFE2E8F0),
-            width: _hovered ? 1.5 : 1.0,
+            color: isActive ? AppColors.navyMid : const Color(0xFFE2E8F0),
+            width: isActive ? 1.5 : 1.0,
           ),
           boxShadow: [
             BoxShadow(
-              color: _hovered
+              color: isActive
                   ? AppColors.navyMid.withValues(alpha: 0.12)
                   : Colors.black.withValues(alpha: 0.03),
-              blurRadius: _hovered ? 8 : 3,
-              offset: Offset(0, _hovered ? 3 : 1),
+              blurRadius: isActive ? 8 : 3,
+              offset: Offset(0, isActive ? 3 : 1),
             ),
           ],
         ),
         child: Material(
           color: Colors.transparent,
           child: InkWell(
+            focusNode: widget.focusNode,
+            onFocusChange: (focused) => setState(() => _focused = focused),
             onTap: widget.onTap,
             borderRadius: BorderRadius.circular(12),
             child: Padding(
