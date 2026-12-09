@@ -102,6 +102,7 @@ import '../widgets/searchable_picker_field.dart';
 import '../widgets/send_broadcast_alert_dialog.dart';
 import '../utils/app_data_cache.dart';
 import '../utils/category_navigation_helper.dart';
+import '../services/app_preloader.dart';
 import '../services/case_service.dart';
 import '../widgets/state_police_banner_dialog.dart';
 import '../widgets/voice_search_dialog.dart';
@@ -2659,14 +2660,26 @@ class _HomeTabState extends State<_HomeTab> {
   Future<void> _loadRecentCases({int attempt = 1}) async {
     final epoch = _recentLoadEpoch;
     final station = widget.auth.stationName;
+    final stationKey = station.isEmpty ? 'ALL' : station;
+    // Loaded while the splash played (or right after login): show them now.
+    if (attempt == 1) {
+      final ready = AppPreloader.takeReadyRecentCases(stationKey);
+      if (ready != null) {
+        _showRecentCases(ready);
+        return;
+      }
+    }
     if (attempt == 1 && mounted) {
       setState(() {
         _isLoadingRecent = _recentRecords.isEmpty;
         _recentLoadFailed = false;
       });
     }
-    final records =
-        await CaseService().fetchRecentCases(station.isEmpty ? 'ALL' : station);
+    // Still loading from the preload: wait for it instead of asking again.
+    final preloading =
+        attempt == 1 ? AppPreloader.takeRecentCases(stationKey) : null;
+    final records = (preloading == null ? null : await preloading) ??
+        await CaseService().fetchRecentCases(stationKey);
     // Discard stale responses if the officer switched station while loading.
     if (!mounted ||
         epoch != _recentLoadEpoch ||
@@ -2689,6 +2702,12 @@ class _HomeTabState extends State<_HomeTab> {
       });
       return;
     }
+    _showRecentCases(records);
+  }
+
+  /// Shows the cases this officer may see, newest 40.
+  void _showRecentCases(List<ModuleRecord> records) {
+    if (!mounted) return;
     final visible = CaseVisibility.filterRecords(
       records,
       uid: widget.auth.uid,
