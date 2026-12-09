@@ -333,23 +333,56 @@ class _MyStationScreenState extends State<MyStationScreen> {
   }
 
   Widget _buildFilters() {
-    Widget chip(String label, String rank) {
+    // One segmented tab bar, the same height, radius and border as the
+    // search field beside it.
+    Widget tab(String label, String rank) {
       final on = _rank == rank;
-      return ChoiceChip(
-        key: ValueKey('my-station-rank-${rank.isEmpty ? 'All' : rank}'),
-        label: Text(label),
-        selected: on,
-        showCheckmark: false,
-        onSelected: (_) => setState(() => _rank = rank),
-        labelStyle:
-            _font(12, weight: FontWeight.w500, color: on ? Colors.white : _ink),
-        selectedColor: _navy,
-        backgroundColor: Colors.white,
-        side: BorderSide(color: on ? _navy : _border),
-        shape: const StadiumBorder(),
-        visualDensity: VisualDensity.compact,
+      return Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: ValueKey('my-station-rank-${rank.isEmpty ? 'All' : rank}'),
+          borderRadius: BorderRadius.circular(7),
+          onTap: () => setState(() => _rank = rank),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            constraints: const BoxConstraints(minWidth: 44),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: on ? _navy : Colors.transparent,
+              borderRadius: BorderRadius.circular(7),
+            ),
+            child: Text(label,
+                style: _font(12.5,
+                    weight: on ? FontWeight.w600 : FontWeight.w500,
+                    color: on ? Colors.white : _ink)),
+          ),
+        ),
       );
     }
+
+    final tabs = Container(
+      height: 40,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: _border),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            tab('All', ''),
+            for (final r in MyStationScreen.filterRanks) ...[
+              const SizedBox(width: 2),
+              tab(r, r),
+            ],
+          ],
+        ),
+      ),
+    );
 
     final border = OutlineInputBorder(
         borderRadius: BorderRadius.circular(10),
@@ -378,14 +411,7 @@ class _MyStationScreenState extends State<MyStationScreen> {
             ),
           ),
         ),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            chip('All', ''),
-            for (final r in MyStationScreen.filterRanks) chip(r, r),
-          ],
-        ),
+        tabs,
       ],
     );
   }
