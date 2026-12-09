@@ -197,8 +197,8 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
           child: SingleChildScrollView(
             physics: const BouncingScrollPhysics(),
             padding: EdgeInsets.symmetric(
-              horizontal: isWide ? 24 : 14,
-              vertical: isWide ? 24 : 14,
+              horizontal: isWide ? 24 : 10,
+              vertical: isWide ? 24 : 8,
             ),
             child: Center(
               child: ConstrainedBox(
@@ -207,21 +207,21 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     _buildIdentityBanner(isWide: isWide),
-                    SizedBox(height: isWide ? 16 : 12),
+                    SizedBox(height: isWide ? 16 : 6),
                     _buildSectionCard(
                       title: 'Developer & Support',
                       icon: Icons.info_outline_rounded,
                       isWide: isWide,
                       child: _buildContactSection(contacts, isWide: isWide),
                     ),
-                    SizedBox(height: isWide ? 16 : 12),
+                    SizedBox(height: isWide ? 16 : 6),
                     _buildSectionCard(
                       title: "What's Inside",
                       icon: Icons.auto_awesome_rounded,
                       isWide: isWide,
                       child: _buildFeaturesGrid(isWide: isWide),
                     ),
-                    SizedBox(height: isWide ? 18 : 14),
+                    SizedBox(height: isWide ? 18 : 8),
                     _buildBottomBar(context, isWide: isWide),
                   ],
                 ),
@@ -235,11 +235,11 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
 
   Widget _buildIdentityBanner({required bool isWide}) {
     final badge = Container(
-      width: isWide ? 48 : 42,
-      height: isWide ? 48 : 42,
+      width: isWide ? 48 : 36,
+      height: isWide ? 48 : 36,
       decoration: BoxDecoration(
         color: AppColors.goldPrimary.withValues(alpha: 0.16),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: AppColors.goldPrimary.withValues(alpha: 0.45),
         ),
@@ -247,29 +247,50 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
       child: Icon(
         Icons.shield_outlined,
         color: AppColors.goldLight,
-        size: isWide ? 24 : 21,
+        size: isWide ? 24 : 19,
       ),
     );
 
-    final chips = Wrap(
-      spacing: 8,
-      runSpacing: 6,
-      children: [
-        _heroChip(
-          icon: Icons.verified_outlined,
-          label: AppVersion.label,
-          gold: true,
-        ),
-        _heroChip(
-          icon: Icons.devices_rounded,
-          label: 'Android · iOS · Web',
-          gold: false,
-        ),
-      ],
-    );
+    final chips = isWide
+        ? Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              _heroChip(
+                icon: Icons.verified_outlined,
+                label: AppVersion.label,
+                gold: true,
+              ),
+              _heroChip(
+                icon: Icons.devices_rounded,
+                label: 'Android · iOS · Web',
+                gold: false,
+              ),
+            ],
+          )
+        : FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _heroChip(
+                  icon: Icons.verified_outlined,
+                  label: AppVersion.label,
+                  gold: true,
+                ),
+                const SizedBox(width: 6),
+                _heroChip(
+                  icon: Icons.devices_rounded,
+                  label: 'Android · iOS · Web',
+                  gold: false,
+                ),
+              ],
+            ),
+          );
 
     return Container(
-      padding: EdgeInsets.all(isWide ? 22 : 16),
+      padding: EdgeInsets.all(isWide ? 22 : 10),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           colors: [AppColors.navyDark, AppColors.navyMid],
@@ -353,7 +374,7 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 6),
                 chips,
               ],
             ),
@@ -366,7 +387,7 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
     required bool gold,
   }) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
       decoration: BoxDecoration(
         color: gold
             ? AppColors.goldPrimary.withValues(alpha: 0.16)
@@ -391,8 +412,10 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
           const SizedBox(width: 6),
           Text(
             label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: GoogleFonts.poppins(
-              fontSize: 11,
+              fontSize: 10.5,
               fontWeight: FontWeight.w600,
               color: gold ? AppColors.goldLight : Colors.white,
             ),
@@ -421,19 +444,19 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
           ),
         ],
       ),
-      padding: EdgeInsets.all(isWide ? 18 : 14),
+      padding: EdgeInsets.all(isWide ? 18 : 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              Icon(icon, size: 16, color: AppColors.navyMid),
-              const SizedBox(width: 7),
+              Icon(icon, size: 15, color: AppColors.navyMid),
+              const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   title,
                   style: GoogleFonts.poppins(
-                    fontSize: 13,
+                    fontSize: isWide ? 13 : 12.5,
                     fontWeight: FontWeight.w700,
                     color: AppColors.navyDark,
                   ),
@@ -441,7 +464,7 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
               ),
             ],
           ),
-          SizedBox(height: isWide ? 12 : 10),
+          SizedBox(height: isWide ? 12 : 6),
           child,
         ],
       ),
@@ -539,47 +562,37 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
             bottom: isLast ? const Radius.circular(12) : Radius.zero,
           ),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
             child: Row(
               children: [
-                Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: item.color.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(9),
+                Icon(item.icon, size: 15, color: item.color),
+                const SizedBox(width: 8),
+                SizedBox(
+                  width: 66,
+                  child: Text(
+                    item.label,
+                    style: GoogleFonts.poppins(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.lightSubText,
+                    ),
                   ),
-                  child: Icon(item.icon, size: 17, color: item.color),
                 ),
-                const SizedBox(width: 11),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        item.label,
-                        style: GoogleFonts.poppins(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w500,
-                          color: AppColors.lightSubText,
-                        ),
-                      ),
-                      Text(
-                        item.value,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.poppins(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.navyDark,
-                        ),
-                      ),
-                    ],
+                  child: Text(
+                    item.value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.poppins(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.navyDark,
+                    ),
                   ),
                 ),
                 const Icon(
                   Icons.open_in_new_rounded,
-                  size: 14,
+                  size: 12,
                   color: AppColors.lightSubText,
                 ),
               ],
@@ -692,39 +705,42 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
       physics: const NeverScrollableScrollPhysics(),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: isWide ? 3 : 2,
-        mainAxisExtent: isWide ? 46 : 42,
-        crossAxisSpacing: 8,
-        mainAxisSpacing: 8,
+        mainAxisExtent: isWide ? 46 : 30,
+        crossAxisSpacing: isWide ? 8 : 6,
+        mainAxisSpacing: isWide ? 8 : 5,
       ),
       itemCount: features.length,
       itemBuilder: (context, index) {
         final f = features[index];
         return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          padding: EdgeInsets.symmetric(
+            horizontal: isWide ? 10 : 8,
+            vertical: isWide ? 6 : 3,
+          ),
           decoration: BoxDecoration(
             color: const Color(0xFFF8FAFC),
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(isWide ? 10 : 8),
             border: Border.all(color: const Color(0xFFE2E8F0)),
           ),
           child: Row(
             children: [
               Container(
-                width: 26,
-                height: 26,
+                width: isWide ? 26 : 22,
+                height: isWide ? 26 : 22,
                 decoration: BoxDecoration(
                   color: f.$3.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(7),
+                  borderRadius: BorderRadius.circular(6),
                 ),
-                child: Icon(f.$1, size: 14, color: f.$3),
+                child: Icon(f.$1, size: isWide ? 14 : 12, color: f.$3),
               ),
-              const SizedBox(width: 8),
+              SizedBox(width: isWide ? 8 : 6),
               Expanded(
                 child: Text(
                   f.$2,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.poppins(
-                    fontSize: isWide ? 12 : 11.5,
+                    fontSize: isWide ? 12 : 11,
                     fontWeight: FontWeight.w600,
                     color: AppColors.navyDark,
                   ),
@@ -771,7 +787,10 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
             onTap: () => _launchUrl(context, s.$2, copyText: s.$2, label: s.$3),
             borderRadius: BorderRadius.circular(AppRadius.full),
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              padding: EdgeInsets.symmetric(
+                horizontal: isWide ? 12 : 10,
+                vertical: isWide ? 7 : 4,
+              ),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(AppRadius.full),
                 border: Border.all(color: const Color(0xFFE2E8F0)),
@@ -825,7 +844,7 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
     return Column(
       children: [
         socialWrap,
-        const SizedBox(height: 10),
+        const SizedBox(height: 5),
         copyright,
       ],
     );
