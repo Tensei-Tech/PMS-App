@@ -194,54 +194,73 @@ class _MyStationScreenState extends State<MyStationScreen> {
     final shownStaff = MyStationScreen.sorted(staff.where(matches), head);
     final filtering = query.isNotEmpty || _rank.isNotEmpty;
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1100),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildHeader(station, head, officers.length, staff.length),
-              const SizedBox(height: 12),
-              _buildFilters(),
-              const SizedBox(height: 12),
-              if (filtering && shownOfficers.isEmpty && shownStaff.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 32),
-                  child: Text('No one matches that search.',
-                      textAlign: TextAlign.center,
-                      style: _font(13, color: _muted)),
-                )
-              else
-                LayoutBuilder(builder: (context, constraints) {
-                  final officerCol = _buildColumn('Officers', 'PI to PSI',
-                      shownOfficers, head, 'No officers yet.');
-                  final staffCol = _buildColumn(
-                      'Staff', 'ASI to PC', shownStaff, head, 'No staff yet.');
-                  if (constraints.maxWidth < 720) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        officerCol,
-                        const SizedBox(height: 12),
-                        staffCol
-                      ],
-                    );
-                  }
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(child: officerCol),
-                      const SizedBox(width: 12),
-                      Expanded(child: staffCol),
-                    ],
-                  );
-                }),
-            ],
+    final contentWidth =
+        (MediaQuery.of(context).size.width - 32).clamp(0.0, 1100.0);
+    final filterExtent = contentWidth < 760 ? 122.0 : 68.0;
+
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+          sliver: SliverToBoxAdapter(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1100),
+                child:
+                    _buildHeader(station, head, officers.length, staff.length),
+              ),
+            ),
           ),
         ),
-      ),
+        SliverPersistentHeader(
+          pinned: true,
+          delegate: _PinnedFilterDelegate(
+            extent: filterExtent,
+            child: _buildFilters(),
+          ),
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+          sliver: SliverToBoxAdapter(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1100),
+                child: filtering && shownOfficers.isEmpty && shownStaff.isEmpty
+                    ? Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 32),
+                        child: Text('No one matches that search.',
+                            textAlign: TextAlign.center,
+                            style: _font(13, color: _muted)),
+                      )
+                    : LayoutBuilder(builder: (context, constraints) {
+                        final officerCol = _buildColumn('Officers', 'PI to PSI',
+                            shownOfficers, head, 'No officers yet.');
+                        final staffCol = _buildColumn('Staff', 'ASI to PC',
+                            shownStaff, head, 'No staff yet.');
+                        if (constraints.maxWidth < 720) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              officerCol,
+                              const SizedBox(height: 12),
+                              staffCol
+                            ],
+                          );
+                        }
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(child: officerCol),
+                            const SizedBox(width: 12),
+                            Expanded(child: staffCol),
+                          ],
+                        );
+                      }),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -585,4 +604,37 @@ class _MyStationScreenState extends State<MyStationScreen> {
       ),
     );
   }
+}
+
+class _PinnedFilterDelegate extends SliverPersistentHeaderDelegate {
+  final double extent;
+  final Widget child;
+
+  const _PinnedFilterDelegate({
+    required this.extent,
+    required this.child,
+  });
+
+  @override
+  double get minExtent => extent;
+
+  @override
+  double get maxExtent => extent;
+
+  @override
+  Widget build(
+      BuildContext context, double shrinkOffset, bool overlapsContent) {
+    return Container(
+      color: const Color(0xFFF8FAFC),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      alignment: Alignment.center,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1100),
+        child: child,
+      ),
+    );
+  }
+
+  @override
+  bool shouldRebuild(covariant _PinnedFilterDelegate oldDelegate) => true;
 }
