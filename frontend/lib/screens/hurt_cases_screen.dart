@@ -13,7 +13,7 @@ import '../utils/translation_helper.dart';
 import '../widgets/module_hub_screen_app_bar.dart';
 import 'common_form_screen.dart';
 import 'form_i_v_selection_screen.dart';
-import 'module_record_detail_screen.dart';
+import '../widgets/view_case_card.dart';
 import '../utils/ad_disposal_helper.dart';
 import '../utils/common_form_module.dart';
 import '../utils/dynamic_map_pdf.dart';
@@ -1164,14 +1164,7 @@ class _HurtCasesScreenState extends State<HurtCasesScreen> {
                         readOnly: _readOnly,
                         onEdit: () => _openForm(existingRecord: record),
                         onView: () {
-                          Navigator.push(
-                            context,
-                            AppTheme.fadeSlideRoute(
-                              page: ModuleRecordDetailScreen(
-                                record: record,
-                              ),
-                            ),
-                          );
+                          openCaseDetail(context, record);
                         },
                       );
                     },

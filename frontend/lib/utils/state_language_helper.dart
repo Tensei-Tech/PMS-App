@@ -44,11 +44,12 @@ class MenuLocalizations {
   static const Map<String, Map<String, String>> _localizedStrings = {
     'en': {
       'adminPanel': 'Admin Panel',
+      'myStation': 'My Station',
       'sendAlertsState': 'Send State Alert & Reminders',
       'sendAlertsDistrict': 'Send District Alert & Reminders',
       'sendReminderIO': 'Send Reminder to IO',
       'myCases': 'My Cases',
-      'switchStation': 'Switch Policestation',
+      'switchStation': 'Switch Police Station',
       'crimeAnalytics': 'Crime Analytics & Performance',
       'pendingTransfers': 'Pending Transfers',
       'pendingPiTransfers': 'Pending PI Transfers',
@@ -60,6 +61,7 @@ class MenuLocalizations {
     },
     'mr': {
       'adminPanel': 'प्रशासकीय पॅनेल',
+      'myStation': 'माझे पोलीस ठाणे',
       'sendAlertsState': 'राज्य चेतावणी आणि स्मरणपत्रे पाठवा',
       'sendAlertsDistrict': 'जिल्हा चेतावणी आणि स्मरणपत्रे पाठवा',
       'sendReminderIO': 'तपास अधिकाऱ्याला स्मरणपत्र पाठवा',
@@ -76,6 +78,7 @@ class MenuLocalizations {
     },
     'hi': {
       'adminPanel': 'प्रशासन पैनल',
+      'myStation': 'मेरा पुलिस थाना',
       'sendAlertsState': 'राज्य अलर्ट और अनुस्मारक भेजें',
       'sendAlertsDistrict': 'जिला अलर्ट और अनुस्मारक भेजें',
       'sendReminderIO': 'जांच अधिकारी को अनुस्मारक भेजें',

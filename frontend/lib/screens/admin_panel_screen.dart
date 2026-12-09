@@ -16,6 +16,7 @@ import 'pending_approvals_screen.dart';
 import 'state_admin_hierarchy_screen.dart';
 import 'division_admin_hierarchy_screen.dart';
 import 'district_admin_hierarchy_screen.dart';
+import 'my_station_screen.dart';
 import 'station_admin_panel_screen.dart';
 import 'state_audit_log_screen.dart';
 import 'division_audit_log_screen.dart';
@@ -87,6 +88,16 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       return const StationAdminPanelScreen();
     }
 
+    // Station officers and staff (role officer, PC to PSI, posted at a
+    // station) see only their own station's officers and staff.
+    if (!isStateAdmin &&
+        !isDivAdmin &&
+        !isDistrictAdmin &&
+        PoliceHierarchyHelper.isStationStaff(auth.roleId) &&
+        auth.stationName.trim().isNotEmpty) {
+      return const MyStationScreen();
+    }
+
     // A district or city admin creates Division Admins (sub-divisions of
     // their district or city) and Station Heads; a division admin creates
     // Station Heads for its own sub-division.
@@ -155,7 +166,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         color: const Color(0xFFD97706),
         badgeCount: _pendingCount,
         isLoadingBadge: _isLoadingPending,
-        stretch: isWide,
         onTap: () => openPage(
           const PendingApprovalsScreen(),
           afterPop: _fetchPendingCount,
@@ -167,7 +177,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         actionLabel: 'Create admin',
         icon: Icons.person_add_alt_1_rounded,
         color: AppColors.navyMid,
-        stretch: isWide,
         onTap: () => CreateSubAdminDialog.show(context),
       ),
       _buildCompactControlCard(
@@ -176,7 +185,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         actionLabel: 'Browse directory',
         icon: Icons.account_tree_rounded,
         color: const Color(0xFF0F766E),
-        stretch: isWide,
         onTap: () => openPage(
           isStateAdmin
               ? const StateAdminHierarchyScreen()
@@ -195,7 +203,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         actionLabel: 'Inspect logs',
         icon: Icons.manage_search_rounded,
         color: const Color(0xFF6D28D9),
-        stretch: isWide,
         onTap: () => openPage(
           isStateAdmin
               ? const StateAuditLogScreen()
@@ -272,12 +279,12 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       body: SingleChildScrollView(
         padding: EdgeInsets.symmetric(
           horizontal: isWide ? 24 : 14,
-          vertical: isWide ? 22 : 14,
+          vertical: isWide ? 18 : 12,
         ),
         physics: const BouncingScrollPhysics(),
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1080),
+            constraints: BoxConstraints(maxWidth: isWide ? 960 : 760),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -285,7 +292,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 Container(
                   padding: EdgeInsets.symmetric(
                     horizontal: isWide ? 20 : 14,
-                    vertical: isWide ? 18 : 14,
+                    vertical: isWide ? 15 : 12,
                   ),
                   decoration: BoxDecoration(
                     gradient: const LinearGradient(
@@ -401,10 +408,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 20),
+                SizedBox(height: isWide ? 16 : 12),
 
                 Padding(
-                  padding: const EdgeInsets.only(left: 2, bottom: 10),
+                  padding: const EdgeInsets.only(left: 2, bottom: 8),
                   child: Text(
                     'ADMINISTRATIVE TOOLS',
                     style: GoogleFonts.poppins(
@@ -416,33 +423,29 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   ),
                 ),
 
-                if (isWide)
-                  Column(
-                    children: [
-                      IntrinsicHeight(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(child: cards[0]),
-                            const SizedBox(width: 14),
-                            Expanded(child: cards[1]),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      IntrinsicHeight(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(child: cards[2]),
-                            const SizedBox(width: 14),
-                            Expanded(child: cards[3]),
-                          ],
-                        ),
-                      ),
-                    ],
-                  )
-                else
+                if (isWide) ...[
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(child: cards[0]),
+                        const SizedBox(width: 12),
+                        Expanded(child: cards[1]),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(child: cards[2]),
+                        const SizedBox(width: 12),
+                        Expanded(child: cards[3]),
+                      ],
+                    ),
+                  ),
+                ] else
                   Column(
                     children: [
                       for (var i = 0; i < cards.length; i++) ...[
@@ -468,7 +471,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     required VoidCallback onTap,
     int badgeCount = 0,
     bool isLoadingBadge = false,
-    bool stretch = false,
   }) {
     return Container(
       decoration: BoxDecoration(
@@ -491,99 +493,94 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           borderRadius: BorderRadius.circular(14),
           hoverColor: const Color(0xFFF8FAFC),
           child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 42,
-                      height: 42,
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(icon, color: color, size: 20),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.poppins(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.navyDark,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.poppins(
+                          fontSize: 11.5,
+                          color: const Color(0xFF64748B),
+                          height: 1.35,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                if (isLoadingBadge)
+                  const Padding(
+                    padding: EdgeInsets.only(right: 6),
+                    child: SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Color(0xFFD97706),
+                      ),
+                    ),
+                  )
+                else if (badgeCount > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
                       decoration: BoxDecoration(
-                        color: color.withValues(alpha: 0.10),
-                        borderRadius: BorderRadius.circular(11),
+                        color: const Color(0xFFFEF3C7),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: const Color(0xFFD97706).withValues(alpha: 0.3),
+                        ),
                       ),
-                      child: Icon(icon, color: color, size: 21),
+                      child: Text(
+                        '$badgeCount pending',
+                        style: GoogleFonts.poppins(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFFB45309),
+                        ),
+                      ),
                     ),
-                    const Spacer(),
-                    if (isLoadingBadge)
-                      const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Color(0xFFD97706),
-                        ),
-                      )
-                    else if (badgeCount > 0)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 9,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFEF3C7),
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color:
-                                const Color(0xFFD97706).withValues(alpha: 0.3),
-                          ),
-                        ),
-                        child: Text(
-                          '$badgeCount pending',
-                          style: GoogleFonts.poppins(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: const Color(0xFFB45309),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.poppins(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.navyDark,
                   ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  subtitle,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.poppins(
-                    fontSize: 12,
-                    color: const Color(0xFF64748B),
-                    height: 1.4,
+                Tooltip(
+                  message: actionLabel,
+                  child: const Icon(
+                    Icons.chevron_right_rounded,
+                    size: 20,
+                    color: Color(0xFF94A3B8),
                   ),
-                ),
-                if (stretch) const Spacer(),
-                const SizedBox(height: 12),
-                const Divider(height: 1, color: Color(0xFFF1F5F9)),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Text(
-                      actionLabel,
-                      style: GoogleFonts.poppins(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.navyMid,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    const Icon(
-                      Icons.arrow_forward_rounded,
-                      size: 14,
-                      color: AppColors.navyMid,
-                    ),
-                  ],
                 ),
               ],
             ),

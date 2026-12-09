@@ -4,8 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import '../modules/core/models/base_record.dart';
 import '../theme/app_theme.dart';
-import 'ad_record_detail_screen.dart';
-import 'module_record_detail_screen.dart';
+import '../widgets/view_case_card.dart';
 import '../utils/module_pdf_helper.dart';
 
 class ReportCaseListScreen extends StatelessWidget {
@@ -184,17 +183,7 @@ class ReportCaseListScreen extends StatelessWidget {
               children: [
                 _actionBtn(context, Icons.visibility_rounded, 'View',
                     AppColors.goldPrimary, () {
-                  Navigator.push(
-                      context,
-                      AppTheme.fadeSlideRoute(
-                        page: record.moduleKey == 'ad'
-                            ? AdRecordDetailScreen(
-                                record: record,
-                              )
-                            : ModuleRecordDetailScreen(
-                                record: record,
-                              ),
-                      ));
+                  openCaseDetail(context, record);
                 }),
                 Container(width: 1, height: 20, color: AppColors.lightBorder),
                 _actionBtn(context, Icons.picture_as_pdf_rounded, 'PDF',

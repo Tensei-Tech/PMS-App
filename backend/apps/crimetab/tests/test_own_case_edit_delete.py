@@ -1,6 +1,7 @@
 """
-Every role edits and deletes only the cases they created. The IO, colleagues
-and the station head can open the case but not change it.
+An officer edits and deletes only the cases they created; the IO and colleagues
+can open a case but not change it. The station head edits every case of the
+station, but deletes only their own.
 """
 import jwt
 
@@ -72,9 +73,9 @@ class OwnCaseEditDeleteTests(TestCase):
         self.assertEqual(response.status_code, 403)
         self.assertEqual(self._title(), 'OWNER CASE')
 
-    def test_station_head_cannot_edit_a_case_they_did_not_create(self):
-        self.assertEqual(self._edit(self.head, 'BY HEAD').status_code, 403)
-        self.assertEqual(self._title(), 'OWNER CASE')
+    def test_station_head_edits_a_case_they_did_not_create(self):
+        self.assertEqual(self._edit(self.head, 'BY HEAD').status_code, 200)
+        self.assertEqual(self._title(), 'BY HEAD')
 
     def test_other_station_sees_nothing(self):
         self.assertEqual(self._edit(self.outsider, 'X').status_code, 404)

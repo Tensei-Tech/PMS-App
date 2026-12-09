@@ -89,6 +89,12 @@ class _DynamicRepeatingGroupWidgetState
   int? _openItem;
   final GlobalKey _openItemKey = GlobalKey();
 
+  // With the filled Add button (Cheating: Victims) the user may delete the
+  // last card; it then stays deleted instead of a blank one coming back
+  bool _clearedByUser = false;
+  bool get _keepsCleared =>
+      _clearedByUser && widget.fieldDef.fieldConfig?['add_style'] == 'filled';
+
   @override
   void initState() {
     super.initState();
@@ -129,6 +135,7 @@ class _DynamicRepeatingGroupWidgetState
       _rows = [];
     }
     if (_rows.isEmpty &&
+        !_keepsCleared &&
         (widget.fieldDef.fieldKey.contains('accused') ||
             widget.fieldDef.fieldKey.contains('injured') ||
             widget.fieldDef.fieldKey.contains('deceased') ||
@@ -210,6 +217,7 @@ class _DynamicRepeatingGroupWidgetState
     if (index >= 0 && index < _rows.length) {
       setState(() {
         _rows.removeAt(index);
+        _clearedByUser = _rows.isEmpty;
         _openItem = null;
         // Rows after the removed one move up by one
         final shifted = <int>{
@@ -363,6 +371,22 @@ class _DynamicRepeatingGroupWidgetState
   Widget _buildStandardRepeatingGroup() {
     final canAdd = !widget.readOnly &&
         (widget.maxItems == null || _rows.length < widget.maxItems!);
+    final addText = widget.fieldDef.fieldKey.contains('accused')
+        ? 'Add Accused'
+        : widget.fieldDef.fieldKey.contains('victim')
+            ? 'Add Victim'
+            : widget.fieldDef.fieldKey.contains('injured')
+                ? 'Add Injured Person'
+                : widget.fieldDef.fieldKey.contains('deceased')
+                    ? 'Add Deceased Person'
+                    : widget.fieldDef.fieldKey.contains('damage')
+                        ? 'Add Damaged Property'
+                        : 'Add';
+    // field_config add_style "filled" (Cheating: Victims): a navy "+ Add"
+    // button on the right of the group's name
+    final filledAdd = widget.fieldDef.fieldConfig?['add_style'] == 'filled';
+    // field_config hide_label (Cheating: Victims): no heading over the cards
+    final hideLabel = widget.fieldDef.fieldConfig?['hide_label'] == true;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -371,33 +395,44 @@ class _DynamicRepeatingGroupWidgetState
         Row(
           children: [
             Flexible(
-              child: Text(
-                widget.fieldDef.fieldLabel,
-                style: GoogleFonts.poppins(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.navyDark,
-                ),
-              ),
+              fit: filledAdd ? FlexFit.tight : FlexFit.loose,
+              child: hideLabel
+                  ? const SizedBox.shrink()
+                  : Text(
+                      widget.fieldDef.fieldLabel,
+                      style: GoogleFonts.poppins(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.navyDark,
+                      ),
+                    ),
             ),
             if (canAdd) const SizedBox(width: 12),
-            if (canAdd)
+            if (canAdd && filledAdd)
+              FilledButton.icon(
+                onPressed: () => _addRow(),
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.navyMid,
+                  foregroundColor: Colors.white,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10)),
+                ),
+                icon: const Icon(Icons.add, size: 18),
+                label: Text(
+                  addText,
+                  style: GoogleFonts.poppins(
+                      fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+              )
+            else if (canAdd)
               TextButton.icon(
                 onPressed: () => _addRow(),
                 icon: const Icon(Icons.add_circle_outline,
                     size: 16, color: AppColors.navyMid),
                 label: Text(
-                  widget.fieldDef.fieldKey.contains('accused')
-                      ? 'Add Accused'
-                      : widget.fieldDef.fieldKey.contains('victim')
-                          ? 'Add Victim'
-                          : widget.fieldDef.fieldKey.contains('injured')
-                              ? 'Add Injured Person'
-                              : widget.fieldDef.fieldKey.contains('deceased')
-                                  ? 'Add Deceased Person'
-                                  : widget.fieldDef.fieldKey.contains('damage')
-                                      ? 'Add Damaged Property'
-                                      : 'Add',
+                  addText,
                   style: GoogleFonts.poppins(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
@@ -624,8 +659,14 @@ class _DynamicRepeatingGroupWidgetState
                     );
 
                 if (isWide && visibleChildren.length >= 2) {
-                  final colWidth =
-                      (constraints.maxWidth - 24) / visibleChildren.length;
+                  final n = visibleChildren.length;
+                  // field_config one_line (Cheating: Victims): every box on one
+                  // line, with the 12px gaps between them counted
+                  final oneLine =
+                      widget.fieldDef.fieldConfig?['one_line'] == true;
+                  final colWidth = oneLine
+                      ? (constraints.maxWidth - 12 * (n - 1)) / n
+                      : (constraints.maxWidth - 24) / n;
                   final items = <Widget>[];
                   for (final child in visibleChildren) {
                     final h = headingOf(child);

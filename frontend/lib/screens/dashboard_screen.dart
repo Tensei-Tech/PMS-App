@@ -111,6 +111,7 @@ import '../widgets/view_case_card.dart';
 import 'about_app_screen.dart';
 import 'absconded_hub_screen.dart';
 import 'admin_panel_screen.dart';
+import 'my_station_screen.dart';
 import 'analytics_performance_screen.dart';
 import 'app_settings_screen.dart';
 import 'common_form_screen.dart';
@@ -136,6 +137,28 @@ final Map<String, String> _dashboardTileSvgByLabel = {};
 /// module_key of every active dashboard tile, once dashboard_tiles has loaded
 /// (null before): the Add Case sheet offers only these.
 Set<String>? _activeTileKeys;
+
+String _normalizeTileSvg(String label, String icon) {
+  // Legacy backend seeds still point DAR/IRAD to dar.svg; upgrade the combined tile icon.
+  if (label.trim().toLowerCase() == 'dar/irad' &&
+      icon == 'assets/icons/dar.svg') {
+    return 'assets/icons/IRADDAR.svg';
+  }
+  return icon;
+}
+
+void _registerToolSvgPaths(ServiceData tool) {
+  final path = tool.assetPath;
+  if (path == null || !path.endsWith('.svg')) return;
+  CategoryIconHelper.registerSvgPath(tool.label, path);
+  if (tool.moduleKey != null &&
+      !(tool.moduleKey == 'dar' && path == 'assets/icons/IRADDAR.svg')) {
+    CategoryIconHelper.registerSvgPath(tool.moduleKey!, path);
+  }
+  if (tool.categoryCode != null) {
+    CategoryIconHelper.registerSvgPath(tool.categoryCode!, path);
+  }
+}
 
 String? _getDashboardSvgPath(String label) {
   final tileSvg = _dashboardTileSvgByLabel[label.toLowerCase()];
@@ -242,13 +265,29 @@ String? _getDashboardSvgPath(String label) {
     case 'repeatoffender':
       return 'assets/icons/repeatoffender.svg';
     case 'dar':
-    case 'darirad':
       return 'assets/icons/dar.svg';
+    case 'darirad':
+    case 'iraddar':
+      return 'assets/icons/IRADDAR.svg';
     case 'irad':
     case 'irda':
       return 'assets/icons/IRAD.svg';
     case 'itsso':
       return 'assets/icons/itsso.svg';
+    case 'nafis':
+    case 'nafisfingerprint':
+    case 'fingerprint':
+      return 'assets/icons/fingerprint.svg';
+    case 'elearning':
+    case 'e-learning':
+      return 'assets/icons/elearning.svg';
+    case 'hbt':
+    case 'housebreaking':
+    case 'housebreakingtheft':
+      return 'assets/icons/hbt.svg';
+    case 'riot':
+    case 'riots':
+      return 'assets/icons/riot.svg';
     case 'murderattempttomurder':
     case 'murder':
     case 'attempttomurder':
@@ -263,6 +302,10 @@ String? _getDashboardSvgPath(String label) {
     case 'chainsnatching':
     case 'snatching':
       return 'assets/icons/chain_snatching.svg';
+    case 'cheatingcbt':
+    case 'cheating':
+    case 'cbt':
+      return 'assets/icons/cheating.svg';
     default:
       if (clean.contains('passport')) return 'assets/icons/passport.svg';
       if (clean.contains('murder')) return 'assets/icons/murder.svg';
@@ -271,6 +314,9 @@ String? _getDashboardSvgPath(String label) {
       }
       if (clean.contains('snatch')) {
         return 'assets/icons/chain_snatching.svg';
+      }
+      if (clean.contains('cheating')) {
+        return 'assets/icons/cheating.svg';
       }
       return null;
   }
@@ -288,6 +334,7 @@ Widget _buildGridIcon(
         svgPath.contains('nc.svg') ||
         svgPath.contains('rti.svg') ||
         svgPath.contains('dar.svg') ||
+        svgPath.contains('IRADDAR.svg') ||
         svgPath.contains('mpda.svg') ||
         svgPath.contains('itsso.svg') ||
         svgPath.contains('IRAD.svg');
@@ -1591,29 +1638,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void _showLanguageSheet() {
     final activeLang = context.read<SettingsProvider>().locale.languageCode;
     final langs = [
-      ('English', 'Nagaland, Arunachal Pradesh, Meghalaya', 'en'),
-      (
-        'Hindi (हिंदी)',
-        'Uttar Pradesh, Bihar, Madhya Pradesh, Rajasthan, Haryana, Himachal, Jharkhand, Chhattisgarh, Uttarakhand',
-        'hi'
-      ),
-      ('Marathi (मराठी)', 'Maharashtra', 'mr'),
-      ('Gujarati (ગુજરાતી)', 'Gujarat', 'gu'),
-      ('Bengali (বাংলা)', 'West Bengal, Tripura', 'bn'),
-      ('Telugu (తెలుగు)', 'Andhra Pradesh, Telangana', 'te'),
-      ('Tamil (தமிழ்)', 'Tamil Nadu, Puducherry', 'ta'),
-      ('Kannada (ಕನ್ನಡ)', 'Karnataka', 'kn'),
-      ('Malayalam (മലയാളം)', 'Kerala, Lakshadweep', 'ml'),
-      ('Punjabi (ਪੰਜਾਬੀ)', 'Punjab', 'pa'),
+      ('English', 'en'),
+      ('Hindi (हिंदी)', 'hi'),
+      ('Marathi (मराठी)', 'mr'),
+      ('Gujarati (ગુજરાતી)', 'gu'),
+      ('Bengali (বাংলা)', 'bn'),
+      ('Telugu (తెలుగు)', 'te'),
+      ('Tamil (தமிழ்)', 'ta'),
+      ('Kannada (ಕನ್ನಡ)', 'kn'),
+      ('Malayalam (മലയാളം)', 'ml'),
+      ('Punjabi (ਪੰਜਾਬੀ)', 'pa'),
     ];
 
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
+      constraints: const BoxConstraints(maxWidth: 560),
       builder: (_) => Container(
         constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(context).size.height * 0.7,
+          maxHeight: MediaQuery.of(context).size.height * 0.72,
         ),
         decoration: const BoxDecoration(
           color: Colors.white,
@@ -1622,85 +1666,119 @@ class _DashboardScreenState extends State<DashboardScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             Container(
                 width: 40,
                 height: 4,
                 decoration: BoxDecoration(
-                    color: Colors.grey.shade300,
+                    color: const Color(0xFFE2E8F0),
                     borderRadius: BorderRadius.circular(2))),
             Padding(
-              padding: const EdgeInsets.all(20),
+              padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
               child: Row(children: [
                 Container(
-                  padding: const EdgeInsets.all(8),
+                  width: 40,
+                  height: 40,
                   decoration: BoxDecoration(
-                      color: AppColors.infoBlue.withValues(alpha: 0.12),
-                      shape: BoxShape.circle),
+                      color: AppColors.navyMid.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(12)),
                   child: const Icon(Icons.language_rounded,
-                      color: AppColors.infoBlue, size: 20),
+                      color: AppColors.navyMid, size: 20),
                 ),
                 const SizedBox(width: 12),
-                Text(
-                  TranslationHelper.translate(context, 'Select Language'),
-                  style: GoogleFonts.poppins(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.navyDark),
+                Expanded(
+                  child: Text(
+                    TranslationHelper.translate(context, 'Select Language'),
+                    style: GoogleFonts.poppins(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.navyDark),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Close',
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(
+                    Icons.close_rounded,
+                    color: AppColors.lightSubText,
+                    size: 20,
+                  ),
                 ),
               ]),
             ),
-            const Divider(height: 1),
+            const Divider(height: 1, color: Color(0xFFE2E8F0)),
             Expanded(
               child: ListView.builder(
-                padding: const EdgeInsets.only(bottom: 16),
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
                 itemCount: langs.length,
                 itemBuilder: (ctx, i) {
                   final l = langs[i];
-                  final isSelected = activeLang == l.$3;
-                  return Material(
-                    color: Colors.transparent,
-                    child: ListTile(
-                      contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 20, vertical: 2),
-                      title: Text(
-                        l.$1,
-                        style: GoogleFonts.poppins(
-                          fontSize: 15,
-                          fontWeight:
-                              isSelected ? FontWeight.w700 : FontWeight.w500,
-                          color: isSelected
-                              ? AppColors.infoBlue
-                              : AppColors.navyDark,
+                  final isSelected = activeLang == l.$2;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Material(
+                      color: isSelected
+                          ? AppColors.navyMid.withValues(alpha: 0.06)
+                          : Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () {
+                          context.read<SettingsProvider>().setLanguage(l.$2);
+                          Navigator.pop(context);
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                            content: Text(
+                              'Language set to ${l.$1}',
+                              style: GoogleFonts.poppins(color: Colors.white),
+                            ),
+                            backgroundColor: AppColors.navyMid,
+                            behavior: SnackBarBehavior.floating,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ));
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 11),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: isSelected
+                                  ? AppColors.navyMid.withValues(alpha: 0.35)
+                                  : const Color(0xFFE2E8F0),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  l.$1,
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 14,
+                                    fontWeight: isSelected
+                                        ? FontWeight.w700
+                                        : FontWeight.w600,
+                                    color: isSelected
+                                        ? AppColors.navyMid
+                                        : AppColors.navyDark,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Icon(
+                                isSelected
+                                    ? Icons.check_circle_rounded
+                                    : Icons.chevron_right_rounded,
+                                color: isSelected
+                                    ? AppColors.navyMid
+                                    : AppColors.lightSubText,
+                                size: 20,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                      subtitle: Text(
-                        l.$2,
-                        style: GoogleFonts.poppins(
-                          fontSize: 11,
-                          color: AppColors.lightSubText,
-                        ),
-                      ),
-                      trailing: isSelected
-                          ? const Icon(Icons.check_circle_rounded,
-                              color: AppColors.infoBlue, size: 22)
-                          : const Icon(Icons.chevron_right_rounded,
-                              color: AppColors.goldPrimary, size: 22),
-                      onTap: () {
-                        context.read<SettingsProvider>().setLanguage(l.$3);
-                        Navigator.pop(context);
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                          content: Text(
-                            'Language set to ${l.$1}',
-                            style: GoogleFonts.poppins(color: Colors.white),
-                          ),
-                          backgroundColor: AppColors.infoBlue,
-                          behavior: SnackBarBehavior.floating,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(AppRadius.md),
-                          ),
-                        ));
-                      },
                     ),
                   );
                 },
@@ -1776,7 +1854,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 physics: const BouncingScrollPhysics(),
                 children: [
                   // ── ROLE-BASED UNIFIED ADMIN PANEL ──
-                  if (PoliceHierarchyHelper.hasAdminAuthority(
+                  // Station staff get "My Station" (their station's officers
+                  // and staff); admins and station heads get "Admin Panel".
+                  if (PoliceHierarchyHelper.seesMyStation(
+                      auth.designation, auth.roleId, auth.stationName)) ...[
+                    _drawerItem(
+                      Icons.local_police_rounded,
+                      MenuLocalizations.get(lang, 'myStation'),
+                      () => Navigator.push(
+                        context,
+                        AppTheme.fadeSlideRoute(page: const MyStationScreen()),
+                      ),
+                    ),
+                  ] else if (PoliceHierarchyHelper.hasAdminAuthority(
                       auth.designation, auth.roleId)) ...[
                     _drawerItem(
                       Icons.admin_panel_settings_rounded,
@@ -1789,10 +1879,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ),
                     ),
                   ],
-                  if (PoliceHierarchyHelper.canSendAlerts(
-                          auth.designation, auth.roleId) ||
-                      PoliceHierarchyHelper.canSendReminders(
-                          auth.designation, auth.roleId)) ...[
+                  // Crime Analytics sits right after the Admin Panel, for
+                  // everyone: station staff see their own station's figures
+                  // (the server sends only those cases).
+                  _drawerItem(
+                    Icons.analytics_rounded,
+                    MenuLocalizations.get(lang, 'crimeAnalytics'),
+                    () => Navigator.push(
+                      context,
+                      AppTheme.fadeSlideRoute(
+                        page: const AnalyticsPerformanceScreen(),
+                      ),
+                    ),
+                  ),
+                  // Station staff (role officer) never send alerts or
+                  // reminders, whatever their rank says.
+                  if (!PoliceHierarchyHelper.isStationStaff(auth.roleId) &&
+                      (PoliceHierarchyHelper.canSendAlerts(
+                              auth.designation, auth.roleId) ||
+                          PoliceHierarchyHelper.canSendReminders(
+                              auth.designation, auth.roleId))) ...[
                     _drawerItem(
                       Icons.campaign_rounded,
                       PoliceHierarchyHelper.isStateSuperAdmin(
@@ -1875,21 +1981,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                     const Divider(height: 1),
                   ],
-                  if (SeniorOfficerRoles.canSwitchLocation(auth.designation) ||
-                      auth.isSupervisor ||
-                      auth.isAdmin) ...[
-                    _drawerItem(
-                      Icons.analytics_rounded,
-                      MenuLocalizations.get(lang, 'crimeAnalytics'),
-                      () => Navigator.push(
-                        context,
-                        AppTheme.fadeSlideRoute(
-                          page: const AnalyticsPerformanceScreen(),
-                        ),
-                      ),
-                    ),
-                    const Divider(height: 1),
-                  ],
                   if (TransferRequestRoles.canApproveTransfers(
                       auth.designation)) ...[
                     _drawerItem(
@@ -1905,8 +1996,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ),
                     ),
                   ],
-                  if (MediaQuery.of(context).size.width <
-                      Breakpoints.tablet) ...[
+                  // My Cases: on phones for everyone, and on every screen
+                  // for the station head and staff (anyone at a station).
+                  if (MediaQuery.of(context).size.width < Breakpoints.tablet ||
+                      auth.stationName.trim().isNotEmpty) ...[
                     _drawerItem(
                       Icons.folder_shared_outlined,
                       MenuLocalizations.get(lang, 'myCases'),
@@ -2097,6 +2190,9 @@ class _HomeTab extends StatefulWidget {
 
 class _HomeTabState extends State<_HomeTab> {
   List<ModuleRecord> _recentRecords = [];
+  bool _isLoadingRecent = false;
+  bool _recentLoadFailed = false;
+  int _recentLoadEpoch = 0;
   late final List<StreamSubscription> _caseChangeSubs;
   bool _isTileListView = false;
 
@@ -2269,9 +2365,11 @@ class _HomeTabState extends State<_HomeTab> {
         };
         _dashboardTileSvgByLabel.clear();
         for (final t in tiles) {
-          final icon = t['icon']?.toString() ?? '';
-          if (t['icon_type'] == 'asset' && icon.endsWith('.svg')) {
+          final rawIcon = t['icon']?.toString() ?? '';
+          if (t['icon_type'] == 'asset' && rawIcon.endsWith('.svg')) {
             final label = (t['label']?.toString() ?? '').replaceAll('\n', ' ');
+            final icon = _normalizeTileSvg(label, rawIcon);
+            t['icon'] = icon;
             _dashboardTileSvgByLabel[label.toLowerCase()] = icon;
           }
         }
@@ -2281,17 +2379,7 @@ class _HomeTabState extends State<_HomeTab> {
             .map((t) => ServiceData.fromJson({...t}..remove('id')))
             .toList();
         for (final tool in tileTools) {
-          if (tool.assetPath != null && tool.assetPath!.endsWith('.svg')) {
-            CategoryIconHelper.registerSvgPath(tool.label, tool.assetPath!);
-            if (tool.moduleKey != null) {
-              CategoryIconHelper.registerSvgPath(
-                  tool.moduleKey!, tool.assetPath!);
-            }
-            if (tool.categoryCode != null) {
-              CategoryIconHelper.registerSvgPath(
-                  tool.categoryCode!, tool.assetPath!);
-            }
-          }
+          _registerToolSvgPaths(tool);
         }
         if (mounted) {
           setState(() {
@@ -2305,7 +2393,14 @@ class _HomeTabState extends State<_HomeTab> {
       final toolsData = await CaseService().fetchDashboardTools();
       if (toolsData.isNotEmpty) {
         final dynamicTools = toolsData
-            .map((t) => ServiceData.fromJson(t))
+            .map((t) {
+              final icon = t['icon']?.toString() ?? '';
+              final label =
+                  (t['label']?.toString() ?? '').replaceAll('\n', ' ');
+              final norm = _normalizeTileSvg(label, icon);
+              return ServiceData.fromJson(
+                  norm == icon ? t : {...t, 'icon': norm});
+            })
             .where((t) => t.isActive)
             // Licence lives as a tab inside the Passport/PVR/Licence tile, so
             // it never gets a separate dashboard tile of its own.
@@ -2313,17 +2408,7 @@ class _HomeTabState extends State<_HomeTab> {
             .toList();
         if (dynamicTools.isNotEmpty) {
           for (final tool in dynamicTools) {
-            if (tool.assetPath != null && tool.assetPath!.endsWith('.svg')) {
-              CategoryIconHelper.registerSvgPath(tool.label, tool.assetPath!);
-              if (tool.moduleKey != null) {
-                CategoryIconHelper.registerSvgPath(
-                    tool.moduleKey!, tool.assetPath!);
-              }
-              if (tool.categoryCode != null) {
-                CategoryIconHelper.registerSvgPath(
-                    tool.categoryCode!, tool.assetPath!);
-              }
-            }
+            _registerToolSvgPaths(tool);
           }
           if (mounted) {
             setState(() {
@@ -2380,7 +2465,9 @@ class _HomeTabState extends State<_HomeTab> {
     _clearSearchStateOnStationSwitch();
     _subscribedStationName = activeStation;
     _ensureFreshCaches(widget.auth);
+    _recentLoadEpoch++;
     _recentRecords = [];
+    _recentLoadFailed = false;
     _loadRecentCases();
   }
 
@@ -2573,21 +2660,50 @@ class _HomeTabState extends State<_HomeTab> {
     return results;
   }
 
-  Future<void> _loadRecentCases() async {
+  Future<void> _loadRecentCases({int attempt = 1}) async {
+    final epoch = _recentLoadEpoch;
     final station = widget.auth.stationName;
+    if (attempt == 1 && mounted) {
+      setState(() {
+        _isLoadingRecent = _recentRecords.isEmpty;
+        _recentLoadFailed = false;
+      });
+    }
     final records =
         await CaseService().fetchRecentCases(station.isEmpty ? 'ALL' : station);
-    // Not loaded: keep what is shown. The officer may also have switched
-    // station while this was loading
-    if (!mounted || records == null || station != widget.auth.stationName) {
+    // Discard stale responses if the officer switched station while loading.
+    if (!mounted ||
+        epoch != _recentLoadEpoch ||
+        station != widget.auth.stationName) {
+      return;
+    }
+    if (records == null) {
+      if (attempt < 3) {
+        await Future.delayed(Duration(seconds: attempt * 2));
+        if (!mounted ||
+            epoch != _recentLoadEpoch ||
+            station != widget.auth.stationName) {
+          return;
+        }
+        return _loadRecentCases(attempt: attempt + 1);
+      }
+      setState(() {
+        _isLoadingRecent = false;
+        _recentLoadFailed = _recentRecords.isEmpty;
+      });
       return;
     }
     final visible = CaseVisibility.filterRecords(
       records,
       uid: widget.auth.uid,
+      officerName: widget.auth.displayName,
       mode: CaseVisibility.resolveFor(widget.auth),
     );
-    setState(() => _recentRecords = visible.take(40).toList());
+    setState(() {
+      _recentRecords = visible.take(40).toList();
+      _isLoadingRecent = false;
+      _recentLoadFailed = false;
+    });
   }
 
   @override
@@ -2692,7 +2808,20 @@ class _HomeTabState extends State<_HomeTab> {
             sliver: SliverToBoxAdapter(
               child: Column(
                 children: [
-                  _sectionHeader('Recent Cases', 'Latest record'),
+                  _sectionHeader(
+                    'Recent Cases',
+                    'Latest record',
+                    trailing: IconButton(
+                      tooltip: 'Refresh Recent Cases',
+                      onPressed:
+                          _isLoadingRecent ? null : () => _loadRecentCases(),
+                      icon: const Icon(
+                        Icons.refresh_rounded,
+                        size: 18,
+                        color: AppColors.navyMid,
+                      ),
+                    ),
+                  ),
                   const SizedBox(height: AppSpacing.md),
                   if (shownCases.isEmpty)
                     _buildNoRecentCases()
@@ -4284,7 +4413,7 @@ class _HomeTabState extends State<_HomeTab> {
   }
 
   Widget _sectionHeader(String title, String subtitle,
-      {VoidCallback? onViewAll}) {
+      {VoidCallback? onViewAll, Widget? trailing}) {
     return GestureDetector(
       onTap: onViewAll,
       child: Row(
@@ -4303,6 +4432,7 @@ class _HomeTabState extends State<_HomeTab> {
             ],
           ),
           const Spacer(),
+          if (trailing != null) trailing,
           if (onViewAll != null)
             const Icon(Icons.arrow_forward_ios_rounded,
                 size: 18, color: AppColors.navyMid),
@@ -4359,6 +4489,59 @@ class _HomeTabState extends State<_HomeTab> {
   }
 
   Widget _buildNoRecentCases() {
+    if (_isLoadingRecent) {
+      return Container(
+        padding: const EdgeInsets.symmetric(vertical: 36),
+        width: double.infinity,
+        child: Column(
+          children: [
+            const SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.5,
+                color: AppColors.navyMid,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text('Loading recent cases...',
+                style: GoogleFonts.poppins(
+                    fontSize: 13, color: AppColors.lightSubText)),
+          ],
+        ),
+      );
+    }
+
+    if (_recentLoadFailed) {
+      return Container(
+        padding: const EdgeInsets.symmetric(vertical: 32),
+        width: double.infinity,
+        child: Column(
+          children: [
+            Icon(Icons.cloud_off_rounded,
+                size: 40, color: AppColors.lightSubText.withValues(alpha: 0.6)),
+            const SizedBox(height: 12),
+            Text('Could not load recent cases',
+                style: GoogleFonts.poppins(
+                    fontSize: 14, color: AppColors.lightSubText)),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: () => _loadRecentCases(),
+              icon: const Icon(Icons.refresh_rounded, size: 17),
+              label: Text('Retry',
+                  style: GoogleFonts.poppins(
+                      fontSize: 13, fontWeight: FontWeight.w600)),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.navyDark,
+                side: const BorderSide(color: AppColors.navyDark),
+                shape: const StadiumBorder(),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 40),
       width: double.infinity,

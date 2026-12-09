@@ -101,13 +101,40 @@ class PoliceRbacHelper {
         tier == PoliceRoleTier.superAdmin;
   }
 
-  /// CORE RULE, for every role (officer up to admin): a case can be edited
-  /// or deleted only by the officer who created it. Everyone else who can
-  /// see the case gets it read-only, with no Edit or Delete button.
-  static bool canEditRecord(ModuleRecord record, AuthProvider auth) =>
-      isCreatedBy(record.createdBy, auth);
+  /// Roles that head a police station (as the backend's STATION_ROLES). The
+  /// role makes the head, whatever their rank: PI, API or PSI.
+  static const stationHeadRoles = {
+    'station_head',
+    'station_admin',
+    'pi',
+    'sho'
+  };
 
-  /// Same rule as [canEditRecord]: only the creator deletes a case.
+  /// Whether [auth] heads [stationName]: a station-head role, posted there
+  /// (own station or an additional one). A blank [stationName] counts as
+  /// theirs: the lists a head sees are already only their station's.
+  static bool isStationHeadOf(String? stationName, AuthProvider auth) {
+    if (!stationHeadRoles.contains(auth.roleId.trim().toLowerCase())) {
+      return false;
+    }
+    final station = (stationName ?? '').trim().toLowerCase();
+    if (station.isEmpty) return true;
+    return [auth.stationName, ...auth.additionalStations]
+        .any((s) => s.trim().toLowerCase() == station);
+  }
+
+  /// CORE RULE: the station head edits every record of their station; every
+  /// other officer (PSI, ASI, HC, NPC, PC, ... and admins above the station)
+  /// sees the station's records but edits only the ones they created.
+  static bool canEditRecord(ModuleRecord record, AuthProvider auth) =>
+      canEdit(record.createdBy, record.stationName, auth);
+
+  /// [canEditRecord] for screens that hold a record as a map.
+  static bool canEdit(
+          String? createdBy, String? stationName, AuthProvider auth) =>
+      isCreatedBy(createdBy, auth) || isStationHeadOf(stationName, auth);
+
+  /// Only the creator deletes a record (the station head too).
   static bool canDeleteRecord(ModuleRecord record, AuthProvider auth) =>
       isCreatedBy(record.createdBy, auth);
 

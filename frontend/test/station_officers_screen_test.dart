@@ -1,4 +1,4 @@
-// Station Command Panel -> Station Officers: the officers the Station Head
+// Station Command Panel -> All officers and staff: the officers the Station Head
 // created are listed with their status, the chips filter them, Approve
 // makes a pending officer Active, and the panel shows the card with a count.
 import 'dart:convert';
@@ -118,14 +118,50 @@ void main() {
         findsOneWidget);
   });
 
-  testWidgets('panel has a Station Officers card with the count that opens it',
+  testWidgets(
+      'panel has an All officers and staff card with the count that opens it',
       (tester) async {
     await pump(tester, const StationAdminPanelScreen());
-    expect(find.text('Station Officers'), findsOneWidget);
+    expect(find.text('All officers and staff'), findsOneWidget);
     expect(find.text('2'), findsOneWidget);
-    await tester.tap(find.text('Station Officers'));
+    await tester.tap(find.text('All officers and staff'));
     await tester.pumpAndSettle();
     expect(find.byType(StationOfficersScreen), findsOneWidget);
     expect(find.text('Officers (2)'), findsOneWidget);
+  });
+
+  testWidgets('panel cards: create, approvals, officers and staff, audit',
+      (tester) async {
+    await pump(tester, const StationAdminPanelScreen());
+    final titles = [
+      'Create Officers',
+      'Approval pending',
+      'All officers and staff',
+      'Station Audit Trail & Logs',
+    ];
+    final tops = [for (final t in titles) tester.getTopLeft(find.text(t))];
+    // Wide: create | approvals on top, officers | audit below
+    final wide = tops[0].dy == tops[1].dy;
+    if (wide) {
+      expect(tops[0].dx, lessThan(tops[1].dx));
+      expect(tops[2].dy, greaterThan(tops[0].dy));
+      expect(tops[2].dy, tops[3].dy);
+      expect(tops[2].dx, lessThan(tops[3].dx));
+    } else {
+      for (var i = 1; i < tops.length; i++) {
+        expect(tops[i].dy, greaterThan(tops[i - 1].dy));
+      }
+    }
+    expect(find.textContaining('Add officers and staff to'), findsOneWidget);
+    expect(
+        find.textContaining(
+            'pending registration requests for officers and staff in'),
+        findsOneWidget);
+    expect(find.textContaining('View the officers and staff you created in'),
+        findsOneWidget);
+    expect(find.textContaining('officer and staff activity inside'),
+        findsOneWidget);
+    expect(find.text('Station Officers'), findsNothing);
+    expect(find.text('Station Staff Approvals (Pending)'), findsNothing);
   });
 }

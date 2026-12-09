@@ -64,9 +64,11 @@ class RTIHubScreen extends StatefulWidget {
 
 class _RTIHubScreenState extends State<RTIHubScreen>
     with SingleTickerProviderStateMixin {
-  /// Edit shows only on records the signed-in officer created.
-  bool _isOwn(Map<String, dynamic> item) => PoliceRbacHelper.isCreatedBy(
+  /// Edit shows on records the signed-in officer created, and on every
+  /// record of their station for its station head.
+  bool _canEdit(Map<String, dynamic> item) => PoliceRbacHelper.canEdit(
         item['created_by']?.toString(),
+        item['station_name']?.toString(),
         Provider.of<AuthProvider>(context, listen: false),
       );
 
@@ -1005,7 +1007,7 @@ class _RTIHubScreenState extends State<RTIHubScreen>
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: GoogleFonts.poppins(
-                  fontSize: 9.5,
+                  fontSize: 10.0,
                   fontWeight: FontWeight.w500,
                   color: const Color(0xFF64748B),
                   height: 1.1,
@@ -1161,7 +1163,7 @@ class _RTIHubScreenState extends State<RTIHubScreen>
             ),
             const SizedBox(width: 6),
           ],
-          if (_isOwn(item))
+          if (_canEdit(item))
             _buildLabeledActionButton(
               context: context,
               icon: Icons.edit_outlined,

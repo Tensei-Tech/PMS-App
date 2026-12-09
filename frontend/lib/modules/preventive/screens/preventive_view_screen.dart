@@ -367,7 +367,7 @@ class PreventiveViewDocumentView extends StatelessWidget {
             children: [
               Text(
                 _tx('view_risk_flag'),
-                style: GoogleFonts.inter(
+                style: GoogleFonts.poppins(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
                   color: _kSec,
@@ -383,7 +383,7 @@ class PreventiveViewDocumentView extends StatelessWidget {
                 ),
                 child: Text(
                   riskFlag,
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.poppins(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
                     color: riskText,
@@ -399,7 +399,7 @@ class PreventiveViewDocumentView extends StatelessWidget {
             children: [
               Text(
                 _tx('view_action_status'),
-                style: GoogleFonts.inter(
+                style: GoogleFonts.poppins(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
                   color: _kSec,
@@ -415,7 +415,7 @@ class PreventiveViewDocumentView extends StatelessWidget {
                 ),
                 child: Text(
                   actionStatus,
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.poppins(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
                     color: actionText,
@@ -436,7 +436,7 @@ class PreventiveViewDocumentView extends StatelessWidget {
       children: [
         Text(
           _tx('view_applied_sections'),
-          style: GoogleFonts.inter(
+          style: GoogleFonts.poppins(
             fontSize: 11,
             fontWeight: FontWeight.w600,
             color: _kSec,
@@ -456,7 +456,7 @@ class PreventiveViewDocumentView extends StatelessWidget {
               ),
               child: Text(
                 '$act $sec',
-                style: GoogleFonts.inter(
+                style: GoogleFonts.poppins(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
                   color: _kTeal,
@@ -504,7 +504,7 @@ class PreventiveViewDocumentView extends StatelessWidget {
                 ),
                 child: Text(
                   _tx('view_accused_n', {'n': '$index'}),
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.poppins(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                     color: Colors.white,
@@ -515,7 +515,7 @@ class PreventiveViewDocumentView extends StatelessWidget {
               Expanded(
                 child: Text(
                   name,
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.poppins(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
                     color: _kDark,
@@ -535,7 +535,7 @@ class PreventiveViewDocumentView extends StatelessWidget {
                   children: [
                     Text(
                       _tx('view_action'),
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.poppins(
                         fontSize: 11,
                         color: _kSec,
                         fontWeight: FontWeight.w500,
@@ -556,7 +556,7 @@ class PreventiveViewDocumentView extends StatelessWidget {
                       ),
                       child: Text(
                         actionType,
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.poppins(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
                           color: (isArrested || isNotice) ? _kTeal : _kSec,
@@ -575,7 +575,7 @@ class PreventiveViewDocumentView extends StatelessWidget {
                   children: [
                     Text(
                       _tx('view_bond_yn'),
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.poppins(
                         fontSize: 11,
                         color: _kSec,
                         fontWeight: FontWeight.w500,
@@ -596,7 +596,7 @@ class PreventiveViewDocumentView extends StatelessWidget {
                       ),
                       child: Text(
                         _tx('view_bond_taken', {'value': bondTaken}),
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.poppins(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
                           color: isBondYes ? _kTeal : _kSec,
@@ -612,7 +612,7 @@ class PreventiveViewDocumentView extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               _tx('view_bond_details', {'value': bondDetails}),
-              style: GoogleFonts.inter(
+              style: GoogleFonts.poppins(
                 fontSize: 11,
                 color: _kDark,
                 fontWeight: FontWeight.w500,
@@ -668,7 +668,7 @@ class PreventiveViewDocumentView extends StatelessWidget {
                       children: [
                         TextSpan(
                           text: title,
-                          style: GoogleFonts.inter(
+                          style: GoogleFonts.poppins(
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
                             color: _kDark,
@@ -676,7 +676,7 @@ class PreventiveViewDocumentView extends StatelessWidget {
                         ),
                         TextSpan(
                           text: '  ·  $marathiTitle',
-                          style: GoogleFonts.inter(
+                          style: GoogleFonts.poppins(
                             fontSize: 11,
                             fontWeight: FontWeight.w500,
                             color: _kSec,
@@ -738,7 +738,7 @@ class PreventiveViewDocumentView extends StatelessWidget {
         children: [
           Text(
             data.label,
-            style: GoogleFonts.inter(
+            style: GoogleFonts.poppins(
               fontSize: 11,
               fontWeight: FontWeight.w600,
               color: _kSec,
@@ -754,7 +754,7 @@ class PreventiveViewDocumentView extends StatelessWidget {
             ),
             child: Text(
               data.value,
-              style: GoogleFonts.inter(
+              style: GoogleFonts.poppins(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
                 color: _kTeal,
@@ -770,7 +770,7 @@ class PreventiveViewDocumentView extends StatelessWidget {
         children: [
           Text(
             data.label,
-            style: GoogleFonts.inter(
+            style: GoogleFonts.poppins(
               fontSize: 11,
               fontWeight: FontWeight.w600,
               color: _kSec,
@@ -786,7 +786,7 @@ class PreventiveViewDocumentView extends StatelessWidget {
             ),
             child: Text(
               data.value,
-              style: GoogleFonts.inter(
+              style: GoogleFonts.poppins(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
                 color: _kTeal,
@@ -805,7 +805,7 @@ class PreventiveViewDocumentView extends StatelessWidget {
       children: [
         Text(
           label,
-          style: GoogleFonts.inter(
+          style: GoogleFonts.poppins(
             fontSize: 11,
             fontWeight: FontWeight.w600,
             color: _kSec,
@@ -814,7 +814,7 @@ class PreventiveViewDocumentView extends StatelessWidget {
         const SizedBox(height: 3),
         Text(
           value,
-          style: GoogleFonts.inter(
+          style: GoogleFonts.poppins(
             fontSize: 13,
             fontWeight: isBold ? FontWeight.w700 : FontWeight.w500,
             color: _kDark,

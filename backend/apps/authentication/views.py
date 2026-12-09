@@ -201,6 +201,8 @@ class RegisterView(views.APIView):
             badge_number = data.get('badge_number', '')
             designation = data.get('designation', '')
             phone = data.get('phone', '').strip()
+            gender = (data.get('gender') or '').strip() or None
+            personal_email = (data.get('personal_email') or '').strip().lower()
 
             if not email or not password:
                 return Response({'error': 'Email and password are required.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -339,8 +341,8 @@ class RegisterView(views.APIView):
                                     status=status.HTTP_403_FORBIDDEN)
 
             # A Station Head creates officers for their own station (Create
-            # Officers): ASI / WASI, HC / WHC, NPC / WNPC, PC / WPC, and also API
-            # and PSI when the Station Head is a PI. They approve them on that
+            # Officers): only the ranks below the head's own (a PI gets API, PSI
+            # and the four pairs, an API gets PSI and the pairs). They approve them on that
             # page, so these accounts skip Pending Approvals.
             station_created = role_id == 'officer' and caller_lvl == STATION
             if station_created:
@@ -444,6 +446,8 @@ class RegisterView(views.APIView):
                 badge_number=badge_number,
                 designation=designation,
                 phone=phone,
+                gender=gender,
+                personal_email=personal_email,
                 station_name=station_name,
                 station_id=station_id,
                 division_name=division_name,
@@ -494,6 +498,8 @@ class RegisterView(views.APIView):
                         badge_number=badge_number,
                         designation=designation,
                         phone=phone,
+                        gender=gender,
+                        personal_email=personal_email,
                         station_name=station_name,
                         station_id=station_id,
                         division_name=division_name,
@@ -800,8 +806,240 @@ class StationCreatedOfficersView(views.APIView):
                 continue
             data.append({'uid': off.uid, 'name': off.name or '', 'designation': off.designation or '',
                          'badge_number': off.badge_number or '', 'phone': off.phone or '',
-                         'email': off.email or '', 'account_status': off.account_status or ''})
+                         'email': off.email or '', 'personal_email': off.personal_email or '',
+                         'account_status': off.account_status or '',
+                         # Where they serve and their role, for the officer details dialog
+                         'role_id': off.role_id or 'officer', 'station_name': off.station_name or '',
+                         'district': off.district or '',
+                         'division_name': off.division_name or off.zone or ''})
         return Response(data, status=status.HTTP_200_OK)
+
+
+class MyStationStaffView(views.APIView):
+    """
+    GET /api/auth/my-station/staff/: the active officers and staff of the
+    logged-in person's own (main) station, for the My Station page. Every
+    station officer may read it; it never lists another station.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        from django.db.models.functions import Lower, Trim
+        from apps.authentication.approval_scope import STATION_ROLES
+        station = (getattr(request.user, 'station_name', '') or '').strip()
+        if not station:
+            return Response({'station_name': '', 'people': []}, status=status.HTTP_200_OK)
+        rows = (OfficerProfile.objects.annotate(st=Lower(Trim('station_name')))
+                .filter(st=station.lower(), account_status='active')
+                .exclude(name__isnull=True).exclude(name='')
+                .order_by('name')
+                .values('uid', 'name', 'designation', 'role_id'))
+        people = [{'uid': r['uid'], 'name': r['name'], 'designation': r['designation'] or '',
+                   'is_station_head': (r['role_id'] or '').strip().lower() in STATION_ROLES}
+                  for r in rows]
+        return Response({'station_name': station, 'people': people}, status=status.HTTP_200_OK)
+
+
+# What a Station Head may set an officer's role to from Officer Details: only
+# roles below their own (station_head / station_admin are their own level).
+STATION_OFFICER_ROLES = ('officer',)
+
+
+def _same_station(a, b):
+    return (a or '').strip().lower() == (b or '').strip().lower() != ''
+
+
+def _forget_cached_login(request, uid):
+    """Drop the cached profile so the next request sees the change at once."""
+    schema = getattr(request, 'state_schema', None) or get_active_tenant_schema(request)
+    cache.delete(f"auth_officer_profile_{schema}_{uid}")
+
+
+def _save_officer(officer, fields):
+    """Save the changed fields in the state schema and in the public mirror."""
+    from apps.core.tenancy import TenantContext
+    officer.save(update_fields=list(fields) + ['updated_at'])
+    try:
+        with transaction.atomic(), TenantContext('public'):
+            mirror = OfficerProfile.objects.filter(uid=officer.uid).first()
+            if mirror is not None:
+                for f in fields:
+                    setattr(mirror, f, getattr(officer, f))
+                mirror.save(update_fields=list(fields) + ['updated_at'])
+    except Exception as e:
+        logger.warning(f"[StationOfficerManage] Public mirror not updated for {officer.uid}: {e}")
+
+
+class _StationOfficerActionView(views.APIView):
+    """
+    Base for the Station Head's actions on Officer Details. Only the officer's
+    own Station Head (station level, same station) may act, only on an
+    officer below their level, and never on themselves.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def officer_or_error(self, request, uid):
+        caller = request.user
+        if caller_level(caller) != STATION:
+            return None, Response({'error': 'Only a Station Head can do this.'}, status=status.HTTP_403_FORBIDDEN)
+        officer = OfficerProfile.objects.filter(uid=uid).first()
+        if officer is None:
+            return None, Response({'error': 'Officer not found.'}, status=status.HTTP_404_NOT_FOUND)
+        if (officer.uid == getattr(caller, 'uid', None) or role_level(officer.role_id) >= STATION
+                or not _same_station(officer.station_name, getattr(caller, 'station_name', ''))):
+            return None, Response({'error': 'You can only manage officers of your own station.'},
+                                  status=status.HTTP_403_FORBIDDEN)
+        return officer, None
+
+
+class StationOfficerEditView(_StationOfficerActionView):
+    """
+    PATCH /api/auth/officers/<uid>/: change only the mobile number, personal
+    email, role and rank. Anything else sent is ignored.
+    """
+
+    def patch(self, request, uid):
+        from apps.public_master.designation_matrix import (
+            is_station_officer_designation, station_officer_designations)
+        officer, error = self.officer_or_error(request, uid)
+        if error:
+            return error
+        data, changed, errors = request.data, [], {}
+
+        if 'phone' in data:
+            phone = ''.join(c for c in str(data.get('phone') or '') if c.isdigit())
+            if len(phone) != 10:
+                errors['phone'] = 'Enter a 10-digit mobile number.'
+            elif (OfficerProfile.objects.filter(phone=phone).exclude(uid=officer.uid).exists()
+                  or MasterUser.objects.filter(phone=phone).exists()):
+                errors['phone'] = 'Another account already uses this mobile number.'
+            else:
+                officer.phone = phone
+                changed.append('phone')
+
+        if 'personal_email' in data:
+            email = str(data.get('personal_email') or '').strip().lower()
+            if email and not ('@' in email and '.' in email.split('@')[-1]):
+                errors['personal_email'] = 'Enter a valid email.'
+            else:
+                officer.personal_email = email
+                changed.append('personal_email')
+
+        if 'role_id' in data:
+            role = str(data.get('role_id') or '').strip().lower()
+            if role not in STATION_OFFICER_ROLES:
+                errors['role_id'] = 'A Station Head can set only these roles: ' + ', '.join(STATION_OFFICER_ROLES) + '.'
+            else:
+                officer.role_id = role
+                changed.append('role_id')
+
+        if 'designation' in data:
+            rank = str(data.get('designation') or '').strip()
+            head_rank = getattr(request.user, 'designation', '')
+            if not is_station_officer_designation(rank, head_rank):
+                errors['designation'] = ('A Station Head can set only these ranks: '
+                                         f'{", ".join(station_officer_designations(head_rank))}.')
+            else:
+                officer.designation = rank.upper()
+                changed.append('designation')
+
+        if errors:
+            return Response({'error': next(iter(errors.values())), 'errors': errors},
+                            status=status.HTTP_400_BAD_REQUEST)
+        if changed:
+            _save_officer(officer, changed)
+            _forget_cached_login(request, officer.uid)
+        return Response({
+            'uid': officer.uid, 'phone': officer.phone or '', 'personal_email': officer.personal_email or '',
+            'role_id': officer.role_id or 'officer', 'designation': officer.designation or '',
+        }, status=status.HTTP_200_OK)
+
+
+class StationOfficerPasswordView(_StationOfficerActionView):
+    """POST /api/auth/officers/<uid>/password/ {"password"}: set a new password."""
+
+    def post(self, request, uid):
+        officer, error = self.officer_or_error(request, uid)
+        if error:
+            return error
+        password = str(request.data.get('password') or '').strip()
+        if len(password) < 6:
+            return Response({'error': 'The password needs at least 6 characters.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        officer.set_password(password)
+        _save_officer(officer, ['password'])
+        _forget_cached_login(request, officer.uid)
+        return Response({'message': 'Password updated.'}, status=status.HTTP_200_OK)
+
+
+class StationOfficerStatusView(_StationOfficerActionView):
+    """
+    POST /api/auth/officers/<uid>/status/ {"action": "deactivate" | "activate"}.
+    A deactivated officer can't sign in, and a signed-in one is turned away
+    on their next request, until the Station Head activates them again.
+    """
+
+    def post(self, request, uid):
+        officer, error = self.officer_or_error(request, uid)
+        if error:
+            return error
+        action = str(request.data.get('action') or '').strip().lower()
+        if action == 'deactivate':
+            if officer.account_status != 'active':
+                return Response({'error': 'Only an active account can be deactivated.'},
+                                status=status.HTTP_400_BAD_REQUEST)
+            officer.account_status = 'inactive'
+        elif action == 'activate':
+            if officer.account_status != 'inactive':
+                return Response({'error': 'Only a deactivated account can be activated here.'},
+                                status=status.HTTP_400_BAD_REQUEST)
+            officer.account_status = 'active'
+        else:
+            return Response({'error': 'Send action "deactivate" or "activate".'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        _save_officer(officer, ['account_status'])
+        _forget_cached_login(request, officer.uid)
+        return Response({'uid': officer.uid, 'account_status': officer.account_status}, status=status.HTTP_200_OK)
+
+
+class StationOfficerTransferView(_StationOfficerActionView):
+    """
+    POST /api/auth/officers/<uid>/transfer/ {"to_station_name", "reason"}:
+    asks to move the officer to another station. The receiving station's
+    head approves it on Pending Transfers; until then the officer stays here.
+    """
+
+    def post(self, request, uid):
+        import uuid
+        from apps.users.models import TransferRequest
+        officer, error = self.officer_or_error(request, uid)
+        if error:
+            return error
+        to_name = str(request.data.get('to_station_name') or '').strip()
+        reason = str(request.data.get('reason') or '').strip()
+        if not to_name:
+            return Response({'error': 'Select a police station.'}, status=status.HTTP_400_BAD_REQUEST)
+        if _same_station(to_name, officer.station_name):
+            return Response({'error': 'The officer is already at this station.'}, status=status.HTTP_400_BAD_REQUEST)
+        target = PoliceStation.objects.filter(station_name__iexact=to_name).first()
+        if target is None:
+            return Response({'error': 'That police station was not found.'}, status=status.HTTP_400_BAD_REQUEST)
+        if TransferRequest.objects.filter(requested_by_uid=officer.uid, status='pending').exists():
+            return Response({'error': 'This officer already has a transfer waiting for approval.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        to_district = target.district_name or (target.district.name if target.district_id else '') or ''
+        state = str(getattr(request, 'state_code', '') or 'MH').upper()
+        transfer = TransferRequest.objects.create(
+            id=str(uuid.uuid4()), requested_by_uid=officer.uid, officer_name=officer.name or '',
+            from_designation=officer.designation or '', to_designation=officer.designation or '',
+            from_station_name=officer.station_name or '', to_station_name=target.station_name,
+            from_district=officer.district or '', to_district=to_district,
+            from_state=state, to_state=state,
+            from_unit_type='Police Station', to_unit_type='Police Station',
+            reason=reason, status='pending',
+        )
+        return Response({'id': transfer.id, 'status': transfer.status, 'to_station_name': transfer.to_station_name},
+                        status=status.HTTP_201_CREATED)
 
 
 class ApproveRejectOfficerRegistrationView(views.APIView):
@@ -1074,6 +1312,10 @@ class LoginView(views.APIView):
         set_tenant_schema(schema_name)
 
         if officer and password_ok(officer):
+            if officer.account_status == 'inactive':
+                return Response({
+                    'error': 'Your account is deactivated. Contact your Station Head to activate it.'
+                }, status=status.HTTP_403_FORBIDDEN)
             if officer.account_status != 'active':
                 return Response({
                     'error': 'Account Authorization Pending: Your registration request is currently awaiting approval from your Station Head or Superior Officer.'
