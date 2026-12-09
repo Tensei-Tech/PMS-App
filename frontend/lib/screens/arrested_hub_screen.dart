@@ -6,6 +6,16 @@ import 'arrested_summary_screen.dart';
 import 'filtered_arrested_screen.dart';
 import '../modules/core/models/base_record.dart';
 import '../utils/arrested_table_firestore_mapper.dart';
+import '../utils/app_data_cache.dart';
+
+/// What the Arrested page last showed, kept for this app session so coming
+/// back shows it at once while it refreshes. Keyed by the signed-in user and
+/// station, so another login never sees it.
+class _ArrestedSnapshot {
+  Map<String, List<Map<String, String>>>? caseWise;
+  List<Map<String, dynamic>>? timeWise;
+  List<Map<String, dynamic>>? ioWise;
+}
 
 class ArrestedHubScreen extends StatefulWidget {
   final String stationName;
@@ -24,6 +34,17 @@ class _ArrestedHubScreenState extends State<ArrestedHubScreen>
   late TabController _tabController;
   final BackendCaseService _backend = BackendCaseService();
 
+  static final Map<String, _ArrestedSnapshot> _snapshots = {};
+
+  String get _snapshotKey =>
+      '${AppDataCache.currentScope ?? ''}|${widget.stationName}';
+
+  _ArrestedSnapshot get _snapshot =>
+      _snapshots.putIfAbsent(_snapshotKey, _ArrestedSnapshot.new);
+
+  /// Tabs already refreshed from the server during this visit.
+  final Set<int> _refreshed = {};
+
   List<Map<String, dynamic>>? _timeWiseData;
   List<Map<String, dynamic>>? _ioWiseData;
   Map<String, List<Map<String, String>>>? _caseWiseData;
@@ -40,9 +61,15 @@ class _ArrestedHubScreenState extends State<ArrestedHubScreen>
     super.initState();
     _tabController = TabController(length: 3, vsync: this);
     _tabController.addListener(_handleTabChange);
+    // Old snapshots of other logins are dropped; this login's is shown now.
+    _snapshots.removeWhere((key, _) => key != _snapshotKey);
+    final snap = _snapshot;
+    _caseWiseData = snap.caseWise;
+    _timeWiseData = snap.timeWise;
+    _ioWiseData = snap.ioWise;
+    // Only the tab on screen is loaded; the others load when opened.
+    _refreshed.add(0);
     _loadCaseWise();
-    _loadTimeWise();
-    _loadIOWise();
   }
 
   @override
@@ -54,15 +81,15 @@ class _ArrestedHubScreenState extends State<ArrestedHubScreen>
 
   void _handleTabChange() {
     if (_tabController.indexIsChanging) return;
-    if (_tabController.index == 0 && _caseWiseData == null && !_isLoadingCase) {
+    final index = _tabController.index;
+    // First look at a tab this visit: load it (quietly, if a saved copy is
+    // already on screen).
+    if (!_refreshed.add(index)) return;
+    if (index == 0 && !_isLoadingCase) {
       _loadCaseWise();
-    } else if (_tabController.index == 1 &&
-        _timeWiseData == null &&
-        !_isLoadingTime) {
+    } else if (index == 1 && !_isLoadingTime) {
       _loadTimeWise();
-    } else if (_tabController.index == 2 &&
-        _ioWiseData == null &&
-        !_isLoadingIO) {
+    } else if (index == 2 && !_isLoadingIO) {
       _loadIOWise();
     }
   }
@@ -91,6 +118,7 @@ class _ArrestedHubScreenState extends State<ArrestedHubScreen>
           grouped.putIfAbsent(head, () => []).add(r);
         }
 
+        _snapshot.caseWise = grouped;
         setState(() {
           _isLoadingCase = false;
           _caseWiseData = grouped;
@@ -121,6 +149,7 @@ class _ArrestedHubScreenState extends State<ArrestedHubScreen>
         _isLoadingTime = false;
         if (data != null) {
           _timeWiseData = data;
+          _snapshot.timeWise = data;
         } else if (_timeWiseData == null) {
           _errorTime = "Failed to load time-wise data from backend.";
         }
@@ -143,6 +172,7 @@ class _ArrestedHubScreenState extends State<ArrestedHubScreen>
         _isLoadingIO = false;
         if (data != null) {
           _ioWiseData = data;
+          _snapshot.ioWise = data;
         } else if (_ioWiseData == null) {
           _errorIO = "Failed to load IO-wise data from backend.";
         }

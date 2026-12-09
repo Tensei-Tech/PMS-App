@@ -32,6 +32,9 @@ class AppDataCache {
   @visibleForTesting
   static void Function() clearCaches = _clearServiceCaches;
 
+  @visibleForTesting
+  static void Function() refreshCaches = _markServiceCachesStale;
+
   static String scopeFor({
     required String uid,
     required String stateCode,
@@ -48,7 +51,13 @@ class AppDataCache {
         filledAt != null &&
         current.difference(filledAt) <= maxAge;
     if (fresh) return false;
-    clearCaches();
+    if (_scope == scope) {
+      // Same user and station, lists just old: keep showing them and refresh
+      // them quietly, instead of making every screen load again.
+      refreshCaches();
+    } else {
+      clearCaches();
+    }
     _scope = scope;
     _filledAt = current;
     return true;
@@ -67,6 +76,15 @@ class AppDataCache {
     _filledAt = null;
     now = DateTime.now;
     clearCaches = _clearServiceCaches;
+    refreshCaches = _markServiceCachesStale;
+  }
+
+  static void _markServiceCachesStale() {
+    CaseService().markCategoryCacheStale();
+    CategoryNavigationHelper.markAllStale();
+    RtiService().clearConfigCache();
+    HistorySheeterService().clearConfigCache();
+    MpdaService().clearConfigCache();
   }
 
   static void _clearServiceCaches() {

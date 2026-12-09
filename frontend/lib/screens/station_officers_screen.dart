@@ -13,6 +13,7 @@ import '../providers/auth_provider.dart';
 import '../services/api_config.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/app_data_cache.dart';
 import '../widgets/modern_page_shell.dart';
 import '../widgets/officer_details_dialog.dart';
 
@@ -20,6 +21,13 @@ enum StationOfficerFilter { all, active, pending }
 
 class StationOfficersScreen extends StatefulWidget {
   const StationOfficersScreen({super.key});
+
+  /// Forget the list kept from the last visit.
+  @visibleForTesting
+  static void clearSaved() {
+    _StationOfficersScreenState._savedFor = null;
+    _StationOfficersScreenState._saved = null;
+  }
 
   @override
   State<StationOfficersScreen> createState() => _StationOfficersScreenState();
@@ -37,13 +45,36 @@ class _StationOfficersScreenState extends State<StationOfficersScreen> {
   List<Map<String, dynamic>> _officers = [];
   bool _loading = true;
   String? _error;
+
+  /// The last list shown, kept for this app session per login (user, state
+  /// and station), so reopening the page shows it at once while it refreshes.
+  static String? _savedFor;
+  static List<Map<String, dynamic>>? _saved;
+
+  static String get _loginKey => AppDataCache.currentScope ?? '';
+
+  void _remember() {
+    // Unknown login (no dashboard visit yet): keep nothing.
+    if (_loginKey.isEmpty) return;
+    _savedFor = _loginKey;
+    _saved = [for (final o in _officers) Map<String, dynamic>.from(o)];
+  }
+
   StationOfficerFilter _filter = StationOfficerFilter.all;
   final Set<String> _approving = {};
 
   @override
   void initState() {
     super.initState();
-    _load();
+    final saved =
+        _loginKey.isNotEmpty && _savedFor == _loginKey ? _saved : null;
+    if (saved != null) {
+      _officers = [for (final o in saved) Map<String, dynamic>.from(o)];
+      _loading = false;
+      _load(quiet: true);
+    } else {
+      _load();
+    }
   }
 
   static bool _isActive(Map<String, dynamic> o) =>
@@ -53,21 +84,27 @@ class _StationOfficersScreenState extends State<StationOfficersScreen> {
   static bool _isPending(Map<String, dynamic> o) =>
       !_isActive(o) && !_isInactive(o);
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  /// [quiet]: the saved list is already on screen; refresh it without a
+  /// spinner, and keep it if the refresh fails.
+  Future<void> _load({bool quiet = false}) async {
+    if (!quiet) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     final res = await _api.get(ApiConfig.authStationCreatedOfficers);
     if (!mounted) return;
     setState(() {
       _loading = false;
       if (res.isSuccess && res.data is List) {
+        _error = null;
         _officers = [
           for (final o in res.data as List)
             if (o is Map) Map<String, dynamic>.from(o)
         ];
-      } else {
+        _remember();
+      } else if (!quiet) {
         _error = res.errorMessage ?? 'Could not load your officers.';
       }
     });
@@ -81,7 +118,10 @@ class _StationOfficersScreenState extends State<StationOfficersScreen> {
     if (!mounted) return;
     setState(() {
       _approving.remove(uid);
-      if (res.isSuccess) officer['account_status'] = 'active';
+      if (res.isSuccess) {
+        officer['account_status'] = 'active';
+        _remember();
+      }
     });
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(
@@ -100,7 +140,10 @@ class _StationOfficersScreenState extends State<StationOfficersScreen> {
         officerData: o,
         manageable: true,
         headDesignation: context.read<AuthProvider>().designation,
-        onChanged: (updated) => setState(() => o.addAll(updated)),
+        onChanged: (updated) => setState(() {
+          o.addAll(updated);
+          _remember();
+        }),
       );
 
   // ---------------------------------------------------------------- build

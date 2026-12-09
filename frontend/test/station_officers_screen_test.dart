@@ -12,6 +12,7 @@ import 'package:khakhi_diary/providers/auth_provider.dart';
 import 'package:khakhi_diary/screens/station_admin_panel_screen.dart';
 import 'package:khakhi_diary/screens/station_officers_screen.dart';
 import 'package:khakhi_diary/services/api_service.dart';
+import 'package:khakhi_diary/utils/app_data_cache.dart';
 import 'package:provider/provider.dart';
 
 class _Head extends AuthProvider {
@@ -27,6 +28,15 @@ class _Head extends AuthProvider {
 
 void main() {
   setUpAll(() => GoogleFonts.config.allowRuntimeFetching = false);
+
+  setUp(() {
+    StationOfficersScreen.clearSaved();
+    AppDataCache.resetForTest();
+    AppDataCache.clearCaches = () {};
+    AppDataCache.ensureFresh(AppDataCache.scopeFor(
+        uid: 'head1', stateCode: 'MH', station: 'Kamptee Police Station'));
+  });
+  tearDown(AppDataCache.resetForTest);
 
   Future<List<http.Request>> pump(WidgetTester tester, Widget home,
       {List<Map<String, dynamic>>? officers}) async {
@@ -115,6 +125,56 @@ void main() {
         find.descendant(
             of: find.byKey(const Key('officer-filter-active')),
             matching: find.text('2')),
+        findsOneWidget);
+  });
+
+  testWidgets('reopening shows the last list at once, then refreshes it',
+      (tester) async {
+    await pump(tester, const StationOfficersScreen());
+    expect(find.text('Ramesh Patil'), findsOneWidget);
+
+    // Leave the page; next time the server is slow.
+    await tester.pumpWidget(const SizedBox());
+    var calls = 0;
+    ApiService.clientForTesting = MockClient((request) async {
+      calls++;
+      await Future<void>.delayed(const Duration(seconds: 3));
+      return http.Response(
+          jsonEncode([
+            {
+              'uid': 'u3',
+              'name': 'New Officer',
+              'designation': 'PC',
+              'account_status': 'active',
+            }
+          ]),
+          200,
+          headers: {'content-type': 'application/json'});
+    });
+    await tester.pumpWidget(ChangeNotifierProvider<AuthProvider>.value(
+      value: _Head(),
+      child: const MaterialApp(home: StationOfficersScreen()),
+    ));
+    await tester.pump();
+    // No spinner: the saved list is on screen while the refresh runs.
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text('Ramesh Patil'), findsOneWidget);
+    expect(calls, 1);
+
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(find.text('New Officer'), findsOneWidget);
+    expect(find.text('Ramesh Patil'), findsNothing);
+  });
+
+  testWidgets('another login does not see the saved list', (tester) async {
+    await pump(tester, const StationOfficersScreen());
+    await tester.pumpWidget(const SizedBox());
+    AppDataCache.ensureFresh(AppDataCache.scopeFor(
+        uid: 'head2', stateCode: 'MH', station: 'Kamptee Police Station'));
+    await pump(tester, const StationOfficersScreen(), officers: []);
+    expect(find.text('Ramesh Patil'), findsNothing);
+    expect(find.textContaining("You haven't created any officers yet"),
         findsOneWidget);
   });
 
