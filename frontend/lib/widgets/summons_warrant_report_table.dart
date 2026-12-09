@@ -6,7 +6,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
 import '../modules/core/models/base_record.dart';
-import '../screens/module_record_detail_screen.dart';
+import 'view_case_card.dart';
 import '../services/api_config.dart';
 import '../services/api_service.dart';
 import '../services/backend_case_service.dart';
@@ -111,12 +111,7 @@ class _SummonsWarrantReportTableState extends State<SummonsWarrantReportTable> {
       if (!mounted) return;
       if (recordMap != null) {
         final rec = ModuleRecord.fromMap(recordMap, caseId);
-        Navigator.push(
-          context,
-          AppTheme.fadeSlideRoute(
-            page: ModuleRecordDetailScreen(record: rec),
-          ),
-        );
+        openCaseDetail(context, rec);
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(

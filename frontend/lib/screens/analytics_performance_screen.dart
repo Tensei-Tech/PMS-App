@@ -7,12 +7,12 @@ import '../providers/auth_provider.dart';
 import '../services/case_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/app_constants.dart';
-import '../utils/case_report_pdf_helper.dart';
 import '../utils/translation_helper.dart';
 import '../utils/case_visibility.dart';
 import '../utils/police_hierarchy_helper.dart';
 import '../widgets/modern_page_shell.dart';
 import '../widgets/send_reminder_dialog.dart';
+import '../widgets/view_case_card.dart';
 
 class AnalyticsPerformanceScreen extends StatefulWidget {
   const AnalyticsPerformanceScreen({super.key});
@@ -955,7 +955,7 @@ class _AnalyticsPerformanceScreenState
       color: Colors.transparent,
       child: InkWell(
         // Same case view as the Form I-V / Form VI lists.
-        onTap: () => CaseReportPdfHelper.view(context, c),
+        onTap: () => openCaseDetail(context, c),
         child: Container(
           padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
           decoration: const BoxDecoration(

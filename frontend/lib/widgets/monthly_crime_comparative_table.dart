@@ -7,7 +7,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
 import '../modules/core/models/base_record.dart';
-import '../screens/module_record_detail_screen.dart';
+import 'view_case_card.dart';
 import '../services/api_config.dart';
 import '../services/api_service.dart';
 import '../services/backend_case_service.dart';
@@ -1462,12 +1462,7 @@ Future<void> _fetchAndOpenCaseDetail(
     final recordMap = fullCaseData ?? preloadedData;
     if (recordMap != null) {
       final record = ModuleRecord.fromMap(recordMap, caseId);
-      Navigator.push(
-        context,
-        AppTheme.fadeSlideRoute(
-          page: ModuleRecordDetailScreen(record: record),
-        ),
-      );
+      openCaseDetail(context, record);
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(

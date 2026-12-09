@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../modules/core/models/base_record.dart';
 import '../screens/form_i_v_selection_screen.dart';
 import '../screens/form_vi_selection_screen.dart';
+import '../screens/my_cases_list_screen.dart';
 import '../theme/app_theme.dart';
 import '../utils/category_icon_helper.dart';
 import '../utils/category_navigation_helper.dart';
@@ -26,7 +27,7 @@ class MyCasesPillItem {
 }
 
 /// Landing screen widget showing the 8 module cards for My Cases.
-/// Tapping any pill takes the user directly into that module's subtab layout screen.
+/// Tapping a pill lists the officer's own cases of that module.
 class MyCasesPillsLandingView extends StatelessWidget {
   final List<ModuleRecord> records;
 
@@ -250,36 +251,43 @@ class MyCasesPillsLandingView extends StatelessWidget {
     return true;
   }
 
-  /// Calculates case count for a given module [key] from [list].
-  static int countForPill(List<ModuleRecord> list, String key) {
-    return list.where((r) {
-      final mod = r.moduleKey.toLowerCase().trim();
-      final sub = (r.subCategory ?? '').toLowerCase().trim();
-      final title = r.title.toLowerCase().trim();
-      final cat = r.firestoreCategoryDisplayName.toLowerCase().trim();
+  /// Whether [r] belongs to the module pill [key].
+  static bool matchesPill(ModuleRecord r, String key) {
+    final mod = r.moduleKey.toLowerCase().trim();
+    final sub = (r.subCategory ?? '').toLowerCase().trim();
+    final title = r.title.toLowerCase().trim();
+    final cat = r.firestoreCategoryDisplayName.toLowerCase().trim();
 
-      switch (key) {
-        case 'form_1_5':
-          return isForm15Record(mod, sub, title, cat);
-        case 'form_6':
-          return isForm6Record(mod, sub, title, cat);
-        case 'ad':
-          return isAdRecord(mod, sub, title, cat);
-        case 'nc':
-          return isNcRecord(mod, sub, title, cat);
-        case 'rti':
-          return isRtiRecord(mod, sub, title, cat);
-        case 'preventive':
-          return isPreventiveRecord(mod, sub, title, cat);
-        case 'prohibition':
-          return isProhibitionRecord(mod, sub, title, cat);
-        case 'gambling':
-          return isGamblingRecord(mod, sub, title, cat);
-        default:
-          return false;
-      }
-    }).length;
+    switch (key) {
+      case 'form_1_5':
+        return isForm15Record(mod, sub, title, cat);
+      case 'form_6':
+        return isForm6Record(mod, sub, title, cat);
+      case 'ad':
+        return isAdRecord(mod, sub, title, cat);
+      case 'nc':
+        return isNcRecord(mod, sub, title, cat);
+      case 'rti':
+        return isRtiRecord(mod, sub, title, cat);
+      case 'preventive':
+        return isPreventiveRecord(mod, sub, title, cat);
+      case 'prohibition':
+        return isProhibitionRecord(mod, sub, title, cat);
+      case 'gambling':
+        return isGamblingRecord(mod, sub, title, cat);
+      default:
+        return false;
+    }
   }
+
+  /// The records of [list] that belong to the module pill [key].
+  static List<ModuleRecord> recordsForPill(
+          List<ModuleRecord> list, String key) =>
+      list.where((r) => matchesPill(r, key)).toList();
+
+  /// Calculates case count for a given module [key] from [list].
+  static int countForPill(List<ModuleRecord> list, String key) =>
+      list.where((r) => matchesPill(r, key)).length;
 
   @override
   Widget build(BuildContext context) {
@@ -314,7 +322,17 @@ class MyCasesPillsLandingView extends StatelessWidget {
               pill: pill,
               count: count,
               isCompact: isCompact,
-              onTap: () => pill.onOpenFullModule(context),
+              // My Cases lists only the officer's own cases (the ones
+              // counted on this card), not the whole station's module.
+              onTap: () => Navigator.push(
+                context,
+                AppTheme.fadeSlideRoute(
+                  page: MyCasesListScreen(
+                    title: pill.label,
+                    records: recordsForPill(records, pill.key),
+                  ),
+                ),
+              ),
             );
           },
         );

@@ -169,4 +169,16 @@ void main() {
     expect(PoliceHierarchyHelper.isStationStaff('district_admin'), isFalse);
     expect(PoliceHierarchyHelper.isStationStaff(''), isFalse);
   });
+
+  test('station staff see My Station in the menu, heads see Admin Panel', () {
+    const station = 'Kamptee Police Station';
+    for (final rank in ['HC', 'PC', 'ASI', 'PSI', 'API', 'PI']) {
+      expect(
+          PoliceHierarchyHelper.seesMyStation(rank, 'officer', station), isTrue,
+          reason: rank);
+    }
+    expect(PoliceHierarchyHelper.seesMyStation('PI', 'station_head', station),
+        isFalse);
+    expect(PoliceHierarchyHelper.seesMyStation('HC', 'officer', ''), isFalse);
+  });
 }
