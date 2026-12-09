@@ -11,7 +11,7 @@ import '../utils/case_visibility.dart';
 import '../utils/police_hierarchy_helper.dart';
 import '../widgets/modern_page_shell.dart';
 import '../widgets/send_reminder_dialog.dart';
-import 'module_record_detail_screen.dart';
+import '../widgets/view_case_card.dart';
 
 class AnalyticsPerformanceScreen extends StatefulWidget {
   const AnalyticsPerformanceScreen({super.key});
@@ -815,12 +815,7 @@ class _AnalyticsPerformanceScreenState
                             Expanded(
                               child: InkWell(
                                 onTap: () {
-                                  Navigator.push(
-                                    context,
-                                    AppTheme.fadeSlideRoute(
-                                      page: ModuleRecordDetailScreen(record: c),
-                                    ),
-                                  );
+                                  openCaseDetail(context, c);
                                 },
                                 child: Text(
                                   '• ${c.caseNumber.isNotEmpty ? c.caseNumber : c.title}',
