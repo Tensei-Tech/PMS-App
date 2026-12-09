@@ -351,11 +351,14 @@ class AuthProvider extends ChangeNotifier {
           await ApiService().setAuthToken(storedToken);
           isTokenValid = true;
         } else {
-          // Attempt silent refresh via Refresh Token
-          final refreshed = await ApiService().refreshAccessToken();
-          if (refreshed) {
-            isTokenValid = true;
-          }
+          // Access token expired (or missing): get a new one with the
+          // refresh token.
+          final result = await ApiService().refreshAccessTokenResult();
+          // No internet or server down: keep the officer logged in (offline);
+          // the token is refreshed on the next request once online. Only a
+          // refusal from the server ends the login.
+          isTokenValid = result == TokenRefreshResult.refreshed ||
+              (result == TokenRefreshResult.unreachable && _uid.isNotEmpty);
         }
 
         if (isTokenValid) {

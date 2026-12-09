@@ -35,6 +35,21 @@ class ApiResponse {
   }
 }
 
+/// What happened when the app asked the server for a new access token.
+enum TokenRefreshResult {
+  /// A new access token (and, when the server sends one, a new refresh token)
+  /// is saved.
+  refreshed,
+
+  /// The server said no: the login is over (refresh token expired, revoked or
+  /// missing). The user must log in again.
+  rejected,
+
+  /// The server could not be reached (no internet, timeout, server down or
+  /// starting). The login is kept; it is tried again when the app is online.
+  unreachable,
+}
+
 /// Core API Service handling HTTP operations for Django REST framework.
 class ApiService {
   static final ApiService _instance = ApiService._internal();
@@ -45,7 +60,7 @@ class ApiService {
 
   final _secureStorage = SecureStorage.instance;
   static String? _cachedAuthToken;
-  static Future<bool>? _refreshFuture;
+  static Future<TokenRefreshResult>? _refreshFuture;
 
   /// Optional HTTP client for unit and widget testing
   @visibleForTesting
@@ -102,55 +117,92 @@ class ApiService {
     }
   }
 
-  /// Refresh access token using stored refresh token with single-flight mutex deduplication
-  Future<bool> refreshAccessToken() async {
+  /// Refresh access token using stored refresh token with single-flight mutex
+  /// deduplication. True when a new access token was saved.
+  Future<bool> refreshAccessToken() async =>
+      await refreshAccessTokenResult() == TokenRefreshResult.refreshed;
+
+  /// Asks the server for a new access token with the saved refresh token.
+  ///
+  /// The server sends a new refresh token too (it rotates them); it is saved,
+  /// so an officer who opens the app at least once every 30 days stays logged
+  /// in. Only a refusal from the server ends the login: without internet, or
+  /// while the server is down, the saved login is kept.
+  Future<TokenRefreshResult> refreshAccessTokenResult() async {
     if (_refreshFuture != null) {
       return await _refreshFuture!;
     }
 
-    final completer = Completer<bool>();
+    final completer = Completer<TokenRefreshResult>();
     _refreshFuture = completer.future;
+
+    Future<TokenRefreshResult> finish(TokenRefreshResult result) async {
+      if (result == TokenRefreshResult.rejected) {
+        await clearAuthToken();
+      }
+      completer.complete(result);
+      return result;
+    }
 
     try {
       final refreshToken = await _secureStorage.read(
         key: ApiConstants.jwtRefreshTokenKey,
       );
-      if (refreshToken == null || refreshToken.isEmpty) {
-        completer.complete(false);
-        return false;
+      if (refreshToken == null ||
+          refreshToken.isEmpty ||
+          isTokenExpired(refreshToken)) {
+        return await finish(TokenRefreshResult.rejected);
       }
 
-      final response = await http
-          .post(
-            Uri.parse(ApiConfig.authTokenRefresh),
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-            },
-            body: jsonEncode({'refresh': refreshToken}),
-          )
-          .timeout(ApiConstants.receiveTimeout);
+      final client = activeHttpClient;
+      final http.Response response;
+      try {
+        response = await client
+            .post(
+              Uri.parse(ApiConfig.authTokenRefresh),
+              headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+              },
+              body: jsonEncode({'refresh': refreshToken}),
+            )
+            .timeout(ApiConstants.receiveTimeout);
+      } finally {
+        if (clientForTesting == null) client.close();
+      }
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
-        final newAccessToken = data['access']?.toString();
+        final newAccessToken = data is Map ? data['access']?.toString() : null;
         if (newAccessToken != null && newAccessToken.isNotEmpty) {
           await setAuthToken(newAccessToken);
+          final newRefreshToken = data['refresh']?.toString();
+          if (newRefreshToken != null && newRefreshToken.isNotEmpty) {
+            await _secureStorage.write(
+              key: ApiConstants.jwtRefreshTokenKey,
+              value: newRefreshToken,
+            );
+          }
           if (kDebugMode) {
             debugPrint('[ApiService] JWT Access Token refreshed successfully.');
           }
-          completer.complete(true);
-          return true;
+          return await finish(TokenRefreshResult.refreshed);
         }
+        return await finish(TokenRefreshResult.rejected);
       }
-      await clearAuthToken();
-      completer.complete(false);
-      return false;
+      // 400/401/403: the refresh token was refused. Anything else (server
+      // error, Render starting up, rate limit) is not the user's fault.
+      if (response.statusCode >= 400 &&
+          response.statusCode < 500 &&
+          response.statusCode != 408 &&
+          response.statusCode != 429) {
+        return await finish(TokenRefreshResult.rejected);
+      }
+      return await finish(TokenRefreshResult.unreachable);
     } catch (e) {
+      // No internet, DNS failure, timeout: keep the login.
       if (kDebugMode) debugPrint('[ApiService] Token refresh error: $e');
-      await clearAuthToken();
-      completer.complete(false);
-      return false;
+      return await finish(TokenRefreshResult.unreachable);
     } finally {
       _refreshFuture = null;
     }
