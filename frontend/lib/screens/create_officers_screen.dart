@@ -556,7 +556,7 @@ class _CreateOfficersScreenState extends State<CreateOfficersScreen> {
                       'Officer identity',
                       [
                         // Full name with Gender beside it
-                        _pair(left[0], left[3], leftFlex: 6, rightFlex: 4),
+                        _pair(left[0], left[3]),
                         _pair(left[1], left[2]),
                       ],
                       compact: compact,
@@ -565,7 +565,7 @@ class _CreateOfficersScreenState extends State<CreateOfficersScreen> {
                       2,
                       'Contact and login',
                       [
-                        _pair(right[0], right[1], leftFlex: 4, rightFlex: 6),
+                        _pair(right[0], right[1]),
                         // Government email with the password beside it
                         _pair(right[2], right[3]),
                       ],
@@ -614,9 +614,9 @@ class _CreateOfficersScreenState extends State<CreateOfficersScreen> {
               child: compact
                   ? Row(
                       children: [
-                        Expanded(flex: 1, child: clearBtn),
+                        Expanded(child: clearBtn),
                         const SizedBox(width: 8),
-                        Expanded(flex: 2, child: createBtn),
+                        Expanded(child: createBtn),
                       ],
                     )
                   : Row(

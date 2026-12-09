@@ -760,39 +760,104 @@ class _RepeatingCascadingChargesSelectorState
             List<DropdownMenuEntry<dynamic>> entries, String filter)?
         filterCallback,
   }) {
-    return DropdownMenu<dynamic>(
-      key: key,
-      expandedInsets: EdgeInsets.zero,
-      enabled: isEnabled,
-      initialSelection: initialSelection,
-      enableFilter: true,
-      requestFocusOnTap: true,
-      menuHeight: 320,
-      hintText: hint,
-      textStyle: GoogleFonts.poppins(
-        fontSize: _fieldTextSize,
-        fontWeight: FontWeight.w500,
-        color: AppColors.navyDark,
-      ),
-      trailingIcon: const Icon(Icons.arrow_drop_down_rounded, size: 20),
-      selectedTrailingIcon: const Icon(Icons.arrow_drop_up_rounded, size: 20),
-      inputDecorationTheme: InputDecorationTheme(
-        isDense: true,
-        filled: true,
-        fillColor: isEnabled ? Colors.white : const Color(0xFFF8FAFC),
-        contentPadding: _fieldPadding,
-        hintStyle: GoogleFonts.poppins(
-          fontSize: 12,
-          color: const Color(0xFF94A3B8),
+    final isPhone = MediaQuery.of(context).size.width < 600;
+    final menuHeight = isPhone ? 240.0 : 300.0;
+    ButtonStyle itemStyle({required bool showDivider}) =>
+        MenuItemButton.styleFrom(
+          foregroundColor: AppColors.navyDark,
+          backgroundColor: Colors.transparent,
+          padding: EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: isPhone ? 10 : 9,
+          ),
+          minimumSize: Size(0, isPhone ? 42 : 40),
+          shape: showDivider
+              ? LinearBorder.bottom(
+                  side: const BorderSide(color: Color(0xFFF1F5F9)),
+                )
+              : const RoundedRectangleBorder(),
+          textStyle: GoogleFonts.poppins(
+            fontSize: isPhone ? 12 : 12.5,
+            fontWeight: FontWeight.w500,
+            color: AppColors.navyDark,
+          ),
+        );
+
+    final styledEntries = [
+      for (var i = 0; i < entries.length; i++)
+        DropdownMenuEntry<dynamic>(
+          value: entries[i].value,
+          label: entries[i].label,
+          style: itemStyle(showDivider: i < entries.length - 1),
         ),
-        border: _border(AppColors.lightBorder),
-        enabledBorder: _border(AppColors.lightBorder),
-        focusedBorder: _border(AppColors.navyMid, 1.5),
-        disabledBorder: _border(const Color(0xFFE2E8F0)),
-      ),
-      filterCallback: filterCallback,
-      dropdownMenuEntries: entries,
-      onSelected: onSelected,
+    ];
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final menuWidth = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : MediaQuery.of(context).size.width - 32;
+
+        return DropdownMenu<dynamic>(
+          key: key,
+          width: menuWidth,
+          enabled: isEnabled,
+          initialSelection: initialSelection,
+          enableFilter: true,
+          requestFocusOnTap: true,
+          menuHeight: menuHeight,
+          hintText: hint,
+          textStyle: GoogleFonts.poppins(
+            fontSize: isPhone ? 12.5 : _fieldTextSize,
+            fontWeight: FontWeight.w500,
+            color: AppColors.navyDark,
+          ),
+          trailingIcon: const Icon(
+            Icons.keyboard_arrow_down_rounded,
+            size: 20,
+            color: AppColors.lightSubText,
+          ),
+          selectedTrailingIcon: const Icon(
+            Icons.keyboard_arrow_up_rounded,
+            size: 20,
+            color: AppColors.navyMid,
+          ),
+          menuStyle: MenuStyle(
+            backgroundColor: const WidgetStatePropertyAll(Colors.white),
+            surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+            elevation: const WidgetStatePropertyAll(8),
+            shadowColor: const WidgetStatePropertyAll(Color(0x1F0F172A)),
+            padding: const WidgetStatePropertyAll(
+              EdgeInsets.symmetric(vertical: 6),
+            ),
+            minimumSize: WidgetStatePropertyAll(Size(menuWidth, 0)),
+            maximumSize: WidgetStatePropertyAll(Size(menuWidth, menuHeight)),
+            shape: const WidgetStatePropertyAll(
+              RoundedRectangleBorder(
+                borderRadius: BorderRadius.all(Radius.circular(12)),
+                side: BorderSide(color: Color(0xFFE2E8F0)),
+              ),
+            ),
+          ),
+          inputDecorationTheme: InputDecorationTheme(
+            isDense: true,
+            filled: true,
+            fillColor: isEnabled ? Colors.white : const Color(0xFFF8FAFC),
+            contentPadding: _fieldPadding,
+            hintStyle: GoogleFonts.poppins(
+              fontSize: 12,
+              color: const Color(0xFF94A3B8),
+            ),
+            border: _border(AppColors.lightBorder),
+            enabledBorder: _border(AppColors.lightBorder),
+            focusedBorder: _border(AppColors.navyMid, 1.5),
+            disabledBorder: _border(const Color(0xFFE2E8F0)),
+          ),
+          filterCallback: filterCallback,
+          dropdownMenuEntries: styledEntries,
+          onSelected: onSelected,
+        );
+      },
     );
   }
 

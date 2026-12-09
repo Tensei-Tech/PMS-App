@@ -108,6 +108,7 @@ class AppTheme {
         error: AppColors.dangerRed,
       ),
       scaffoldBackgroundColor: AppColors.lightBg,
+      canvasColor: Colors.white,
       fontFamily: GoogleFonts.poppins().fontFamily,
       textTheme: _buildTextTheme(
         AppColors.lightText,
@@ -238,6 +239,87 @@ class AppTheme {
           borderRadius: BorderRadius.circular(AppRadius.md),
         ),
         behavior: SnackBarBehavior.floating,
+      ),
+      menuTheme: const MenuThemeData(
+        style: MenuStyle(
+          backgroundColor: WidgetStatePropertyAll(Colors.white),
+          surfaceTintColor: WidgetStatePropertyAll(Colors.transparent),
+          elevation: WidgetStatePropertyAll(8),
+          shadowColor: WidgetStatePropertyAll(Color(0x1F0F172A)),
+          padding: WidgetStatePropertyAll(EdgeInsets.symmetric(vertical: 6)),
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(
+              borderRadius: BorderRadius.all(Radius.circular(12)),
+              side: BorderSide(color: Color(0xFFE2E8F0)),
+            ),
+          ),
+        ),
+      ),
+      menuButtonTheme: MenuButtonThemeData(
+        style: ButtonStyle(
+          foregroundColor: const WidgetStatePropertyAll(AppColors.navyDark),
+          overlayColor: WidgetStatePropertyAll(
+            AppColors.navyMid.withValues(alpha: 0.08),
+          ),
+          backgroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.focused) ||
+                states.contains(WidgetState.hovered)) {
+              return AppColors.navyMid.withValues(alpha: 0.06);
+            }
+            return Colors.transparent;
+          }),
+          padding: const WidgetStatePropertyAll(
+            EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          ),
+          minimumSize: const WidgetStatePropertyAll(Size(0, 40)),
+          shape: WidgetStatePropertyAll(
+            LinearBorder.bottom(
+              side: const BorderSide(color: Color(0xFFF1F5F9)),
+            ),
+          ),
+          textStyle: WidgetStatePropertyAll(
+            GoogleFonts.poppins(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w500,
+              color: AppColors.navyDark,
+            ),
+          ),
+        ),
+      ),
+      dropdownMenuTheme: DropdownMenuThemeData(
+        textStyle: GoogleFonts.poppins(
+          fontSize: 13,
+          fontWeight: FontWeight.w500,
+          color: AppColors.navyDark,
+        ),
+        menuStyle: const MenuStyle(
+          backgroundColor: WidgetStatePropertyAll(Colors.white),
+          surfaceTintColor: WidgetStatePropertyAll(Colors.transparent),
+          elevation: WidgetStatePropertyAll(8),
+          shadowColor: WidgetStatePropertyAll(Color(0x1F0F172A)),
+          padding: WidgetStatePropertyAll(EdgeInsets.symmetric(vertical: 6)),
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(
+              borderRadius: BorderRadius.all(Radius.circular(12)),
+              side: BorderSide(color: Color(0xFFE2E8F0)),
+            ),
+          ),
+        ),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        elevation: 8,
+        shadowColor: const Color(0x1F0F172A),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: const BorderSide(color: Color(0xFFE2E8F0)),
+        ),
+        textStyle: GoogleFonts.poppins(
+          fontSize: 12.5,
+          fontWeight: FontWeight.w500,
+          color: AppColors.navyDark,
+        ),
       ),
     );
   }
