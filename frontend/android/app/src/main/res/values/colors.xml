@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- PMS navy, shown while the app starts (before the animated splash). -->
+    <color name="pms_splash_navy">#1A237E</color>
+    <!-- Background of the PMS app icon (adaptive icon, Android 8+). -->
+    <color name="ic_launcher_background">#1A237E</color>
+</resources>
