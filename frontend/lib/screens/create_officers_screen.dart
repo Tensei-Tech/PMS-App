@@ -444,6 +444,9 @@ class _CreateOfficersScreenState extends State<CreateOfficersScreen> {
                 IconButton(
                   tooltip: 'Generate a password',
                   visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints:
+                      const BoxConstraints(minWidth: 32, minHeight: 32),
                   icon: const Icon(Icons.refresh_rounded, size: 18),
                   onPressed: () => setState(() {
                     _passwordCtrl.text = generateOfficerPassword();
@@ -453,6 +456,9 @@ class _CreateOfficersScreenState extends State<CreateOfficersScreen> {
                 IconButton(
                   tooltip: _hidePassword ? 'Show password' : 'Hide password',
                   visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints:
+                      const BoxConstraints(minWidth: 32, minHeight: 32),
                   icon: Icon(
                       _hidePassword
                           ? Icons.visibility_outlined
@@ -549,9 +555,9 @@ class _CreateOfficersScreenState extends State<CreateOfficersScreen> {
                       1,
                       'Officer identity',
                       [
-                        left[0],
+                        // Full name with Gender beside it
+                        _pair(left[0], left[3], leftFlex: 6, rightFlex: 4),
                         _pair(left[1], left[2]),
-                        left[3],
                       ],
                       compact: compact,
                     ),
@@ -560,8 +566,8 @@ class _CreateOfficersScreenState extends State<CreateOfficersScreen> {
                       'Contact and login',
                       [
                         _pair(right[0], right[1], leftFlex: 4, rightFlex: 6),
-                        right[2],
-                        right[3],
+                        // Government email with the password beside it
+                        _pair(right[2], right[3]),
                       ],
                       tinted: true,
                       compact: compact,
@@ -588,8 +594,12 @@ class _CreateOfficersScreenState extends State<CreateOfficersScreen> {
                 Column(children: [
                   _cells(_sectionTitle(1, 'Officer identity'),
                       _sectionTitle(2, 'Contact and login')),
-                  for (var i = 0; i < left.length; i++)
-                    _cells(left[i], right[i]),
+                  // Full name with Gender beside it, then Rank / Buckle;
+                  // Government email with the password beside it.
+                  _cells(_pair(left[0], left[3], leftFlex: 6, rightFlex: 4),
+                      right[0]),
+                  _cells(left[1], right[1]),
+                  _cells(left[2], _pair(right[2], right[3])),
                   const SizedBox(height: 6),
                 ]),
               ]);
