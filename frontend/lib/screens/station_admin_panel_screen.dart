@@ -1,5 +1,7 @@
 // lib/screens/station_admin_panel_screen.dart
-// Dedicated Station Head / SHO Command Center (Officer approvals for lower rank station staff).
+// Dedicated Station Head / SHO Command Center: create officers, approve
+// registrations, see every officer created, and open the station audit log.
+// Each action is a tile with its icon, an optional count chip and a footer CTA.
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -48,20 +50,34 @@ class _StationAdminPanelScreenState extends State<StationAdminPanelScreen> {
     } catch (_) {}
   }
 
-  Widget _countBadge(int count, Color color) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+  /// Small tinted chip on a card: "2 officers", "1 pending".
+  Widget _countChip(int count, String label, Color color) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(
-          color: color,
+          color: color.withValues(alpha: 0.1),
           borderRadius: BorderRadius.circular(20),
         ),
-        child: Text(
-          '$count',
-          style: GoogleFonts.poppins(
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            color: Colors.white,
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Text(
+            '$count',
+            style: GoogleFonts.poppins(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: color,
+            ),
           ),
-        ),
+          if (label.isNotEmpty) ...[
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: GoogleFonts.poppins(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w500,
+                color: color,
+              ),
+            ),
+          ],
+        ]),
       );
 
   Future<void> _fetchPendingCount() async {
@@ -93,7 +109,7 @@ class _StationAdminPanelScreenState extends State<StationAdminPanelScreen> {
       title: 'Station Command Panel',
       heroTitle: stationName,
       heroSubtitle:
-          'Review and approve registration requests for Constables, PSIs, and station staff under your command.',
+          'Add officers, approve registrations and keep an eye on everything happening at your station.',
       heroIcon: Icons.local_police_rounded,
       heroTrailing: _pendingCount > 0
           ? Container(
@@ -134,10 +150,13 @@ class _StationAdminPanelScreenState extends State<StationAdminPanelScreen> {
             builder: (context, constraints) {
               final isWide = constraints.maxWidth >= 720;
               final createCard = _buildCommandCard(
+                compact: !isWide,
                 title: 'Create Officers',
                 subtitle: 'Add officers and staff to $stationName.',
                 icon: Icons.person_add_alt_1_rounded,
                 iconColor: Colors.green.shade700,
+                action: 'Add officer',
+                shortSubtitle: 'Add new officers and staff',
                 onTap: () async {
                   await Navigator.push(
                     context,
@@ -150,13 +169,23 @@ class _StationAdminPanelScreenState extends State<StationAdminPanelScreen> {
               );
 
               final officersCard = _buildCommandCard(
+                compact: !isWide,
                 title: 'All officers and staff',
                 subtitle:
                     'View the officers and staff you created in $stationName.',
                 icon: Icons.groups_rounded,
                 iconColor: Colors.teal.shade700,
+                action: 'View all',
+                shortSubtitle: 'Everyone you have created',
                 trailingBadge: (_officerCount ?? 0) > 0
-                    ? _countBadge(_officerCount!, Colors.teal.shade700)
+                    ? _countChip(
+                        _officerCount!,
+                        !isWide
+                            ? ''
+                            : _officerCount == 1
+                                ? 'officer'
+                                : 'officers',
+                        Colors.teal.shade700)
                     : null,
                 onTap: () async {
                   await Navigator.push(
@@ -170,6 +199,7 @@ class _StationAdminPanelScreenState extends State<StationAdminPanelScreen> {
               );
 
               final approvalsCard = _buildCommandCard(
+                compact: !isWide,
                 title: 'Approval pending',
                 subtitle:
                     'Approve or reject pending registration requests for officers and staff in $stationName.',
@@ -185,25 +215,11 @@ class _StationAdminPanelScreenState extends State<StationAdminPanelScreen> {
                         ),
                       )
                     : _pendingCount > 0
-                        ? Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 9,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.amber.shade800,
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Text(
-                              '$_pendingCount',
-                              style: GoogleFonts.poppins(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: Colors.white,
-                              ),
-                            ),
-                          )
+                        ? _countChip(_pendingCount, isWide ? 'pending' : '',
+                            Colors.amber.shade800)
                         : null,
+                action: 'Review requests',
+                shortSubtitle: 'Approve or reject registrations',
                 onTap: () async {
                   await Navigator.push(
                     context,
@@ -216,11 +232,14 @@ class _StationAdminPanelScreenState extends State<StationAdminPanelScreen> {
               );
 
               final auditCard = _buildCommandCard(
+                compact: !isWide,
                 title: 'Station Audit Trail & Logs',
                 subtitle:
                     'View security events, logins, and officer and staff activity inside $stationName.',
                 icon: Icons.manage_search_rounded,
                 iconColor: AppColors.cyanDark,
+                action: 'Open logs',
+                shortSubtitle: 'Security events and logins',
                 onTap: () {
                   Navigator.push(
                     context,
@@ -231,6 +250,28 @@ class _StationAdminPanelScreenState extends State<StationAdminPanelScreen> {
                 },
               );
 
+              final cards = [
+                createCard,
+                approvalsCard,
+                officersCard,
+                auditCard
+              ];
+
+              // Phones: one under the other as slim rows, so all four fit on
+              // screen without scrolling.
+              if (!isWide) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < cards.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 10),
+                      cards[i],
+                    ],
+                  ],
+                );
+              }
+
+              // Wide: 2 x 2 grid, cards in a row share one height.
               Widget pair(Widget a, Widget b) => IntrinsicHeight(
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -242,27 +283,12 @@ class _StationAdminPanelScreenState extends State<StationAdminPanelScreen> {
                     ),
                   );
 
-              if (isWide) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    pair(createCard, approvalsCard),
-                    const SizedBox(height: 16),
-                    pair(officersCard, auditCard),
-                  ],
-                );
-              }
-
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  createCard,
-                  const SizedBox(height: 12),
-                  approvalsCard,
-                  const SizedBox(height: 12),
-                  officersCard,
-                  const SizedBox(height: 12),
-                  auditCard,
+                  pair(cards[0], cards[1]),
+                  const SizedBox(height: 16),
+                  pair(cards[2], cards[3]),
                 ],
               );
             },
@@ -277,93 +303,244 @@ class _StationAdminPanelScreenState extends State<StationAdminPanelScreen> {
     required String subtitle,
     required IconData icon,
     required Color iconColor,
+    required String action,
+    required bool compact,
+    required String shortSubtitle,
     Widget? trailingBadge,
     required VoidCallback onTap,
   }) {
+    if (compact) {
+      return _buildCompactRow(
+        title: title,
+        subtitle: shortSubtitle,
+        icon: icon,
+        iconColor: iconColor,
+        trailingBadge: trailingBadge,
+        onTap: onTap,
+      );
+    }
+
+    // Wide card: icon + title/description + count on top, a footer with the
+    // action on the left and the arrow pinned to the right edge.
     return Container(
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: const Color(0xFFE2E8F0)),
         boxShadow: [
           BoxShadow(
-            color: AppColors.navyDark.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
+            color: AppColors.navyDark.withValues(alpha: 0.05),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
           ),
         ],
       ),
       child: Material(
         color: Colors.transparent,
-        borderRadius: BorderRadius.circular(16),
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(16),
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            // Text starts at the top, so the titles of two cards side by
-            // side line up even when one description takes two lines.
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          hoverColor: iconColor.withValues(alpha: 0.03),
+          splashColor: iconColor.withValues(alpha: 0.08),
+          child: Stack(children: [
+            // Colored edge, same as the phone rows.
+            Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              child: Container(width: 4, color: iconColor),
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: iconColor.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(icon, color: iconColor, size: 22),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(22, 18, 18, 16),
+                  child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Text(
+                      Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: iconColor.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(icon, color: iconColor, size: 22),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
                               title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: GoogleFonts.poppins(
-                                fontSize: 14,
+                                fontSize: 15,
+                                height: 1.3,
                                 fontWeight: FontWeight.w700,
                                 color: AppColors.navyDark,
                               ),
                             ),
-                          ),
-                          if (trailingBadge != null) ...[
-                            const SizedBox(width: 8),
-                            trailingBadge,
+                            const SizedBox(height: 4),
+                            Text(
+                              subtitle,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.poppins(
+                                fontSize: 12.5,
+                                color: AppColors.lightSubText,
+                                height: 1.45,
+                              ),
+                            ),
                           ],
-                        ],
+                        ),
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        subtitle,
-                        maxLines: 2,
+                      if (trailingBadge != null) ...[
+                        const SizedBox(width: 12),
+                        trailingBadge,
+                      ],
+                    ],
+                  ),
+                ),
+                const Spacer(),
+                Container(
+                  padding: const EdgeInsets.fromLTRB(22, 10, 14, 10),
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFFAFBFD),
+                    border: Border(top: BorderSide(color: Color(0xFFEEF2F6))),
+                  ),
+                  child: Row(children: [
+                    Expanded(
+                      child: Text(
+                        action,
+                        maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: GoogleFonts.poppins(
-                          fontSize: 12,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: iconColor,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        color: iconColor.withValues(alpha: 0.12),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(Icons.arrow_forward_rounded,
+                          size: 16, color: iconColor),
+                    ),
+                  ]),
+                ),
+              ],
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  /// Phone card: one slim row - icon, title + short line, count, arrow.
+  Widget _buildCompactRow({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required Color iconColor,
+    Widget? trailingBadge,
+    required VoidCallback onTap,
+  }) {
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.navyDark.withValues(alpha: 0.05),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          splashColor: iconColor.withValues(alpha: 0.08),
+          child: Stack(children: [
+            // Colored edge so each row keeps its own color.
+            Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              child: Container(width: 4, color: iconColor),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+              child: Row(children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: iconColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(icon, color: iconColor, size: 21),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.poppins(
+                          fontSize: 13.5,
+                          height: 1.3,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.navyDark,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.poppins(
+                          fontSize: 11.5,
                           color: AppColors.lightSubText,
-                          height: 1.35,
                         ),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(width: 10),
-                const Align(
-                  child: Icon(
-                    Icons.arrow_forward_ios_rounded,
-                    size: 14,
-                    color: AppColors.lightSubText,
+                if (trailingBadge != null) ...[
+                  const SizedBox(width: 8),
+                  trailingBadge,
+                ],
+                const SizedBox(width: 8),
+                Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: iconColor.withValues(alpha: 0.1),
+                    shape: BoxShape.circle,
                   ),
+                  child: Icon(Icons.chevron_right_rounded,
+                      size: 18, color: iconColor),
                 ),
-              ],
+              ]),
             ),
-          ),
+          ]),
         ),
       ),
     );

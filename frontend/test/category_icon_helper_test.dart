@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:khakhi_diary/screens/form_i_v_selection_screen.dart';
 import 'package:khakhi_diary/utils/app_constants.dart';
 import 'package:khakhi_diary/utils/category_icon_helper.dart';
 
@@ -132,6 +133,55 @@ void main() {
 
       expect(tester.takeException(), isNull);
       expect(find.byType(SvgPicture), findsNWidgets(8));
+    });
+
+    testWidgets(
+        'CategoryGridCard scales icon badge cleanly to fill wide and compact card slots',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                SizedBox(
+                  width: 260,
+                  height: 82,
+                  child: CategoryGridCard(
+                    category: 'Cheating',
+                    rawCategory: 'Cheating',
+                    icon: Icons.description_rounded,
+                    count: 2,
+                    isAll: false,
+                    onTap: () {},
+                  ),
+                ),
+                SizedBox(
+                  width: 112,
+                  height: 76,
+                  child: CategoryGridCard(
+                    category: 'Theft',
+                    rawCategory: 'Theft',
+                    icon: Icons.security_rounded,
+                    count: 1,
+                    isAll: false,
+                    onTap: () {},
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      final svgs = find.byType(SvgPicture);
+      expect(svgs, findsNWidgets(2));
+      final wideIcon = tester.getSize(svgs.at(0));
+      final compactIcon = tester.getSize(svgs.at(1));
+      expect(wideIcon.height, greaterThanOrEqualTo(33));
+      expect(wideIcon.height, lessThanOrEqualTo(36));
+      expect(compactIcon.height, greaterThanOrEqualTo(20));
     });
   });
 }

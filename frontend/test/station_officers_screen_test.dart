@@ -81,19 +81,21 @@ void main() {
       (tester) async {
     await pump(tester, const StationOfficersScreen());
     expect(find.text('Kamptee Police Station'), findsOneWidget);
-    expect(find.text('Officers (2)'), findsOneWidget);
+    expect(find.text('Officers & staff'), findsOneWidget);
+    expect(find.text('Showing all 2 people'), findsOneWidget);
     expect(find.text('Ramesh Patil'), findsOneWidget);
-    expect(find.text('ASI · Buckle 4521'), findsOneWidget);
-    expect(find.text('Active'), findsOneWidget);
+    expect(find.text('ASI'), findsOneWidget);
+    expect(find.text('Buckle 4521'), findsOneWidget);
+    expect(find.text('Active'), findsNWidgets(2)); // filter + status pill
     expect(find.text('Pending approval'), findsOneWidget);
     expect(find.text('Approve'), findsOneWidget);
 
-    await tester.tap(find.text('Pending 1'));
+    await tester.tap(find.byKey(const Key('officer-filter-pending')));
     await tester.pumpAndSettle();
     expect(find.text('Ramesh Patil'), findsNothing);
     expect(find.text('Sunita Kale'), findsOneWidget);
 
-    await tester.tap(find.text('Active 1'));
+    await tester.tap(find.byKey(const Key('officer-filter-active')));
     await tester.pumpAndSettle();
     expect(find.text('Ramesh Patil'), findsOneWidget);
     expect(find.text('Sunita Kale'), findsNothing);
@@ -108,8 +110,12 @@ void main() {
     expect(approve.single.url.path, contains('u2'));
     expect(find.text('Approve'), findsNothing);
     expect(find.text('Pending approval'), findsNothing);
-    expect(find.text('Active'), findsNWidgets(2));
-    expect(find.text('Active 2'), findsOneWidget);
+    expect(find.text('Active'), findsNWidgets(3)); // filter + 2 pills
+    expect(
+        find.descendant(
+            of: find.byKey(const Key('officer-filter-active')),
+            matching: find.text('2')),
+        findsOneWidget);
   });
 
   testWidgets('no officers yet shows an empty state', (tester) async {
@@ -127,7 +133,7 @@ void main() {
     await tester.tap(find.text('All officers and staff'));
     await tester.pumpAndSettle();
     expect(find.byType(StationOfficersScreen), findsOneWidget);
-    expect(find.text('Officers (2)'), findsOneWidget);
+    expect(find.text('Showing all 2 people'), findsOneWidget);
   });
 
   testWidgets('panel cards: create, approvals, officers and staff, audit',

@@ -98,6 +98,7 @@ import 'repeat_offender_summary_screen.dart';
 import 'elearning_screen.dart';
 import '../widgets/bell_icon_widget.dart';
 import '../widgets/form_iv_category_button.dart';
+import '../widgets/keyboard_grid_navigator.dart';
 import '../widgets/searchable_picker_field.dart';
 import '../widgets/send_broadcast_alert_dialog.dart';
 import '../utils/app_data_cache.dart';
@@ -2195,6 +2196,8 @@ class _HomeTabState extends State<_HomeTab> {
   int _recentLoadEpoch = 0;
   late final List<StreamSubscription> _caseChangeSubs;
   bool _isTileListView = false;
+  final GridKeyboardController _tileKeyboard = GridKeyboardController();
+  List<Classification> _lastDisplayItems = const [];
 
   /// Recent Cases shows this many cases; "Show more" adds [_recentStep].
   static const int _recentStep = 5;
@@ -2710,6 +2713,7 @@ class _HomeTabState extends State<_HomeTab> {
     _carouselPage.dispose();
     _searchCtrl.dispose();
     _searchFocusNode.dispose();
+    _tileKeyboard.dispose();
     _debounce?.cancel();
     try {
       _carouselCtrl.stopAutoPlay();
@@ -3071,116 +3075,127 @@ class _HomeTabState extends State<_HomeTab> {
       child: Row(
         children: [
           Expanded(
-            child: TextField(
-              controller: _searchCtrl,
-              focusNode: _searchFocusNode,
-              autofocus: false,
-              keyboardType: TextInputType.text,
-              textInputAction: TextInputAction.search,
-              textAlignVertical: TextAlignVertical.center,
-              enableSuggestions: true,
-              autocorrect: true,
-              onChanged: _onSearchChanged,
-              style: GoogleFonts.poppins(
-                color: AppColors.lightText,
-                fontSize: 13.5,
-                fontWeight: FontWeight.w500,
-              ),
-              decoration: InputDecoration(
-                isDense: true,
-                filled: false,
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                disabledBorder: InputBorder.none,
-                contentPadding: const EdgeInsets.symmetric(vertical: 10),
-                hintText: TranslationHelper.translate(context,
-                    'Search cases or type module (e.g. Murder, Theft, Missing)...'),
-                hintStyle: GoogleFonts.poppins(
-                  color: const Color(0xFF94A3B8),
-                  fontSize: 13,
-                  fontWeight: FontWeight.w400,
+            child: Focus(
+              skipTraversal: true,
+              canRequestFocus: false,
+              onKeyEvent: (_, event) {
+                if (_searchCtrl.text.trim().isNotEmpty) {
+                  return KeyEventResult.ignored;
+                }
+                return _tileKeyboard.handleSearchKeyEvent(event);
+              },
+              child: TextField(
+                controller: _searchCtrl,
+                focusNode: _searchFocusNode,
+                autofocus: false,
+                keyboardType: TextInputType.text,
+                textInputAction: TextInputAction.search,
+                textAlignVertical: TextAlignVertical.center,
+                enableSuggestions: true,
+                autocorrect: true,
+                onChanged: _onSearchChanged,
+                style: GoogleFonts.poppins(
+                  color: AppColors.lightText,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w500,
                 ),
-                prefixIcon: const Icon(
-                  Icons.search_rounded,
-                  color: Color(0xFF64748B),
-                  size: 18,
-                ),
-                prefixIconConstraints:
-                    const BoxConstraints(minWidth: 40, minHeight: 40),
-                suffixIcon: Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (_searchQuery.isNotEmpty) ...[
+                decoration: InputDecoration(
+                  isDense: true,
+                  filled: false,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  disabledBorder: InputBorder.none,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                  hintText: TranslationHelper.translate(context,
+                      'Search cases or type module (e.g. Murder, Theft, Missing)...'),
+                  hintStyle: GoogleFonts.poppins(
+                    color: const Color(0xFF94A3B8),
+                    fontSize: 13,
+                    fontWeight: FontWeight.w400,
+                  ),
+                  prefixIcon: const Icon(
+                    Icons.search_rounded,
+                    color: Color(0xFF64748B),
+                    size: 18,
+                  ),
+                  prefixIconConstraints:
+                      const BoxConstraints(minWidth: 40, minHeight: 40),
+                  suffixIcon: Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (_searchQuery.isNotEmpty) ...[
+                          _searchActionButton(
+                            icon: Icons.close_rounded,
+                            tooltip: 'Clear Search',
+                            iconColor: const Color(0xFF64748B),
+                            onTap: () {
+                              _searchCtrl.clear();
+                              setState(() => _explicitSearchDate = null);
+                              _onSearchChanged('');
+                            },
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                        Container(
+                          width: 1,
+                          height: 18,
+                          color: const Color(0xFFE2E8F0),
+                        ),
+                        const SizedBox(width: 6),
                         _searchActionButton(
-                          icon: Icons.close_rounded,
-                          tooltip: 'Clear Search',
-                          iconColor: const Color(0xFF64748B),
-                          onTap: () {
-                            _searchCtrl.clear();
-                            setState(() => _explicitSearchDate = null);
-                            _onSearchChanged('');
+                          icon: Icons.mic_rounded,
+                          tooltip: 'Speak / Voice Search',
+                          onTap: () async {
+                            final spoken =
+                                await VoiceSearchDialog.show(context);
+                            if (spoken != null && spoken.trim().isNotEmpty) {
+                              var cleanSpoken = spoken.trim();
+                              while (cleanSpoken.endsWith('.') ||
+                                  cleanSpoken.endsWith(',') ||
+                                  cleanSpoken.endsWith('?') ||
+                                  cleanSpoken.endsWith('!')) {
+                                cleanSpoken = cleanSpoken
+                                    .substring(0, cleanSpoken.length - 1)
+                                    .trim();
+                              }
+                              if (cleanSpoken.isEmpty) return;
+
+                              final parsedDate =
+                                  UniversalSearch.tryParseNaturalDate(
+                                      cleanSpoken);
+                              if (parsedDate != null) {
+                                final formatted = DateFormat('dd MMM yyyy')
+                                    .format(parsedDate);
+                                setState(() {
+                                  _explicitSearchDate = parsedDate;
+                                  _searchQuery = formatted;
+                                  _searchCtrl.text = formatted;
+                                  _invalidateSearchCache();
+                                });
+                              } else {
+                                _searchCtrl.text = cleanSpoken;
+                                _onSearchChanged(cleanSpoken);
+                              }
+                            }
                           },
                         ),
                         const SizedBox(width: 6),
+                        _searchActionButton(
+                          icon: Icons.calendar_month_rounded,
+                          tooltip: 'Select Custom Date',
+                          iconColor: _explicitSearchDate != null
+                              ? Colors.white
+                              : AppColors.navyMid,
+                          backgroundColor: _explicitSearchDate != null
+                              ? AppColors.goldPrimary
+                              : const Color(0xFFF1F5F9),
+                          onTap: () => _showSearchDatePicker(context),
+                        ),
                       ],
-                      Container(
-                        width: 1,
-                        height: 18,
-                        color: const Color(0xFFE2E8F0),
-                      ),
-                      const SizedBox(width: 6),
-                      _searchActionButton(
-                        icon: Icons.mic_rounded,
-                        tooltip: 'Speak / Voice Search',
-                        onTap: () async {
-                          final spoken = await VoiceSearchDialog.show(context);
-                          if (spoken != null && spoken.trim().isNotEmpty) {
-                            var cleanSpoken = spoken.trim();
-                            while (cleanSpoken.endsWith('.') ||
-                                cleanSpoken.endsWith(',') ||
-                                cleanSpoken.endsWith('?') ||
-                                cleanSpoken.endsWith('!')) {
-                              cleanSpoken = cleanSpoken
-                                  .substring(0, cleanSpoken.length - 1)
-                                  .trim();
-                            }
-                            if (cleanSpoken.isEmpty) return;
-
-                            final parsedDate =
-                                UniversalSearch.tryParseNaturalDate(
-                                    cleanSpoken);
-                            if (parsedDate != null) {
-                              final formatted =
-                                  DateFormat('dd MMM yyyy').format(parsedDate);
-                              setState(() {
-                                _explicitSearchDate = parsedDate;
-                                _searchQuery = formatted;
-                                _searchCtrl.text = formatted;
-                                _invalidateSearchCache();
-                              });
-                            } else {
-                              _searchCtrl.text = cleanSpoken;
-                              _onSearchChanged(cleanSpoken);
-                            }
-                          }
-                        },
-                      ),
-                      const SizedBox(width: 6),
-                      _searchActionButton(
-                        icon: Icons.calendar_month_rounded,
-                        tooltip: 'Select Custom Date',
-                        iconColor: _explicitSearchDate != null
-                            ? Colors.white
-                            : AppColors.navyMid,
-                        backgroundColor: _explicitSearchDate != null
-                            ? AppColors.goldPrimary
-                            : const Color(0xFFF1F5F9),
-                        onTap: () => _showSearchDatePicker(context),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -4064,69 +4079,96 @@ class _HomeTabState extends State<_HomeTab> {
 
     final listCols =
         width > 1150 ? 4 : (width > 850 ? 3 : (width > 550 ? 2 : 1));
+    _lastDisplayItems = displayItems;
+    _tileKeyboard.updateMetrics(
+      itemCount: displayItems.length,
+      crossAxisCount: _isTileListView ? listCols : cols,
+    );
 
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(AppRadius.xl),
-        border: Border.all(color: AppColors.lightBorder, width: 1.5),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.06),
-            blurRadius: 14,
-            offset: const Offset(0, 5),
-          ),
-        ],
+    return Focus(
+      skipTraversal: true,
+      canRequestFocus: false,
+      onKeyEvent: (_, event) => _tileKeyboard.handleKeyEvent(
+        event,
+        exitTopFocus: _searchFocusNode,
+        onActivate: (i) {
+          if (i >= 0 && i < _lastDisplayItems.length) {
+            _openClassificationItem(context, _lastDisplayItems[i]);
+          }
+        },
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: _isTileListView
-            ? GridView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: listCols,
-                  mainAxisExtent: 48,
-                  mainAxisSpacing: 8,
-                  crossAxisSpacing: 8,
-                ),
-                itemCount: displayItems.length,
-                itemBuilder: (context, i) =>
-                    _buildClassificationListItem(context, displayItems[i]),
-              )
-            : Column(
-                children: List.generate(groups.length, (gi) {
-                  final group = groups[gi];
-                  final isLast = gi == groups.length - 1;
-                  return Column(
-                    children: [
-                      GridView.builder(
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: cols,
-                          childAspectRatio: isWide ? 0.85 : 0.78,
-                          mainAxisSpacing: 10,
-                          crossAxisSpacing: 10,
+      child: Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(AppRadius.xl),
+          border: Border.all(color: AppColors.lightBorder, width: 1.5),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.06),
+              blurRadius: 14,
+              offset: const Offset(0, 5),
+            ),
+          ],
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: _isTileListView
+              ? GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: listCols,
+                    mainAxisExtent: 48,
+                    mainAxisSpacing: 8,
+                    crossAxisSpacing: 8,
+                  ),
+                  itemCount: displayItems.length,
+                  itemBuilder: (context, i) => _buildClassificationListItem(
+                    context,
+                    displayItems[i],
+                    focusNode: _tileKeyboard.focusNodeFor(i),
+                  ),
+                )
+              : Column(
+                  children: List.generate(groups.length, (gi) {
+                    final group = groups[gi];
+                    final isLast = gi == groups.length - 1;
+                    final groupOffset = gi * itemsPerGroup;
+                    return Column(
+                      children: [
+                        GridView.builder(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          gridDelegate:
+                              SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: cols,
+                            childAspectRatio: isWide ? 0.85 : 0.78,
+                            mainAxisSpacing: 10,
+                            crossAxisSpacing: 10,
+                          ),
+                          itemCount: group.length,
+                          itemBuilder: (context, i) {
+                            return _buildClassificationGridItem(
+                              context,
+                              group[i],
+                              focusNode:
+                                  _tileKeyboard.focusNodeFor(groupOffset + i),
+                            );
+                          },
                         ),
-                        itemCount: group.length,
-                        itemBuilder: (context, i) {
-                          return _buildClassificationGridItem(
-                              context, group[i]);
-                        },
-                      ),
-                      if (!isLast) ...[
-                        const SizedBox(height: 10),
-                        const Divider(
-                            height: 1,
-                            thickness: 1,
-                            color: AppColors.lightBorder),
-                        const SizedBox(height: 10),
+                        if (!isLast) ...[
+                          const SizedBox(height: 10),
+                          const Divider(
+                              height: 1,
+                              thickness: 1,
+                              color: AppColors.lightBorder),
+                          const SizedBox(height: 10),
+                        ],
                       ],
-                    ],
-                  );
-                }),
-              ),
+                    );
+                  }),
+                ),
+        ),
       ),
     );
   }
@@ -4181,7 +4223,10 @@ class _HomeTabState extends State<_HomeTab> {
   }
 
   Widget _buildClassificationListItem(
-      BuildContext context, Classification item) {
+    BuildContext context,
+    Classification item, {
+    FocusNode? focusNode,
+  }) {
     final label = item.name.replaceAll('\n', ' ');
     ServiceData? matchedTool;
     for (final t in ServiceData.dashboardTools) {
@@ -4192,61 +4237,73 @@ class _HomeTabState extends State<_HomeTab> {
       }
     }
 
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: Material(
-        color: Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-          side: const BorderSide(color: AppColors.lightBorder),
-        ),
-        child: InkWell(
-          onTap: () => _openClassificationItem(context, item),
-          borderRadius: BorderRadius.circular(10),
-          hoverColor: AppColors.navyMid.withValues(alpha: 0.06),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-            child: Row(
-              children: [
-                Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    color: AppColors.navyDark.withValues(alpha: 0.06),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Center(
-                    child: _buildGridIcon(
-                      item.name,
-                      matchedTool?.icon ?? _classIcon(item.iconName),
-                      AppColors.navyMid,
-                      18,
+    Widget buildCard(bool focused) {
+      return MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Material(
+          color: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+            side: BorderSide(
+              color: focused ? AppColors.navyMid : AppColors.lightBorder,
+              width: focused ? 1.5 : 1.0,
+            ),
+          ),
+          child: InkWell(
+            focusNode: focusNode,
+            onTap: () => _openClassificationItem(context, item),
+            borderRadius: BorderRadius.circular(10),
+            hoverColor: AppColors.navyMid.withValues(alpha: 0.06),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+              child: Row(
+                children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: AppColors.navyDark.withValues(alpha: 0.06),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Center(
+                      child: _buildGridIcon(
+                        item.name,
+                        matchedTool?.icon ?? _classIcon(item.iconName),
+                        AppColors.navyMid,
+                        18,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 9),
-                Expanded(
-                  child: Text(
-                    TranslationHelper.translate(context, label),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.poppins(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.navyDark,
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Text(
+                      TranslationHelper.translate(context, label),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.poppins(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.navyDark,
+                      ),
                     ),
                   ),
-                ),
-                const Icon(
-                  Icons.chevron_right_rounded,
-                  size: 16,
-                  color: AppColors.lightSubText,
-                ),
-              ],
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    size: 16,
+                    color: AppColors.lightSubText,
+                  ),
+                ],
+              ),
             ),
           ),
         ),
-      ),
+      );
+    }
+
+    if (focusNode == null) return buildCard(false);
+    return ListenableBuilder(
+      listenable: focusNode,
+      builder: (_, __) => buildCard(focusNode.hasFocus),
     );
   }
 
@@ -4336,7 +4393,10 @@ class _HomeTabState extends State<_HomeTab> {
   }
 
   Widget _buildClassificationGridItem(
-      BuildContext context, Classification item) {
+    BuildContext context,
+    Classification item, {
+    FocusNode? focusNode,
+  }) {
     final label = item.name.replaceAll('\n', ' ');
     ServiceData? matchedTool;
     for (final t in ServiceData.dashboardTools) {
@@ -4347,64 +4407,78 @@ class _HomeTabState extends State<_HomeTab> {
       }
     }
 
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () => _openClassificationItem(context, item),
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          hoverColor: AppColors.navyMid.withValues(alpha: 0.06),
-          child: Column(
-            children: [
-              Expanded(
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: AppColors.navyDark.withValues(alpha: 0.05),
-                    borderRadius: BorderRadius.circular(AppRadius.md),
-                    border: Border.all(color: AppColors.lightBorder),
-                  ),
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final side = constraints.maxWidth < constraints.maxHeight
-                          ? constraints.maxWidth
-                          : constraints.maxHeight;
-                      final baseSize = (side * 0.44).clamp(18.0, 30.0);
-                      return Center(
-                        child: _buildGridIcon(
-                            item.name,
-                            matchedTool?.icon ?? _classIcon(item.iconName),
-                            AppColors.navyMid,
-                            baseSize),
-                      );
-                    },
-                  ),
-                ),
-              ),
-              const SizedBox(height: 6),
-              // Fixed two-line label area: one- and two-line labels take the same
-              // height, so every icon box in a row has the same size and position.
-              SizedBox(
-                height: MediaQuery.textScalerOf(context).scale(32.0),
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: Text(
-                    TranslationHelper.translate(context, item.name),
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.poppins(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w600,
-                        height: 1.18,
-                        color: AppColors.lightText),
+    Widget buildTile(bool focused) {
+      return MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            focusNode: focusNode,
+            onTap: () => _openClassificationItem(context, item),
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            hoverColor: AppColors.navyMid.withValues(alpha: 0.06),
+            child: Column(
+              children: [
+                Expanded(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: AppColors.navyDark.withValues(alpha: 0.05),
+                      borderRadius: BorderRadius.circular(AppRadius.md),
+                      border: Border.all(
+                        color:
+                            focused ? AppColors.navyMid : AppColors.lightBorder,
+                        width: focused ? 1.5 : 1.0,
+                      ),
+                    ),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final side =
+                            constraints.maxWidth < constraints.maxHeight
+                                ? constraints.maxWidth
+                                : constraints.maxHeight;
+                        final baseSize = (side * 0.44).clamp(18.0, 30.0);
+                        return Center(
+                          child: _buildGridIcon(
+                              item.name,
+                              matchedTool?.icon ?? _classIcon(item.iconName),
+                              AppColors.navyMid,
+                              baseSize),
+                        );
+                      },
+                    ),
                   ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 6),
+                // Fixed two-line label area: one- and two-line labels take the same
+                // height, so every icon box in a row has the same size and position.
+                SizedBox(
+                  height: MediaQuery.textScalerOf(context).scale(32.0),
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    child: Text(
+                      TranslationHelper.translate(context, item.name),
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.poppins(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          height: 1.18,
+                          color: AppColors.lightText),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
-      ),
+      );
+    }
+
+    if (focusNode == null) return buildTile(false);
+    return ListenableBuilder(
+      listenable: focusNode,
+      builder: (_, __) => buildTile(focusNode.hasFocus),
     );
   }
 

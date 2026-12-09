@@ -139,6 +139,8 @@ void main() {
       (tester) async {
     await pump(tester, 'PI', size: const Size(1366, 560));
     // Empty form + Create account: error lines make every box taller
+    await tester.ensureVisible(find.text('Create account'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Create account'));
     await tester.pumpAndSettle();
     expect(find.text('Enter the full name'), findsOneWidget);
@@ -275,5 +277,68 @@ void main() {
     await tester.drag(list, const Offset(0, -2000));
     await tester.pumpAndSettle();
     expect(find.text('Officer 28'), findsOneWidget);
+  });
+
+  testWidgets(
+      'phone layout pairs Rank/Buckle and Mobile/Personal email into a compact form',
+      (tester) async {
+    ApiService().setAuthToken('test-token');
+    ApiService.clientForTesting = MockClient((request) async {
+      if (request.url.path.contains('/officers/created-by-me/')) {
+        return http.Response('[]', 200,
+            headers: {'content-type': 'application/json'});
+      }
+      return http.Response('{}', 200,
+          headers: {'content-type': 'application/json'});
+    });
+    addTearDown(() => ApiService.clientForTesting = null);
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(ChangeNotifierProvider<AuthProvider>.value(
+      value: _Head('PI'),
+      child: const MaterialApp(home: CreateOfficersScreen()),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    final rankLabel = tester.getRect(find.text('Rank'));
+    final buckleLabel = tester.getRect(find.text('Buckle no.'));
+    expect(rankLabel.right, lessThan(buckleLabel.left));
+    expect((rankLabel.top - buckleLabel.top).abs(), lessThan(2.0));
+
+    final mobileLabel = tester.getRect(find.text('Mobile number'));
+    final personalLabel = tester.getRect(find.text('Personal email'));
+    expect(mobileLabel.right, lessThan(personalLabel.left));
+    expect((mobileLabel.top - personalLabel.top).abs(), lessThan(2.0));
+  });
+
+  testWidgets(
+      'narrow desktop/DevTools viewport (877x725) renders without overflow',
+      (tester) async {
+    ApiService().setAuthToken('test-token');
+    ApiService.clientForTesting = MockClient((request) async {
+      if (request.url.path.contains('/officers/created-by-me/')) {
+        return http.Response('[]', 200,
+            headers: {'content-type': 'application/json'});
+      }
+      return http.Response('{}', 200,
+          headers: {'content-type': 'application/json'});
+    });
+    addTearDown(() => ApiService.clientForTesting = null);
+
+    tester.view.physicalSize = const Size(877, 725);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(ChangeNotifierProvider<AuthProvider>.value(
+      value: _Head('PI'),
+      child: const MaterialApp(home: CreateOfficersScreen()),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
   });
 }

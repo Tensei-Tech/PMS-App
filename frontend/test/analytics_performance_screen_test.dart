@@ -135,6 +135,40 @@ void main() {
     expect(find.text('Total Crime'), findsNothing);
   });
 
+  for (final width in const [1366.0, 360.0]) {
+    testWidgets('Month + Year period filter (width $width)', (tester) async {
+      await pump(tester);
+      tester.view.physicalSize = Size(width, 2400);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('All time'), findsOneWidget);
+
+      // Last year: none of the cases (all created now) are left
+      final now = DateTime.now();
+      await tester.tap(find.byKey(const Key('analytics-year')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('${now.year - 1}').last);
+      await tester.pumpAndSettle();
+      expect(find.text('0 of 0 cases resolved'), findsOneWidget);
+
+      // A month on its own picks that month of this year (January: the
+      // first entry, so it is on screen when the menu opens)
+      await tester.tap(find.byTooltip('Show all time'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('analytics-month')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('January').last);
+      await tester.pumpAndSettle();
+      expect(find.text('January ${now.year}'), findsOneWidget);
+      expect(
+          find.text(now.month == 1
+              ? '41 of 103 cases resolved'
+              : '0 of 0 cases resolved'),
+          findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   group('Station staff see only their own cases', () {
     final records = [
       _record('mine', createdBy: 'hc-uid'),
