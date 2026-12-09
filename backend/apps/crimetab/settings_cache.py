@@ -1,11 +1,12 @@
 """
-Short-lived cache for display settings that the reminder endpoints read on
-every dashboard open but that almost never change: reminder labels, days and
-templates, and the yes/no option value.
+Short-lived cache for display settings that are read on every dashboard or
+form open but almost never change: reminder labels, days and templates, the
+yes/no option value, and the lists every form layout carries (acts and
+sections, dropdown options, the preventive config).
 
 Each lookup costs a round trip to Supabase (about 65 ms). Entries live for TTL
-seconds; any save or delete of ModuleSetting or OptionValue bumps a version
-number, so every cached entry is dropped at once. Changes made with a bulk
+seconds; any save or delete of ModuleSetting, OptionValue, Act or ActSection
+bumps a version number, so every cached entry is dropped at once. Changes made with a bulk
 queryset.update() or directly in the database skip signals and show up
 within TTL seconds.
 
@@ -51,7 +52,9 @@ def cached(parts, compute):
 
 def _connect():
     from apps.crimetab.models import ModuleSetting, OptionValue
-    for model in (ModuleSetting, OptionValue):
+    from apps.crimetab.models.common_form import Act, ActSection
+    # Acts and sections feed the cached charge picker of every form layout.
+    for model in (ModuleSetting, OptionValue, Act, ActSection):
         post_save.connect(invalidate, sender=model, dispatch_uid=f'settings_cache_save_{model.__name__}')
         post_delete.connect(invalidate, sender=model, dispatch_uid=f'settings_cache_delete_{model.__name__}')
 

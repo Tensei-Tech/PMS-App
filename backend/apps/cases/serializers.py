@@ -33,11 +33,46 @@ class CaseRecordListSerializer(serializers.ModelSerializer):
         read_only_fields = ['created_at', 'updated_at']
 
 
+def first_arrest_dates(case_ids):
+    """{case_id: earliest-person arrest datetime} for the cases that have an
+    arrested person, with one query per 500 cases (instead of two per case).
+    "The first" matches the per-case lookup: lowest person_id."""
+    from apps.crimetab.models.common_form import ArrestReleaseStatus
+    result = {}
+    ids = [i for i in case_ids if i is not None]
+    for start in range(0, len(ids), 500):
+        rows = (
+            ArrestReleaseStatus.objects
+            .filter(person__case_id__in=ids[start:start + 500], arrest_datetime__isnull=False)
+            .order_by('person_id')
+            .values_list('person__case_id', 'arrest_datetime')
+        )
+        for case_id, when in rows:
+            result.setdefault(case_id, when)
+    return result
+
+
+class BatchedArrestDateListSerializer(serializers.ListSerializer):
+    """Lists of cases: looks up every case's arrest date in one go."""
+
+    def to_representation(self, data):
+        items = list(data.all() if hasattr(data, 'all') else data)
+        try:
+            self.child._arrest_dates = first_arrest_dates([getattr(o, 'pk', None) for o in items])
+        except Exception:
+            self.child._arrest_dates = None  # fall back to the per-case lookup
+        try:
+            return [self.child.to_representation(item) for item in items]
+        finally:
+            self.child._arrest_dates = None
+
+
 class CaseRecordSerializer(serializers.ModelSerializer):
     arrest_date = serializers.SerializerMethodField()
 
     class Meta:
         model = CaseRecord
+        list_serializer_class = BatchedArrestDateListSerializer
         fields = [
             'id',
             'module_key',
@@ -73,6 +108,13 @@ class CaseRecordSerializer(serializers.ModelSerializer):
         }
 
     def get_arrest_date(self, obj):
+        batch = getattr(self, '_arrest_dates', None)
+        if batch is not None:
+            when = batch.get(obj.pk)
+            if when is not None:
+                return when.isoformat()
+            ex = obj.extra_fields if isinstance(obj.extra_fields, dict) else {}
+            return ex.get('arrest_datetime') or ex.get('arrest_date')
         try:
             arrests = obj.persons.filter(arrest_status__arrest_datetime__isnull=False)
             if arrests.exists():

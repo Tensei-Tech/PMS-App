@@ -71,6 +71,14 @@ class AppPreloader {
   @visibleForTesting
   static Future<void> Function() fetchForms = _fetchForms;
 
+  /// Case lists of the tabs officers open most (Form I-V, Part VI), loaded
+  /// into CaseService's cache so those tabs open with their cases.
+  static const List<String> preloadedModules = ['form_1_5', 'form_6'];
+
+  static Future<void> Function(String station) fetchCaseLists = (station) =>
+      Future.wait(preloadedModules.map(
+          (m) => CaseService().fetchCases(moduleKey: m, stationId: station)));
+
   /// How many form layouts are loaded at the same time.
   static const int formBatchSize = 4;
 
@@ -85,10 +93,11 @@ class AppPreloader {
     final list = names.toList();
     for (var i = 0; i < list.length; i += formBatchSize) {
       await Future.wait(
-        list
-            .skip(i)
-            .take(formBatchSize)
-            .map((name) => CaseService().fetchFormDefinition(name)),
+        list.skip(i).take(formBatchSize).expand((name) => [
+              CaseService().fetchFormDefinition(name),
+              // Its sub-types, so tapping a case type opens at once.
+              CategoryNavigationHelper.getChildren(name),
+            ]),
       );
     }
   }
@@ -126,8 +135,12 @@ class AppPreloader {
       _recentDone = true;
     }));
 
-    // Forms come after the cases, so they never slow the dashboard down.
-    unawaited(future.then((_) => _safely(fetchForms)));
+    // Then the Form I-V / Part VI case lists, then the form layouts, so
+    // none of them slows the dashboard down.
+    final station = target.recentKey;
+    unawaited(future
+        .then((_) => _safely(() => fetchCaseLists(station)))
+        .then((_) => _safely(fetchForms)));
   }
 
   /// Recent Cases preloaded for [station], already loaded, or null. Taken
@@ -162,6 +175,8 @@ class AppPreloader {
     fetchRecent = (station) => CaseService().fetchRecentCases(station);
     fetchSettings = _fetchSettings;
     fetchForms = _fetchForms;
+    fetchCaseLists = (station) => Future.wait(preloadedModules.map(
+        (m) => CaseService().fetchCases(moduleKey: m, stationId: station)));
   }
 
   static bool _recentUsable(String station) {
