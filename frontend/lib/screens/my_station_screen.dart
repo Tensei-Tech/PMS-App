@@ -405,16 +405,14 @@ class _MyStationScreenState extends State<MyStationScreen> {
                       color: on ? _ink : AppColors.lightSubText)),
               const SizedBox(width: 6),
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
                 decoration: BoxDecoration(
                   color: on ? const Color(0xFFE8F1FC) : const Color(0xFFF1F5F9),
                   borderRadius: BorderRadius.circular(AppRadius.full),
                 ),
                 child: Text('${countOf(rank)}',
                     style: _font(10.5,
-                        weight: FontWeight.w700,
-                        color: on ? accent : _muted)),
+                        weight: FontWeight.w700, color: on ? accent : _muted)),
               ),
             ],
           ),
