@@ -8,6 +8,7 @@ import '../services/case_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/app_constants.dart';
 import '../utils/case_report_pdf_helper.dart';
+import '../utils/translation_helper.dart';
 import '../utils/case_visibility.dart';
 import '../utils/police_hierarchy_helper.dart';
 import '../widgets/modern_page_shell.dart';
@@ -37,7 +38,10 @@ class AnalyticsPerformanceScreen extends StatefulWidget {
 
 class _AnalyticsPerformanceScreenState
     extends State<AnalyticsPerformanceScreen> {
-  String _selectedTimeFilter = 'All Time';
+  // Period filter, same Month + Year pickers as the monthly reports.
+  // 0 means "All" (all months / all years).
+  int _month = 0;
+  int _year = 0;
 
   // The station's cases from the Django backend (GET /api/cases/).
   List<ModuleRecord> _records = const [];
@@ -74,11 +78,19 @@ class _AnalyticsPerformanceScreenState
     });
   }
 
-  static const List<String> _timeFilters = [
-    'All Time',
-    'This Month',
-    'Last 30 Days',
-    'This Year',
+  static const List<String> _months = [
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
   ];
 
   @override
@@ -112,44 +124,7 @@ class _AnalyticsPerformanceScreenState
           icon: const Icon(Icons.refresh_rounded, color: AppColors.navyDark),
           onPressed: _loading ? null : () => _load(activeStation),
         ),
-        Padding(
-          padding: const EdgeInsets.only(right: 12),
-          child: Center(
-            child: DropdownButtonHideUnderline(
-              child: Container(
-                height: 36,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF8FAFC),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                ),
-                child: DropdownButton<String>(
-                  value: _selectedTimeFilter,
-                  isDense: true,
-                  icon: const Icon(
-                    Icons.keyboard_arrow_down_rounded,
-                    size: 18,
-                    color: AppColors.navyDark,
-                  ),
-                  style: GoogleFonts.poppins(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.navyDark,
-                  ),
-                  dropdownColor: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                  items: _timeFilters
-                      .map((t) => DropdownMenuItem(value: t, child: Text(t)))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setState(() => _selectedTimeFilter = v);
-                  },
-                ),
-              ),
-            ),
-          ),
-        ),
+        const SizedBox(width: 8),
       ],
       child: Builder(
         builder: (context) {
@@ -208,6 +183,8 @@ class _AnalyticsPerformanceScreenState
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              _buildPeriodBar(context),
+              const SizedBox(height: _gap),
               _buildKpiRow(
                 total: totalCases,
                 pending: pendingCases.length,
@@ -1054,21 +1031,175 @@ class _AnalyticsPerformanceScreenState
   }
 
   List<ModuleRecord> _filterByTime(List<ModuleRecord> records) {
-    if (_selectedTimeFilter == 'All Time') return records;
-
-    final now = DateTime.now();
+    if (_year == 0 && _month == 0) return records;
     return records.where((r) {
       final date = r.createdAt;
-      if (_selectedTimeFilter == 'This Month') {
-        return date.year == now.year && date.month == now.month;
-      }
-      if (_selectedTimeFilter == 'Last 30 Days') {
-        return now.difference(date).inDays <= 30;
-      }
-      if (_selectedTimeFilter == 'This Year') {
-        return date.year == now.year;
-      }
+      if (_year != 0 && date.year != _year) return false;
+      if (_month != 0 && date.month != _month) return false;
       return true;
     }).toList();
+  }
+
+  String _periodLabel(BuildContext context) {
+    if (_month == 0 && _year == 0) {
+      return TranslationHelper.translate(context, 'All time');
+    }
+    final m = _month == 0
+        ? TranslationHelper.translate(context, 'All months')
+        : TranslationHelper.translate(context, _months[_month - 1]);
+    return _year == 0 ? m : '$m $_year';
+  }
+
+  /// "Period" bar: Month + Year dropdowns, styled like the monthly reports.
+  Widget _buildPeriodBar(BuildContext context) {
+    Widget box(Widget child) => Container(
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: AppColors.lightBorder),
+          ),
+          child: DropdownButtonHideUnderline(child: child),
+        );
+    TextStyle itemStyle() => GoogleFonts.poppins(
+          fontSize: 12.5,
+          fontWeight: FontWeight.w600,
+          color: AppColors.navyDark,
+        );
+    const arrow = Icon(Icons.keyboard_arrow_down_rounded,
+        size: 18, color: AppColors.navyMid);
+    final now = DateTime.now().year;
+
+    final monthDropdown = box(DropdownButton<int>(
+      key: const Key('analytics-month'),
+      value: _month,
+      isDense: true,
+      isExpanded: true,
+      menuMaxHeight: 300,
+      borderRadius: BorderRadius.circular(10),
+      icon: arrow,
+      items: [
+        DropdownMenuItem(
+          value: 0,
+          child: Text(TranslationHelper.translate(context, 'All months'),
+              style: itemStyle()),
+        ),
+        for (var i = 0; i < 12; i++)
+          DropdownMenuItem(
+            value: i + 1,
+            child: Text(TranslationHelper.translate(context, _months[i]),
+                style: itemStyle()),
+          ),
+      ],
+      onChanged: (v) => setState(() {
+        _month = v ?? 0;
+        // A month on its own means that month of this year.
+        if (_month != 0 && _year == 0) _year = now;
+      }),
+    ));
+
+    final yearDropdown = box(DropdownButton<int>(
+      key: const Key('analytics-year'),
+      value: _year,
+      isDense: true,
+      isExpanded: true,
+      menuMaxHeight: 300,
+      borderRadius: BorderRadius.circular(10),
+      icon: arrow,
+      items: [
+        DropdownMenuItem(
+          value: 0,
+          child: Text(TranslationHelper.translate(context, 'All years'),
+              style: itemStyle()),
+        ),
+        for (var i = 0; i < 5; i++)
+          DropdownMenuItem(
+            value: now - i,
+            child: Text('${now - i}', style: itemStyle()),
+          ),
+      ],
+      onChanged: (v) => setState(() {
+        _year = v ?? 0;
+        if (_year == 0) _month = 0;
+      }),
+    ));
+
+    final filtered = _month != 0 || _year != 0;
+
+    final label = Row(children: [
+      _iconBox(Icons.calendar_month_rounded, AppColors.navyAccent, size: 36),
+      const SizedBox(width: 10),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              TranslationHelper.translate(context, 'Period'),
+              style: GoogleFonts.poppins(
+                fontSize: 11.5,
+                color: AppColors.lightSubText,
+              ),
+            ),
+            Text(
+              _periodLabel(context),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.poppins(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: AppColors.navyDark,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ]);
+
+    final clear = filtered
+        ? IconButton(
+            tooltip: 'Show all time',
+            icon: const Icon(Icons.close_rounded,
+                size: 18, color: AppColors.lightSubText),
+            onPressed: () => setState(() {
+              _month = 0;
+              _year = 0;
+            }),
+          )
+        : null;
+
+    Widget controls({required bool expand}) => Row(
+          mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+          children: [
+            if (expand)
+              Expanded(flex: 3, child: monthDropdown)
+            else
+              SizedBox(width: 150, child: monthDropdown),
+            const SizedBox(width: 8),
+            if (expand)
+              Expanded(flex: 2, child: yearDropdown)
+            else
+              SizedBox(width: 118, child: yearDropdown),
+            if (clear != null) ...[const SizedBox(width: 4), clear],
+          ],
+        );
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+      decoration: _cardDecoration(),
+      child: LayoutBuilder(builder: (context, c) {
+        if (c.maxWidth < 560) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              label,
+              const SizedBox(height: 10),
+              controls(expand: true),
+            ],
+          );
+        }
+        return Row(children: [Expanded(child: label), controls(expand: false)]);
+      }),
+    );
   }
 }
