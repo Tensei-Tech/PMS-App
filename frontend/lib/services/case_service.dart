@@ -50,6 +50,15 @@ class CaseService {
   final Map<String, List<ModuleRecord>> _casesCache = {};
   final Map<String, DateTime> _casesCacheTime = {};
 
+  /// How long a fetched case list is reused without asking the server.
+  /// Saves and deletes refresh it at once (forceRefresh), so this only
+  /// delays changes made on another phone.
+  static const Duration casesFreshFor = Duration(minutes: 2);
+
+  /// Case-list loads still running, so a screen opened during the splash
+  /// preload waits for that load instead of starting a second one.
+  final Map<String, Future<List<ModuleRecord>>> _casesInFlight = {};
+
   /// Fetch cases for a specific module and station from Django PostgreSQL backend
   Future<List<ModuleRecord>> fetchCases({
     required String moduleKey,
@@ -62,11 +71,29 @@ class CaseService {
 
     if (!forceRefresh && cachedRecords != null && cachedTime != null) {
       final cacheAge = DateTime.now().difference(cachedTime);
-      if (cacheAge < const Duration(seconds: 10)) {
+      if (cacheAge < casesFreshFor) {
         return cachedRecords;
       }
     }
+    final running = _casesInFlight[cacheKey];
+    if (!forceRefresh && running != null) return running;
 
+    final future = _fetchCasesFromServer(moduleKey, stationId, cacheKey);
+    _casesInFlight[cacheKey] = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_casesInFlight[cacheKey], future)) {
+        _casesInFlight.remove(cacheKey);
+      }
+    }
+  }
+
+  Future<List<ModuleRecord>> _fetchCasesFromServer(
+    String moduleKey,
+    String stationId,
+    String cacheKey,
+  ) async {
     final token = await _api.getAuthToken();
     if (token == null || token.isEmpty || _api.isTokenExpired(token)) {
       return _casesCache[cacheKey] ?? [];
@@ -474,6 +501,10 @@ class CaseService {
   }) async {
     final key = '$categoryIdOrName:${stationName ?? ''}';
     if (!forceRefresh && _childrenCache.containsKey(key)) {
+      if (_staleChildren.remove(key)) {
+        unawaited(fetchCategoryChildren(categoryIdOrName,
+            stationName: stationName, forceRefresh: true));
+      }
       return _childrenCache[key]!;
     }
     try {
@@ -490,6 +521,7 @@ class CaseService {
             .map((e) => Map<String, dynamic>.from(e as Map))
             .toList();
         _childrenCache[key] = list;
+        _staleChildren.remove(key);
         return list;
       }
     } catch (e) {
@@ -497,7 +529,8 @@ class CaseService {
         debugPrint('[CaseService] fetchCategoryChildren exception: $e');
       }
     }
-    return [];
+    // Offline or server error: keep the last list rather than "no children".
+    return _childrenCache[key] ?? [];
   }
 
   /// Fetch unified dashboard tabs (Groups 1-5 & Part 6 + All Standalone Tabs):
@@ -534,7 +567,27 @@ class CaseService {
     _dashboardToolsCache = null;
     _tabListCache.clear();
     _childrenCache.clear();
+    _staleTabLists.clear();
+    _staleChildren.clear();
   }
+
+  /// Same user, but the lists are old: keep showing them, and fetch each one
+  /// again in the background the next time it is asked for. (Clearing them
+  /// made every screen show a spinner again every 10 minutes.)
+  void markCategoryCacheStale() {
+    _allCategoriesCache = null;
+    _dashboardToolsCache = null;
+    _staleTabLists
+      ..clear()
+      ..addAll(_tabListCache.keys);
+    _staleChildren
+      ..clear()
+      ..addAll(_childrenCache.keys);
+  }
+
+  /// Cached lists that are shown at once but refreshed in the background.
+  final Set<String> _staleTabLists = {};
+  final Set<String> _staleChildren = {};
 
   /// Lists of tabs from the database, kept per session (in memory) and on the
   /// device (SharedPreferences), keyed by API route. When the backend cannot
@@ -546,6 +599,9 @@ class CaseService {
   Future<List<Map<String, dynamic>>> _fetchTabList(String route,
       {bool forceRefresh = false}) async {
     if (!forceRefresh && _tabListCache.containsKey(route)) {
+      if (_staleTabLists.remove(route)) {
+        unawaited(_fetchTabList(route, forceRefresh: true));
+      }
       return _tabListCache[route]!;
     }
     try {

@@ -4,14 +4,17 @@ import 'package:khakhi_diary/utils/app_data_cache.dart';
 
 void main() {
   late int clears;
+  late int refreshes;
   late DateTime clock;
 
   setUp(() {
     AppDataCache.resetForTest();
     clears = 0;
+    refreshes = 0;
     clock = DateTime(2026, 10, 25, 10);
     AppDataCache.now = () => clock;
     AppDataCache.clearCaches = () => clears++;
+    AppDataCache.refreshCaches = () => refreshes++;
   });
 
   tearDown(AppDataCache.resetForTest);
@@ -32,11 +35,13 @@ void main() {
     expect(clears, 1);
   });
 
-  test('caches older than maxAge are cleared', () {
+  test('same user, caches older than maxAge: kept and refreshed, not cleared',
+      () {
     AppDataCache.ensureFresh(scopeA);
     clock = clock.add(AppDataCache.maxAge + const Duration(seconds: 1));
     expect(AppDataCache.ensureFresh(scopeA), isTrue);
-    expect(clears, 2);
+    expect(clears, 1);
+    expect(refreshes, 1);
   });
 
   test('another user, state or station clears the caches', () {

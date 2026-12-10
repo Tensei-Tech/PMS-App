@@ -39,6 +39,9 @@ void main() {
       formsCalls++;
       order.add('forms');
     };
+    AppPreloader.fetchCaseLists = (station) async {
+      order.add('case lists:$station');
+    };
     AppPreloader.fetchRecent = (station) async {
       recentCalls.add(station);
       order.add('cases');
@@ -64,8 +67,22 @@ void main() {
     AppPreloader.start(kamptee);
     await pumpEventQueue();
     expect(formsCalls, 1);
-    expect(order, ['cases', 'forms']);
+    expect(order, ['cases', 'case lists:Kamptee', 'forms']);
     // Same officer again: forms are not loaded twice.
+    AppPreloader.start(kamptee);
+    await pumpEventQueue();
+    expect(formsCalls, 1);
+  });
+
+  test('case lists use ALL for an officer without a station', () async {
+    AppPreloader.start(
+        const PreloadTarget(uid: 'u9', stateCode: 'MH', station: ''));
+    await pumpEventQueue();
+    expect(order, contains('case lists:ALL'));
+  });
+
+  test('a failing case-list load still loads the forms', () async {
+    AppPreloader.fetchCaseLists = (_) async => throw Exception('offline');
     AppPreloader.start(kamptee);
     await pumpEventQueue();
     expect(formsCalls, 1);

@@ -2,7 +2,7 @@ import json
 import logging
 from typing import List, Dict, Any, Optional
 from django.db import transaction
-from django.db.models import F, Q
+from django.db.models import F, Prefetch, Q
 from apps.crimetab.models.groupings import CaseCategory
 from apps.crimetab.models.dynamic_engine import (
     FieldTemplate,
@@ -19,6 +19,21 @@ from apps.crimetab.models.common_form import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _schema_key() -> str:
+    """Cache-key part for the active tenant schema ('default' = the
+    connection's own search_path, used when no TenantContext is open)."""
+    from apps.core.tenancy import _get_schema_stack
+    stack = _get_schema_stack()
+    return stack[-1] if stack else 'default'
+
+
+def _cached(name: str, compute):
+    """Per-tenant short-lived cache for lists that every form open reads but
+    that almost never change (see apps/crimetab/settings_cache.py)."""
+    from apps.crimetab import settings_cache
+    return settings_cache.cached(('form_def', name, _schema_key()), compute)
 
 PREVENTIVE_ACTION_OPTION_GROUP = 'preventive_action_types'
 GENDER_OPTION_GROUP = 'gender'
@@ -42,6 +57,47 @@ def get_option_values_by_group(option_group: str) -> List[str]:
         .order_by('display_order', 'id')
         .values_list('option_value', flat=True)
     )
+
+
+def get_option_values_for_groups(option_groups) -> Dict[str, List[str]]:
+    """Active option values for several groups with ONE query, in display
+    order: {group: [values]}. Groups with no active values map to []."""
+    groups = sorted({g for g in option_groups if g})
+    result: Dict[str, List[str]] = {g: [] for g in groups}
+    if not groups:
+        return result
+    rows = (
+        OptionValue.objects.filter(option_group__in=groups, is_active=True)
+        .order_by('display_order', 'id')
+        .values_list('option_group', 'option_value')
+    )
+    for group, value in rows:
+        result.setdefault(group, []).append(value)
+    return result
+
+
+def get_acts_and_sections() -> Dict[str, Any]:
+    """Master Acts & Sections for the form's charge picker, built with two
+    queries (acts, then all their sections in order)."""
+    acts_dict: Dict[str, Any] = {}
+    sections_qs = ActSection.objects.order_by('section_number')
+    for act in Act.objects.prefetch_related(Prefetch('sections', queryset=sections_qs)):
+        key = 'BNS' if ('Bharatiya Nyaya' in act.act_name or 'BNS' in act.act_name) else act.act_name
+        acts_dict[key] = {
+            'act_id': act.act_id,
+            'label': act.act_name,
+            'hint': 'Applies to offences on or after 1 July 2024.' if key == 'BNS' else '',
+            'sections': [
+                {
+                    'val': s.section_number,
+                    'label': f"{s.section_number} - {s.section_title}",
+                    'title': s.section_title,
+                    'cat': key,
+                }
+                for s in act.sections.all()
+            ],
+        }
+    return acts_dict
 
 
 def get_gender_choices() -> List[str]:
@@ -455,6 +511,19 @@ def get_form_definition(
             extra_fields = _fetch_field_template_fields(FieldTemplateField.objects.filter(template_id=t_id))
             fields.extend(extra_fields)
 
+    # Dropdown options for every field that names an option group: one
+    # (cached) query for all of them instead of one per field.
+    wanted_groups = sorted({
+        (_safe_get_attr(f, 'options_source') or '')
+        for f in fields
+        if (_safe_get_attr(f, 'options_source') or '')
+        and not (_safe_get_attr(f, 'options_source') or '').startswith('auto:')
+    })
+    group_options = _cached(
+        'option_groups:' + ','.join(wanted_groups),
+        lambda: get_option_values_for_groups(wanted_groups),
+    ) if wanted_groups else {}
+
     # 4. De-duplicate by field_key, preserving highest priority display_order
     seen = set()
     ordered_fields = []
@@ -487,7 +556,7 @@ def get_form_definition(
                 default_val = str(raw_default) if raw_default is not None else None
 
             if opt_source and isinstance(f_config, dict) and not f_config.get('options'):
-                dyn_opts = get_option_values_by_group(opt_source)
+                dyn_opts = group_options.get(opt_source)
                 if dyn_opts:
                     f_config = dict(f_config)
                     f_config['options'] = dyn_opts
@@ -511,25 +580,8 @@ def get_form_definition(
                 'default_value': default_val,
             })
 
-    # 5. Master Acts & Sections
-    acts_dict = {}
-    for act in Act.objects.prefetch_related('sections').all():
-        key = 'BNS' if ('Bharatiya Nyaya' in act.act_name or 'BNS' in act.act_name) else act.act_name
-        sections_list = [
-            {
-                'val': s.section_number,
-                'label': f"{s.section_number} - {s.section_title}",
-                'title': s.section_title,
-                'cat': key
-            }
-            for s in act.sections.all().order_by('section_number')
-        ]
-        acts_dict[key] = {
-            'act_id': act.act_id,
-            'label': act.act_name,
-            'hint': 'Applies to offences on or after 1 July 2024.' if key == 'BNS' else '',
-            'sections': sections_list
-        }
+    # 5. Master Acts & Sections (same for every form; cached per tenant)
+    acts_dict = dict(_cached('acts_sections', get_acts_and_sections)) if has_linked_bundle else {}
 
     statutory_fallbacks = {
         'POCSO': {
@@ -606,8 +658,8 @@ def get_form_definition(
         if k not in acts_dict:
             acts_dict[k] = v
 
-    preventive_choices = get_preventive_action_types() if has_linked_bundle else []
-    gender_choices = get_gender_choices() if has_linked_bundle else []
+    preventive_choices = _cached('preventive_types', get_preventive_action_types) if has_linked_bundle else []
+    gender_choices = _cached('genders', get_gender_choices) if has_linked_bundle else []
     procedural_map = {
         'chkPanchSpot': 'Spot Panchanama',
         'chkSeizurePanch': 'Seizure Panchanama',
@@ -620,7 +672,7 @@ def get_form_definition(
 
     preventive_cfg = None
     if cat_code in ('preventive', 'stand_preventive') or category.category_id == 274 or has_linked_bundle:
-        preventive_cfg = get_preventive_configuration()
+        preventive_cfg = _cached('preventive_config', get_preventive_configuration)
 
     return {
         'category_id': category.category_id,
