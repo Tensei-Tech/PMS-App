@@ -30,15 +30,23 @@ class CaseReportPdfHelper {
     );
   }
 
-  static Future<void> view(BuildContext context, ModuleRecord record) async {
+  static Future<void> view(
+    BuildContext context,
+    ModuleRecord record, {
+    VoidCallback? onEdit,
+  }) async {
     final bytes = await CaseService().fetchCaseReportPdfBytes(record.id);
     if (!context.mounted) return;
     if (bytes == null || bytes.isEmpty) {
       _fail(context, 'Failed to load case details.');
       return;
     }
-    await PdfDocumentViewScreen.open(context,
-        pdfBytes: bytes, moduleName: _tabName(record));
+    await PdfDocumentViewScreen.open(
+      context,
+      pdfBytes: bytes,
+      moduleName: _tabName(record),
+      onEdit: onEdit,
+    );
   }
 
   static Future<void> download(

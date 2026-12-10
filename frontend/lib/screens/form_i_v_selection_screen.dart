@@ -2059,9 +2059,24 @@ class _FormIVSelectionScreenState extends State<FormIVSelectionScreen> {
                                   event,
                                   onActivate: (i) {
                                     if (i >= 0 && i < visibleRecords.length) {
+                                      final rec = visibleRecords[i];
+                                      final canEdit = !_readOnly &&
+                                          PoliceRbacHelper.canEditRecord(
+                                            rec,
+                                            context.read<AuthProvider>(),
+                                          );
                                       CaseReportPdfHelper.view(
                                         context,
-                                        visibleRecords[i],
+                                        rec,
+                                        onEdit: canEdit
+                                            ? () => _openForm(
+                                                  rec.subCategory?.isNotEmpty ==
+                                                          true
+                                                      ? rec.subCategory!
+                                                      : rec.title,
+                                                  existingRecord: rec,
+                                                )
+                                            : null,
                                       );
                                     }
                                   },
@@ -2121,9 +2136,28 @@ class _FormIVSelectionScreenState extends State<FormIVSelectionScreen> {
                                                 : record.title,
                                             existingRecord: record,
                                           ),
-                                          onView: () =>
-                                              CaseReportPdfHelper.view(
-                                                  context, record),
+                                          onView: () {
+                                            final canEdit = !_readOnly &&
+                                                PoliceRbacHelper.canEditRecord(
+                                                  record,
+                                                  context.read<AuthProvider>(),
+                                                );
+                                            CaseReportPdfHelper.view(
+                                              context,
+                                              record,
+                                              onEdit: canEdit
+                                                  ? () => _openForm(
+                                                        record.subCategory
+                                                                    ?.isNotEmpty ==
+                                                                true
+                                                            ? record
+                                                                .subCategory!
+                                                            : record.title,
+                                                        existingRecord: record,
+                                                      )
+                                                  : null,
+                                            );
+                                          },
                                         ),
                                       ),
                                     );
