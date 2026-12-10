@@ -161,22 +161,24 @@ class _DynamicDependentDropdownState extends State<DynamicDependentDropdown> {
         : (widget.controller?.text.trim() ?? '');
 
     final items = <DropdownMenuItem<String>>[];
+    final itemLabels = <String>[];
     final rawById = <String, dynamic>{};
     for (final row in _rows) {
       final raw = row[widget.valueKey];
       final id = DynamicDependentDropdown._text(raw);
       if (id.isEmpty || rawById.containsKey(id)) continue;
       rawById[id] = raw;
-      items.add(_item(id, _labelOf(row)));
+      final label = _labelOf(row);
+      itemLabels.add(label);
+      items.add(_item(id, label));
     }
     // An answer the list does not hold (older records typed the Act or
     // Section as text): kept and shown as it was saved.
     final isOldText = current.isNotEmpty && !rawById.containsKey(current);
     if (isOldText) {
-      items.insert(
-          0,
-          _item(current, _loading ? current : '$current (earlier entry)',
-              italic: !_loading));
+      final oldLabel = _loading ? current : '$current (earlier entry)';
+      itemLabels.insert(0, oldLabel);
+      items.insert(0, _item(current, oldLabel, italic: !_loading));
     }
 
     final waitingForParent =
@@ -219,8 +221,24 @@ class _DynamicDependentDropdownState extends State<DynamicDependentDropdown> {
       key: ValueKey('${widget.fieldDef.fieldKey}|$_loadedRoute|'
           '${items.length}|$current'),
       isExpanded: true,
-      menuMaxHeight: 360,
+      dropdownColor: Colors.white,
+      borderRadius: BorderRadius.circular(12),
+      menuMaxHeight: AppTheme.dropdownMaxHeight(context),
+      icon: const Icon(Icons.keyboard_arrow_down_rounded,
+          size: 20, color: AppColors.lightSubText),
       initialValue: current.isEmpty ? null : current,
+      selectedItemBuilder: (_) => [
+        for (final lbl in itemLabels)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              lbl,
+              overflow: TextOverflow.ellipsis,
+              style:
+                  GoogleFonts.poppins(fontSize: 13, color: AppColors.lightText),
+            ),
+          ),
+      ],
       items: items,
       onChanged: canPick
           ? (id) {
@@ -244,14 +262,9 @@ class _DynamicDependentDropdownState extends State<DynamicDependentDropdown> {
           {bool italic = false}) =>
       DropdownMenuItem<String>(
         value: id,
-        child: Text(
+        child: AppTheme.dropdownItemChild(
           label,
-          overflow: TextOverflow.ellipsis,
-          style: GoogleFonts.poppins(
-            fontSize: 13,
-            color: AppColors.lightText,
-            fontStyle: italic ? FontStyle.italic : FontStyle.normal,
-          ),
+          italic: italic,
         ),
       );
 }

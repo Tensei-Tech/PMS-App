@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../modules/core/models/base_record.dart';
+import '../providers/auth_provider.dart';
 import '../services/case_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/police_rbac_helper.dart';
 import '../widgets/custom_pdf_preview_dialog.dart';
+import '../widgets/dynamic_form/dynamic_form_screen.dart';
 import '../widgets/pdf_document_view_screen.dart';
 
 /// View and PDF of a "1 to 5" / Part 6 case, the same way the RTI tab does
@@ -34,7 +38,37 @@ class CaseReportPdfHelper {
     BuildContext context,
     ModuleRecord record, {
     VoidCallback? onEdit,
+    bool readOnly = false,
   }) async {
+    VoidCallback? effectiveOnEdit = onEdit;
+    if (effectiveOnEdit == null && !readOnly) {
+      bool canEdit = false;
+      try {
+        canEdit = PoliceRbacHelper.canEditRecord(
+          record,
+          context.read<AuthProvider>(),
+        );
+      } catch (_) {}
+      if (canEdit) {
+        final tab = _tabName(record);
+        effectiveOnEdit = () {
+          if (!context.mounted) return;
+          Navigator.push(
+            context,
+            AppTheme.fadeSlideRoute(
+              page: DynamicFormScreen(
+                categoryId:
+                    record.extraFields['categoryId'] ?? record.subCategory,
+                moduleLabel: tab,
+                moduleKey: record.moduleKey,
+                subCategory: tab,
+                existingRecord: record,
+              ),
+            ),
+          );
+        };
+      }
+    }
     final bytes = await CaseService().fetchCaseReportPdfBytes(record.id);
     if (!context.mounted) return;
     if (bytes == null || bytes.isEmpty) {
@@ -45,7 +79,7 @@ class CaseReportPdfHelper {
       context,
       pdfBytes: bytes,
       moduleName: _tabName(record),
-      onEdit: onEdit,
+      onEdit: effectiveOnEdit,
     );
   }
 

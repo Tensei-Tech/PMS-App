@@ -20,8 +20,13 @@ String _safeTrim(dynamic val, [String fallback = '']) {
 /// Opens a case's view: the case report the server builds (the same view
 /// as Home -> Form I-V -> View). A.D. cases keep their A.D. page; [ad]
 /// overrides the record's own module when a screen already knows it.
-Future<void> openCaseDetail(BuildContext context, ModuleRecord record,
-    {bool? ad}) async {
+Future<void> openCaseDetail(
+  BuildContext context,
+  ModuleRecord record, {
+  bool? ad,
+  VoidCallback? onEdit,
+  bool readOnly = false,
+}) async {
   if (ad ?? record.moduleKey == 'ad') {
     await Navigator.push(
       context,
@@ -30,7 +35,12 @@ Future<void> openCaseDetail(BuildContext context, ModuleRecord record,
     );
     return;
   }
-  await CaseReportPdfHelper.view(context, record);
+  await CaseReportPdfHelper.view(
+    context,
+    record,
+    onEdit: onEdit,
+    readOnly: readOnly,
+  );
 }
 
 /// Modern unified data table for case lists in My Cases and Dashboard.

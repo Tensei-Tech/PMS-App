@@ -230,4 +230,37 @@ void main() {
     expect(find.text('Station Officers'), findsNothing);
     expect(find.text('Station Staff Approvals (Pending)'), findsNothing);
   });
+
+  testWidgets('switches between grid and list view on desktop and phone',
+      (tester) async {
+    await pump(tester, const StationOfficersScreen());
+
+    // Default is grid view: two cards side-by-side at same Y.
+    expect(tester.getTopLeft(find.text('Ramesh Patil')).dy,
+        equals(tester.getTopLeft(find.text('Sunita Kale')).dy));
+
+    // Switch to list view.
+    await tester.tap(find.byKey(const Key('officers-view-list')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ListView), findsOneWidget);
+    expect(tester.getTopLeft(find.text('Sunita Kale')).dy,
+        greaterThan(tester.getTopLeft(find.text('Ramesh Patil')).dy));
+    expect(find.text('ASI  •  Buckle 4521  •  9822011234'), findsOneWidget);
+    expect(find.text('View details'), findsOneWidget);
+    expect(find.text('Approve'), findsOneWidget);
+
+    // Resize to phone width (360x780) and verify list view fits cleanly.
+    tester.view.physicalSize = const Size(360, 780);
+    await tester.pumpAndSettle();
+    expect(find.text('Ramesh Patil'), findsOneWidget);
+    expect(find.text('Sunita Kale'), findsOneWidget);
+    expect(find.text('Approve'), findsOneWidget);
+    expect(find.text('View details'), findsNothing);
+
+    // Switch back to grid view.
+    await tester.tap(find.byKey(const Key('officers-view-grid')));
+    await tester.pumpAndSettle();
+    expect(find.byType(ListView), findsNothing);
+  });
 }

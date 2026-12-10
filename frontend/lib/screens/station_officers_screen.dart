@@ -36,7 +36,7 @@ class StationOfficersScreen extends StatefulWidget {
 class _StationOfficersScreenState extends State<StationOfficersScreen> {
   // Shared look with the Command Panel / Pending Approvals cards.
   static const _border = Color(0xFFE2E8F0);
-  static const _radius = 16.0;
+  static const _radius = 12.0;
   static const _activeFg = Color(0xFF1B5E20);
   static final _pendingColor = Colors.amber.shade800;
   static const _approveGreen = Color(0xFF2E7D32);
@@ -61,6 +61,8 @@ class _StationOfficersScreenState extends State<StationOfficersScreen> {
   }
 
   StationOfficerFilter _filter = StationOfficerFilter.all;
+  bool? _listView;
+  bool get _isListView => _listView ?? false;
   final Set<String> _approving = {};
 
   @override
@@ -247,12 +249,12 @@ class _StationOfficersScreenState extends State<StationOfficersScreen> {
           Text(
             'Officers & staff',
             style: GoogleFonts.poppins(
-              fontSize: 16,
+              fontSize: 14.5,
               fontWeight: FontWeight.w700,
               color: AppColors.navyDark,
             ),
           ),
-          const SizedBox(height: 2),
+          const SizedBox(height: 1),
           Text(
             _filter == StationOfficerFilter.all
                 ? 'Showing all ${shown.length} '
@@ -261,17 +263,48 @@ class _StationOfficersScreenState extends State<StationOfficersScreen> {
                     ? '${shown.length} active'
                     : '${shown.length} awaiting your approval',
             style: GoogleFonts.poppins(
-                fontSize: 12.5, color: AppColors.lightSubText),
+                fontSize: 11.5, color: AppColors.lightSubText),
           ),
         ],
       );
 
+      final viewButtons = _viewModeButtons();
+
       final toolbar = stacked
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [heading, const SizedBox(height: 12), filters],
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: heading),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: _border),
+                      ),
+                      child: viewButtons,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                filters,
+              ],
             )
-          : Row(children: [Expanded(child: heading), filters]);
+          : Row(children: [
+              Expanded(child: heading),
+              _segmented(
+                [
+                  (StationOfficerFilter.all, 'All', _officers.length),
+                  (StationOfficerFilter.active, 'Active', active),
+                  (StationOfficerFilter.pending, 'Pending', pending),
+                ],
+                expand: false,
+                trailing: viewButtons,
+              ),
+            ]);
 
       final Widget list;
       if (shown.isEmpty) {
@@ -284,8 +317,16 @@ class _StationOfficersScreenState extends State<StationOfficersScreen> {
               ? 'No officers are waiting for your approval.'
               : 'Approved officers will show up here.',
         );
+      } else if (_isListView) {
+        list = ListView.separated(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: shown.length,
+          separatorBuilder: (_, __) => const SizedBox(height: 8),
+          itemBuilder: (_, i) => _officerListTile(shown[i], compact: stacked),
+        );
       } else {
-        const gap = 16.0;
+        const gap = 12.0;
         final rows = <Widget>[];
         for (var i = 0; i < shown.length; i += cols) {
           rows.add(Padding(
@@ -341,9 +382,61 @@ class _StationOfficersScreenState extends State<StationOfficersScreen> {
         ),
       );
 
+  Widget _viewModeButtons() {
+    Widget btn({
+      required Key key,
+      required IconData icon,
+      required String tooltip,
+      required bool selected,
+      required VoidCallback onTap,
+    }) {
+      return Tooltip(
+        message: tooltip,
+        child: Material(
+          key: key,
+          color: selected ? AppColors.navyMid : Colors.transparent,
+          borderRadius: BorderRadius.circular(7),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(7),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              child: Icon(
+                icon,
+                size: 16,
+                color: selected ? Colors.white : AppColors.lightSubText,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        btn(
+          key: const Key('officers-view-grid'),
+          icon: Icons.grid_view_rounded,
+          tooltip: 'Grid view',
+          selected: !_isListView,
+          onTap: () => setState(() => _listView = false),
+        ),
+        const SizedBox(width: 2),
+        btn(
+          key: const Key('officers-view-list'),
+          icon: Icons.view_list_rounded,
+          tooltip: 'List view',
+          selected: _isListView,
+          onTap: () => setState(() => _listView = true),
+        ),
+      ],
+    );
+  }
+
   /// Pill-style segmented filter: "All 3 | Active 2 | Pending 1".
   Widget _segmented(List<(StationOfficerFilter, String, int)> items,
-      {required bool expand}) {
+      {required bool expand, Widget? trailing}) {
     Widget seg((StationOfficerFilter, String, int) it) {
       final (f, label, count) = it;
       final selected = _filter == f;
@@ -353,13 +446,13 @@ class _StationOfficersScreenState extends State<StationOfficersScreen> {
       return Material(
         key: Key('officer-filter-${f.name}'),
         color: selected ? AppColors.navyMid : Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(7),
         child: InkWell(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(7),
           onTap: () => setState(() => _filter = f),
           child: Padding(
             padding:
-                EdgeInsets.symmetric(horizontal: expand ? 8 : 14, vertical: 8),
+                EdgeInsets.symmetric(horizontal: expand ? 6 : 10, vertical: 6),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
@@ -370,17 +463,17 @@ class _StationOfficersScreenState extends State<StationOfficersScreen> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.poppins(
-                      fontSize: 12.5,
+                      fontSize: 12,
                       fontWeight: FontWeight.w600,
                       color: selected ? Colors.white : AppColors.navyDark,
                     ),
                   ),
                 ),
-                SizedBox(width: expand ? 6 : 8),
+                SizedBox(width: expand ? 5 : 6),
                 Container(
-                  constraints: const BoxConstraints(minWidth: 22),
+                  constraints: const BoxConstraints(minWidth: 20),
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                      const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                   decoration: BoxDecoration(
                     color: selected
                         ? Colors.white.withValues(alpha: 0.2)
@@ -391,7 +484,7 @@ class _StationOfficersScreenState extends State<StationOfficersScreen> {
                     '$count',
                     textAlign: TextAlign.center,
                     style: GoogleFonts.poppins(
-                      fontSize: 11,
+                      fontSize: 10.5,
                       fontWeight: FontWeight.w700,
                       color: selected ? Colors.white : accent,
                     ),
@@ -405,10 +498,10 @@ class _StationOfficersScreenState extends State<StationOfficersScreen> {
     }
 
     return Container(
-      padding: const EdgeInsets.all(4),
+      padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(13),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(color: _border),
       ),
       child: Row(
@@ -418,12 +511,32 @@ class _StationOfficersScreenState extends State<StationOfficersScreen> {
             if (i > 0) const SizedBox(width: 4),
             expand ? Expanded(child: seg(items[i])) : seg(items[i]),
           ],
+          if (trailing != null) ...[
+            Container(
+              width: 1,
+              height: 20,
+              margin: const EdgeInsets.symmetric(horizontal: 6),
+              color: _border,
+            ),
+            trailing,
+          ],
         ],
       ),
     );
   }
 
-  Widget _officerCard(Map<String, dynamic> o) {
+  ({
+    String name,
+    String initials,
+    String rank,
+    String badge,
+    String phone,
+    String uid,
+    bool pending,
+    bool busy,
+    Color statusColor,
+    String statusText,
+  }) _officerInfo(Map<String, dynamic> o) {
     final name = (o['name']?.toString() ?? '').trim();
     final initials = name
         .split(RegExp(r'\s+'))
@@ -439,7 +552,6 @@ class _StationOfficersScreenState extends State<StationOfficersScreen> {
     final inactive = _isInactive(o);
     final pending = !active && !inactive;
     final busy = _approving.contains(uid);
-
     final Color statusColor = active
         ? _activeFg
         : inactive
@@ -448,219 +560,379 @@ class _StationOfficersScreenState extends State<StationOfficersScreen> {
     final String statusText =
         active ? 'Active' : (inactive ? 'Deactivated' : 'Pending approval');
 
-    return Container(
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(_radius),
-        border: Border.all(color: _border),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.navyDark.withValues(alpha: 0.05),
-            blurRadius: 14,
-            offset: const Offset(0, 4),
+    return (
+      name: name,
+      initials: initials,
+      rank: rank,
+      badge: badge,
+      phone: phone,
+      uid: uid,
+      pending: pending,
+      busy: busy,
+      statusColor: statusColor,
+      statusText: statusText,
+    );
+  }
+
+  Widget _cardShell({required VoidCallback onTap, required Widget child}) =>
+      Container(
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(_radius),
+          border: Border.all(color: _border),
+          boxShadow: [
+            BoxShadow(
+              color: AppColors.navyDark.withValues(alpha: 0.05),
+              blurRadius: 14,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(onTap: onTap, child: child),
+        ),
+      );
+
+  Widget _avatar(String initials, {double size = 46, double fontSize = 15}) =>
+      Container(
+        width: size,
+        height: size,
+        alignment: Alignment.center,
+        decoration: const BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: LinearGradient(
+            colors: [AppColors.navyAccent, AppColors.navyMid],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
           ),
-        ],
+        ),
+        child: initials.isEmpty
+            ? Icon(Icons.person_rounded, color: Colors.white, size: size * 0.48)
+            : Text(
+                initials,
+                style: GoogleFonts.poppins(
+                  fontSize: fontSize,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
+              ),
+      );
+
+  Widget _officerListTile(Map<String, dynamic> o, {required bool compact}) {
+    final info = _officerInfo(o);
+    final meta = [
+      if (info.rank.isNotEmpty) info.rank,
+      if (info.badge.isNotEmpty) 'Buckle ${info.badge}',
+      if (info.phone.isNotEmpty) info.phone,
+    ].join('  •  ');
+
+    final approveBtn = FilledButton(
+      onPressed: info.busy ? null : () => _approve(o),
+      style: FilledButton.styleFrom(
+        backgroundColor: _approveGreen,
+        foregroundColor: Colors.white,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        minimumSize: Size.zero,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () => _openDetails(o),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Status accent strip.
-              Container(height: 4, color: statusColor.withValues(alpha: 0.85)),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+      child: info.busy
+          ? const SizedBox(
+              width: 13,
+              height: 13,
+              child: CircularProgressIndicator(
+                  strokeWidth: 2, color: Colors.white),
+            )
+          : Text(
+              'Approve',
+              style: GoogleFonts.poppins(
+                  fontSize: 11.5, fontWeight: FontWeight.w600),
+            ),
+    );
+
+    return _cardShell(
+      onTap: () => _openDetails(o),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              width: 3,
+              color: info.statusColor.withValues(alpha: 0.85),
+            ),
+            Expanded(
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      width: 46,
-                      height: 46,
-                      alignment: Alignment.center,
-                      decoration: const BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: LinearGradient(
-                          colors: [AppColors.navyAccent, AppColors.navyMid],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                      ),
-                      child: initials.isEmpty
-                          ? const Icon(Icons.person_rounded,
-                              color: Colors.white, size: 22)
-                          : Text(
-                              initials,
-                              style: GoogleFonts.poppins(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                                color: Colors.white,
-                              ),
-                            ),
-                    ),
-                    const SizedBox(width: 12),
+                    _avatar(info.initials, size: 36, fontSize: 12.5),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
-                            name.isEmpty ? 'Unnamed officer' : name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.poppins(
-                              fontSize: 15,
-                              height: 1.3,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.navyDark,
-                            ),
+                          Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 6,
+                            runSpacing: 4,
+                            children: [
+                              Text(
+                                info.name.isEmpty
+                                    ? 'Unnamed officer'
+                                    : info.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.poppins(
+                                  fontSize: 13.5,
+                                  height: 1.25,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.navyDark,
+                                ),
+                              ),
+                              _statusPill(info.statusText, info.statusColor),
+                            ],
                           ),
-                          const SizedBox(height: 6),
-                          _statusPill(statusText, statusColor),
+                          if (meta.isNotEmpty) ...[
+                            const SizedBox(height: 3),
+                            Text(
+                              meta,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.poppins(
+                                fontSize: 11.5,
+                                color: AppColors.lightSubText,
+                              ),
+                            ),
+                          ],
+                          if (info.pending && compact) ...[
+                            const SizedBox(height: 6),
+                            approveBtn,
+                          ],
                         ],
                       ),
                     ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    if (rank.isNotEmpty)
-                      _metaChip(Icons.military_tech_rounded, rank),
-                    if (badge.isNotEmpty)
-                      _metaChip(Icons.badge_outlined, 'Buckle $badge'),
-                    if (phone.isNotEmpty) _metaChip(Icons.phone_rounded, phone),
-                  ],
-                ),
-              ),
-              const Spacer(),
-              const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-                decoration: const BoxDecoration(
-                  color: Color(0xFFF8FAFC),
-                  border: Border(top: BorderSide(color: _border)),
-                ),
-                child: pending
-                    ? Row(children: [
-                        Expanded(
-                          child: SizedBox(
-                            height: 38,
-                            child: OutlinedButton.icon(
-                              onPressed: () => _openDetails(o),
-                              icon: const Icon(Icons.visibility_outlined,
-                                  size: 16),
-                              label: Text('View',
-                                  style: GoogleFonts.poppins(
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 12.5)),
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: AppColors.navyMid,
-                                backgroundColor: Colors.white,
-                                side: const BorderSide(color: _border),
-                                shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(10)),
+                    const SizedBox(width: 8),
+                    if (info.pending && !compact) ...[
+                      approveBtn,
+                      const SizedBox(width: 4),
+                      const Icon(Icons.chevron_right_rounded,
+                          size: 18, color: AppColors.navyMid),
+                    ] else
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (!compact && !info.pending) ...[
+                            Text(
+                              'View details',
+                              style: GoogleFonts.poppins(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.navyMid,
                               ),
                             ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: SizedBox(
-                            height: 38,
-                            child: FilledButton.icon(
-                              onPressed: busy ? null : () => _approve(o),
-                              icon: busy
-                                  ? const SizedBox(
-                                      width: 15,
-                                      height: 15,
-                                      child: CircularProgressIndicator(
-                                          strokeWidth: 2, color: Colors.white),
-                                    )
-                                  : const Icon(Icons.check_rounded, size: 16),
-                              label: Text('Approve',
-                                  style: GoogleFonts.poppins(
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 12.5)),
-                              style: FilledButton.styleFrom(
-                                backgroundColor: _approveGreen,
-                                foregroundColor: Colors.white,
-                                disabledBackgroundColor:
-                                    _approveGreen.withValues(alpha: 0.6),
-                                disabledForegroundColor: Colors.white,
-                                elevation: 0,
-                                shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(10)),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ])
-                    : SizedBox(
-                        height: 38,
-                        child: Row(children: [
-                          const SizedBox(width: 4),
-                          Text(
-                            'View details',
-                            style: GoogleFonts.poppins(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.navyMid,
-                            ),
-                          ),
-                          const Spacer(),
+                            const SizedBox(width: 2),
+                          ],
                           const Icon(Icons.chevron_right_rounded,
-                              size: 20, color: AppColors.navyMid),
-                        ]),
+                              size: 18, color: AppColors.navyMid),
+                        ],
                       ),
+                  ],
+                ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
   }
 
+  Widget _officerCard(Map<String, dynamic> o) {
+    final info = _officerInfo(o);
+    final name = info.name;
+    final initials = info.initials;
+    final rank = info.rank;
+    final badge = info.badge;
+    final phone = info.phone;
+    final pending = info.pending;
+    final busy = info.busy;
+    final statusColor = info.statusColor;
+    final statusText = info.statusText;
+
+    return _cardShell(
+      onTap: () => _openDetails(o),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Status accent strip.
+          Container(height: 3, color: statusColor.withValues(alpha: 0.85)),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _avatar(initials, size: 38, fontSize: 13),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        name.isEmpty ? 'Unnamed officer' : name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.poppins(
+                          fontSize: 13.5,
+                          height: 1.25,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.navyDark,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      _statusPill(statusText, statusColor),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                if (rank.isNotEmpty)
+                  _metaChip(Icons.military_tech_rounded, rank),
+                if (badge.isNotEmpty)
+                  _metaChip(Icons.badge_outlined, 'Buckle $badge'),
+                if (phone.isNotEmpty) _metaChip(Icons.phone_rounded, phone),
+              ],
+            ),
+          ),
+          const Spacer(),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.fromLTRB(10, 7, 10, 7),
+            decoration: const BoxDecoration(
+              color: Color(0xFFF8FAFC),
+              border: Border(top: BorderSide(color: _border)),
+            ),
+            child: pending
+                ? Row(children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 32,
+                        child: OutlinedButton.icon(
+                          onPressed: () => _openDetails(o),
+                          icon: const Icon(Icons.visibility_outlined, size: 15),
+                          label: Text('View',
+                              style: GoogleFonts.poppins(
+                                  fontWeight: FontWeight.w600, fontSize: 12)),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.navyMid,
+                            backgroundColor: Colors.white,
+                            side: const BorderSide(color: _border),
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8)),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: SizedBox(
+                        height: 32,
+                        child: FilledButton.icon(
+                          onPressed: busy ? null : () => _approve(o),
+                          icon: busy
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 2, color: Colors.white),
+                                )
+                              : const Icon(Icons.check_rounded, size: 15),
+                          label: Text('Approve',
+                              style: GoogleFonts.poppins(
+                                  fontWeight: FontWeight.w600, fontSize: 12)),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: _approveGreen,
+                            foregroundColor: Colors.white,
+                            disabledBackgroundColor:
+                                _approveGreen.withValues(alpha: 0.6),
+                            disabledForegroundColor: Colors.white,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8)),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ])
+                : SizedBox(
+                    height: 28,
+                    child: Row(children: [
+                      const SizedBox(width: 2),
+                      Text(
+                        'View details',
+                        style: GoogleFonts.poppins(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.navyMid,
+                        ),
+                      ),
+                      const Spacer(),
+                      const Icon(Icons.chevron_right_rounded,
+                          size: 18, color: AppColors.navyMid),
+                    ]),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _statusPill(String text, Color color) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
         decoration: BoxDecoration(
           color: color.withValues(alpha: 0.1),
           borderRadius: BorderRadius.circular(20),
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           Container(
-            width: 6,
-            height: 6,
+            width: 5,
+            height: 5,
             decoration: BoxDecoration(color: color, shape: BoxShape.circle),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 5),
           Text(
             text,
             style: GoogleFonts.poppins(
-                fontSize: 11, fontWeight: FontWeight.w600, color: color),
+                fontSize: 10.5, fontWeight: FontWeight.w600, color: color),
           ),
         ]),
       );
 
   Widget _metaChip(IconData icon, String text) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
         decoration: BoxDecoration(
           color: const Color(0xFFF1F5F9),
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(6),
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: 13, color: AppColors.lightSubText),
-          const SizedBox(width: 5),
+          Icon(icon, size: 12, color: AppColors.lightSubText),
+          const SizedBox(width: 4),
           Text(
             text,
             style: GoogleFonts.poppins(
-              fontSize: 11.5,
+              fontSize: 11,
               fontWeight: FontWeight.w500,
               color: const Color(0xFF334155),
             ),
