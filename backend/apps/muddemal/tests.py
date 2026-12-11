@@ -79,6 +79,11 @@ class MuddemalBackendTests(TestCase):
         super()._pre_setup()
 
     def setUp(self):
+        # Settings are cached in memory, and a test's rollback does not clear
+        # them: start each test with none cached
+        from apps.muddemal.services.settings_service import clear_cache
+        clear_cache()
+        self.addCleanup(clear_cache)
         from django.db import connection
         if connection.connection and hasattr(connection.connection, 'closed') and connection.connection.closed:
             connection.connect()
@@ -1177,3 +1182,19 @@ class MuddemalBackendTests(TestCase):
         self.assertIn('long_pending_over_7_days', dash)
         self.assertNotIn('long_pending_over_30_days', dash)
         self.assertIn('cash_pending', dash)
+
+    def test_30_partial_setting_keeps_the_rest(self):
+        """A saved setting gives only what it changes: the other statuses and
+        disposal labels keep their defaults; null removes an entry."""
+        from apps.muddemal.services import settings_service as st
+        MuddemalConfig.objects.update_or_create(config_key='status_rules', defaults={'config_value': {
+            'statuses': {'fsl_report_pending': 'Awaiting FSL'},
+            'on_disposal': {'Auction': 'destroyed', 'Other': None}}})
+        rules = st.get_setting('status_rules')
+        self.assertEqual(rules['statuses']['recovered'], 'Recovered')
+        self.assertEqual(st.status('fsl_report_pending'), 'Awaiting FSL')
+        self.assertEqual(st.disposal_status('Destroyed as per Court Order'), 'Destroyed')
+        self.assertEqual(st.disposal_status('Auction'), 'Destroyed')
+        self.assertNotIn('Other', rules['on_disposal'])
+        configs = self.client.get('/api/muddemal/configs/').data['configs']
+        self.assertEqual(configs['status_rules']['statuses']['recovered'], 'Recovered')

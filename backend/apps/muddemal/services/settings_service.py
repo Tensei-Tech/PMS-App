@@ -14,7 +14,8 @@ without a code release:
 
 The values below are only the fallback when a setting is missing; the
 migration 0014 saves them to the database, where they are edited. A saved
-setting replaces the matching top-level entries of its default.
+setting is merged over its default key by key (see _merge): it need only
+give what it changes, and a key saved as null removes that entry.
 """
 import time
 from typing import Any, Dict, List
@@ -425,9 +426,24 @@ _TTL_SECONDS = 30
 _cache: Dict[str, tuple] = {}
 
 
+def _merge(default: Any, saved: Any) -> Any:
+    """[saved] over [default]: objects merge key by key, at every level, so a
+    setting may give only what it changes; a key saved as null is removed;
+    anything else (lists, text, numbers) replaces the default."""
+    if not (isinstance(default, dict) and isinstance(saved, dict)):
+        return saved
+    merged = dict(default)
+    for k, v in saved.items():
+        if v is None:
+            merged.pop(k, None)
+        else:
+            merged[k] = _merge(default.get(k), v)
+    return merged
+
+
 def get_setting(key: str) -> Any:
-    """The setting [key]: its saved value over the default (top-level keys of
-    a dict replace the default's), or the default when none is saved."""
+    """The setting [key]: its saved value merged over the default (see
+    _merge), or the default when none is saved."""
     hit = _cache.get(key)
     if hit and time.monotonic() - hit[1] < _TTL_SECONDS:
         return hit[0]
@@ -437,10 +453,8 @@ def get_setting(key: str) -> Any:
         from apps.muddemal.models import MuddemalConfig
         row = MuddemalConfig.objects.filter(config_key=key).first()
         saved = row.config_value if row else None
-        if isinstance(default, dict) and isinstance(saved, dict):
-            value = {**default, **saved}
-        elif saved is not None:
-            value = saved
+        if saved is not None:
+            value = _merge(default, saved)
     except Exception:
         value = default
     _cache[key] = (value, time.monotonic())
