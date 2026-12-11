@@ -91,6 +91,41 @@ class AppRadius {
 
 // ── Theme ─────────────────────────────────────────────────────────────────────
 class AppTheme {
+  /// Responsive max height for dropdown popups so mobile menus fit cleanly
+  /// inside the viewport without colliding with top/bottom bars.
+  static double dropdownMaxHeight(BuildContext context) {
+    final h = MediaQuery.of(context).size.height;
+    return (h * 0.6).clamp(240.0, 380.0);
+  }
+
+  /// Styled item child for [DropdownButtonFormField] matching [menuButtonTheme].
+  static Widget dropdownItemChild(
+    String label, {
+    bool showDivider = true,
+    bool italic = false,
+  }) {
+    return Container(
+      width: double.infinity,
+      alignment: Alignment.centerLeft,
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      decoration: showDivider
+          ? const BoxDecoration(
+              border: Border(bottom: BorderSide(color: Color(0xFFF1F5F9))),
+            )
+          : null,
+      child: Text(
+        label,
+        overflow: TextOverflow.ellipsis,
+        style: GoogleFonts.poppins(
+          fontSize: 12.5,
+          fontWeight: FontWeight.w500,
+          color: AppColors.navyDark,
+          fontStyle: italic ? FontStyle.italic : FontStyle.normal,
+        ),
+      ),
+    );
+  }
+
   static ThemeData lightTheme({double fontScale = 1.0}) {
     return ThemeData(
       brightness: Brightness.light,
@@ -109,6 +144,9 @@ class AppTheme {
       ),
       scaffoldBackgroundColor: AppColors.lightBg,
       canvasColor: Colors.white,
+      focusColor: AppColors.navyMid.withValues(alpha: 0.08),
+      hoverColor: AppColors.navyMid.withValues(alpha: 0.05),
+      highlightColor: AppColors.navyMid.withValues(alpha: 0.08),
       fontFamily: GoogleFonts.poppins().fontFamily,
       textTheme: _buildTextTheme(
         AppColors.lightText,

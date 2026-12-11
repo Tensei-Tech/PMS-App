@@ -258,20 +258,38 @@ class _PickOrTypeFieldState extends State<PickOrTypeField> {
         validator: _validate,
       );
     }
+    final allChoices = {...widget.choices, _typeChoice}.toList();
     return DropdownButtonFormField<String>(
       // Rebuilt when the saved value arrives after the first build
       key: ValueKey(text),
       isExpanded: true,
       isDense: true,
+      dropdownColor: Colors.white,
+      borderRadius: BorderRadius.circular(12),
+      menuMaxHeight: AppTheme.dropdownMaxHeight(context),
+      icon: const Icon(Icons.keyboard_arrow_down_rounded,
+          size: 20, color: AppColors.lightSubText),
       iconSize: 18,
       initialValue: text.isEmpty ? null : text,
       style: _textStyle,
       hint: Text('Select ${widget.label}',
           overflow: TextOverflow.ellipsis, style: widget.decoration.hintStyle),
+      selectedItemBuilder: (_) => [
+        for (final c in allChoices)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text(c, overflow: TextOverflow.ellipsis, style: _textStyle),
+          ),
+      ],
       items: [
-        for (final c in {...widget.choices, _typeChoice})
+        for (var i = 0; i < allChoices.length; i++)
           DropdownMenuItem(
-              value: c, child: Text(c, overflow: TextOverflow.ellipsis)),
+            value: allChoices[i],
+            child: AppTheme.dropdownItemChild(
+              allChoices[i],
+              showDivider: i < allChoices.length - 1,
+            ),
+          ),
       ],
       onChanged: (v) {
         final other = v == _typeChoice;

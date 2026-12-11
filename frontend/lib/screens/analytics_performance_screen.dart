@@ -955,7 +955,7 @@ class _AnalyticsPerformanceScreenState
       color: Colors.transparent,
       child: InkWell(
         // Same case view as the Form I-V / Form VI lists.
-        onTap: () => openCaseDetail(context, c),
+        onTap: () => openCaseDetail(context, c, readOnly: true),
         child: Container(
           padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
           decoration: const BoxDecoration(
