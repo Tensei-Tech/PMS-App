@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import '../widgets/module_hub_screen_app_bar.dart';
 import '../widgets/modern_date_filter_calendar.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -47,20 +46,13 @@ class DarCaseItem {
     final now = DateTime.now();
     final id = (m['id'] ?? '').toString();
     final crNo = (m['cr_no'] ?? m['case_number'] ?? '—').toString();
-    final act = (m['act_and_section'] ??
-            m['sub_category'] ??
-            m['category_name'] ??
-            m['title'] ??
-            'Road Accident')
+    final act = (m['act_and_section'] ?? m['sub_category'] ?? m['category_name'] ?? m['title'] ?? 'Road Accident')
         .toString()
         .trim();
-    final io = (m['io_name'] ?? m['assigned_officer'] ?? 'Unassigned')
-        .toString()
-        .trim();
+    final io = (m['io_name'] ?? m['assigned_officer'] ?? 'Unassigned').toString().trim();
     final ioUid = (m['io_uid'] ?? m['assigned_officer_uid'] ?? '').toString();
     final st = (m['status'] ?? m['dar_status'] ?? 'Pending').toString().trim();
-    final isCompleted =
-        st.toLowerCase() == 'filled' || st.toLowerCase() == 'completed';
+    final isCompleted = st.toLowerCase() == 'filled' || st.toLowerCase() == 'completed';
     final defaultColor = isCompleted ? '#2ECC71' : '#E74C3C';
     final stColor = (m['status_color'] ?? defaultColor).toString();
     final station = (m['station_name'] ?? '').toString();
@@ -140,8 +132,7 @@ class DarHubScreen extends StatefulWidget {
   State<DarHubScreen> createState() => _DarHubScreenState();
 }
 
-class _DarHubScreenState extends State<DarHubScreen>
-    with SingleTickerProviderStateMixin {
+class _DarHubScreenState extends State<DarHubScreen> with SingleTickerProviderStateMixin {
   late TabController _tabController;
   final ApiService _apiService = ApiService();
   final GlobalKey _dropdownButtonKey = GlobalKey();
@@ -236,10 +227,8 @@ class _DarHubScreenState extends State<DarHubScreen>
 
     // Dynamic category match
     final act = c.actAndSection.trim().toLowerCase();
-    final sub =
-        (c.rawMap['sub_category'] ?? '').toString().trim().toLowerCase();
-    final catName =
-        (c.rawMap['category_name'] ?? '').toString().trim().toLowerCase();
+    final sub = (c.rawMap['sub_category'] ?? '').toString().trim().toLowerCase();
+    final catName = (c.rawMap['category_name'] ?? '').toString().trim().toLowerCase();
     final title = (c.rawMap['title'] ?? '').toString().trim().toLowerCase();
     final keyLower = key.trim().toLowerCase();
 
@@ -295,8 +284,7 @@ class _DarHubScreenState extends State<DarHubScreen>
         pendingCount++;
       }
 
-      final cat = c.actAndSection.trim().isNotEmpty &&
-              c.actAndSection.trim() != '—'
+      final cat = c.actAndSection.trim().isNotEmpty && c.actAndSection.trim() != '—'
           ? c.actAndSection.trim()
           : (c.rawMap['sub_category']?.toString().trim().isNotEmpty == true
               ? c.rawMap['sub_category'].toString().trim()
@@ -370,9 +358,7 @@ class _DarHubScreenState extends State<DarHubScreen>
 
     try {
       final qp = <String>[];
-      if (widget.stationName != null &&
-          widget.stationName!.isNotEmpty &&
-          widget.stationName != 'All Stations') {
+      if (widget.stationName != null && widget.stationName!.isNotEmpty && widget.stationName != 'All Stations') {
         qp.add('station_name=${Uri.encodeComponent(widget.stationName!)}');
       }
 
@@ -390,9 +376,7 @@ class _DarHubScreenState extends State<DarHubScreen>
         bool hasStats = false;
 
         if (data is Map) {
-          final stats = (data['stats'] is Map)
-              ? data['stats']
-              : ((data['summary'] is Map) ? data['summary'] : null);
+          final stats = (data['stats'] is Map) ? data['stats'] : ((data['summary'] is Map) ? data['summary'] : null);
           if (stats != null) {
             hasStats = true;
             statsTotal = int.tryParse(stats['total_dar']?.toString() ?? '') ??
@@ -402,11 +386,10 @@ class _DarHubScreenState extends State<DarHubScreen>
                 int.tryParse(stats['dar_form_filled']?.toString() ?? '') ??
                 int.tryParse(stats['filled']?.toString() ?? '') ??
                 0;
-            statsPending =
-                int.tryParse(stats['dar_pending']?.toString() ?? '') ??
-                    int.tryParse(stats['dar_form_pending']?.toString() ?? '') ??
-                    int.tryParse(stats['pending']?.toString() ?? '') ??
-                    0;
+            statsPending = int.tryParse(stats['dar_pending']?.toString() ?? '') ??
+                int.tryParse(stats['dar_form_pending']?.toString() ?? '') ??
+                int.tryParse(stats['pending']?.toString() ?? '') ??
+                0;
           }
 
           final results = data['results'] ?? data['cases'];
@@ -469,15 +452,12 @@ class _DarHubScreenState extends State<DarHubScreen>
   void _applyCurrentFilter() {
     final activeCases = _selectedFilterKeys.contains('all')
         ? _rawCases
-        : _rawCases
-            .where((c) => _caseMatchesMultipleFilters(c, _selectedFilterKeys))
-            .toList();
+        : _rawCases.where((c) => _caseMatchesMultipleFilters(c, _selectedFilterKeys)).toList();
 
     // 1. Group for Case Wise
     final grouped = <String, List<DarCaseItem>>{};
     for (final c in activeCases) {
-      final head =
-          c.actAndSection.isNotEmpty ? c.actAndSection : 'Road Accident';
+      final head = c.actAndSection.isNotEmpty ? c.actAndSection : 'Road Accident';
       if (!grouped.containsKey(head)) {
         grouped[head] = <DarCaseItem>[];
       }
@@ -536,8 +516,7 @@ class _DarHubScreenState extends State<DarHubScreen>
       ioMap[key]!.cases.add(c);
     }
 
-    final sortedIOs = ioMap.values.toList()
-      ..sort((a, b) => b.count.compareTo(a.count));
+    final sortedIOs = ioMap.values.toList()..sort((a, b) => b.count.compareTo(a.count));
 
     setState(() {
       _isLoading = false;
@@ -550,27 +529,21 @@ class _DarHubScreenState extends State<DarHubScreen>
   List<DarCaseItem> _getActiveFilteredCases() {
     return _selectedFilterKeys.contains('all')
         ? _rawCases
-        : _rawCases
-            .where((c) => _caseMatchesMultipleFilters(c, _selectedFilterKeys))
-            .toList();
+        : _rawCases.where((c) => _caseMatchesMultipleFilters(c, _selectedFilterKeys)).toList();
   }
 
   String _getActiveFilterLabels() {
     if (_selectedFilterKeys.contains('all') || _selectedFilterKeys.isEmpty) {
       return 'Total';
     }
-    return _filterItems
-        .where((i) => _selectedFilterKeys.contains(i.key))
-        .map((i) => i.label)
-        .join(', ');
+    return _filterItems.where((i) => _selectedFilterKeys.contains(i.key)).map((i) => i.label).join(', ');
   }
 
   // ---------------------------------------------------------------------------
   // REMIND IO ACTION & CASE FORM NAVIGATION
   // ---------------------------------------------------------------------------
 
-  Future<void> _sendReminderToIO(
-      String caseId, String crNo, String ioName) async {
+  Future<void> _sendReminderToIO(String caseId, String crNo, String ioName) async {
     try {
       final url = '${ApiConfig.cases}dar/$caseId/remind/';
       final res = await _apiService.post(url, body: {});
@@ -600,10 +573,9 @@ class _DarHubScreenState extends State<DarHubScreen>
   }
 
   Future<void> _openNewCaseForm() async {
-    final defaultCat =
-        _rawCases.isNotEmpty && _rawCases.first.actAndSection.isNotEmpty
-            ? _rawCases.first.actAndSection
-            : 'Road Accident';
+    final defaultCat = _rawCases.isNotEmpty && _rawCases.first.actAndSection.isNotEmpty
+        ? _rawCases.first.actAndSection
+        : 'Road Accident';
 
     await Navigator.push(
       context,
@@ -626,51 +598,41 @@ class _DarHubScreenState extends State<DarHubScreen>
     final crNo = item.crNo;
     final existingExtra = (caseData['extra_fields'] is Map)
         ? Map<String, dynamic>.from(caseData['extra_fields'])
-        : (caseData['fields'] is Map
-            ? Map<String, dynamic>.from(caseData['fields'])
-            : <String, dynamic>{});
+        : (caseData['fields'] is Map ? Map<String, dynamic>.from(caseData['fields']) : <String, dynamic>{});
 
     await Navigator.push(
       context,
       AppTheme.fadeSlideRoute(
         page: DynamicFormScreen(
           moduleLabel: 'DAR',
-          moduleKey: (caseData['module_key']?.toString().isNotEmpty == true)
-              ? caseData['module_key'].toString()
-              : 'dar',
+          moduleKey:
+              (caseData['module_key']?.toString().isNotEmpty == true) ? caseData['module_key'].toString() : 'dar',
           subCategory: (caseData['sub_category']?.toString().isNotEmpty == true)
               ? caseData['sub_category'].toString()
-              : (item.actAndSection.isNotEmpty
-                  ? item.actAndSection
-                  : 'Road Accident'),
+              : (item.actAndSection.isNotEmpty ? item.actAndSection : 'Road Accident'),
           existingRecord: ModuleRecord(
             id: caseId,
             caseNumber: crNo,
             title: item.actAndSection,
-            moduleKey: (caseData['module_key']?.toString().isNotEmpty == true)
-                ? caseData['module_key'].toString()
-                : 'dar',
+            moduleKey:
+                (caseData['module_key']?.toString().isNotEmpty == true) ? caseData['module_key'].toString() : 'dar',
             description: caseData['description']?.toString() ?? '',
             complainant: caseData['complainant']?.toString() ?? '',
             accused: caseData['accused']?.toString() ?? '',
             location: caseData['location']?.toString() ?? '',
             incidentDate: item.incidentDate,
-            priority: (caseData['priority']?.toString().isNotEmpty == true)
-                ? caseData['priority'].toString()
-                : 'Medium',
+            priority:
+                (caseData['priority']?.toString().isNotEmpty == true) ? caseData['priority'].toString() : 'Medium',
             assignedOfficer: item.ioName,
             assignedOfficerUid: item.ioUid,
             status: item.status,
             createdAt: item.createdAt,
-            subCategory:
-                (caseData['sub_category']?.toString().isNotEmpty == true)
-                    ? caseData['sub_category'].toString()
-                    : item.actAndSection,
+            subCategory: (caseData['sub_category']?.toString().isNotEmpty == true)
+                ? caseData['sub_category'].toString()
+                : item.actAndSection,
             extraFields: existingExtra,
             createdBy: caseData['created_by']?.toString() ?? '',
-            stationName: item.stationName.isNotEmpty
-                ? item.stationName
-                : (widget.stationName ?? ''),
+            stationName: item.stationName.isNotEmpty ? item.stationName : (widget.stationName ?? ''),
           ),
           readOnly: true,
         ),
@@ -706,10 +668,8 @@ class _DarHubScreenState extends State<DarHubScreen>
   // ---------------------------------------------------------------------------
 
   void _openMultiSelectDropdown() {
-    final renderBox =
-        _dropdownButtonKey.currentContext?.findRenderObject() as RenderBox?;
-    final offset =
-        renderBox?.localToGlobal(Offset.zero) ?? const Offset(20, 120);
+    final renderBox = _dropdownButtonKey.currentContext?.findRenderObject() as RenderBox?;
+    final offset = renderBox?.localToGlobal(Offset.zero) ?? const Offset(20, 120);
     final size = renderBox?.size ?? const Size(220, 38);
 
     final groups = [
@@ -731,10 +691,8 @@ class _DarHubScreenState extends State<DarHubScreen>
         return StatefulBuilder(
           builder: (modalContext, setModalState) {
             final media = MediaQuery.of(dialogContext);
-            final dialogWidth =
-                math.min(350.0, math.max(280.0, media.size.width - 24.0));
-            final maxLeft =
-                math.max(12.0, media.size.width - dialogWidth - 12.0);
+            final dialogWidth = math.min(350.0, math.max(280.0, media.size.width - 24.0));
+            final maxLeft = math.max(12.0, media.size.width - dialogWidth - 12.0);
             final isSmallScreen = media.size.width < 420;
             final leftPos = isSmallScreen
                 ? ((media.size.width - dialogWidth) / 2).clamp(12.0, maxLeft)
@@ -742,19 +700,15 @@ class _DarHubScreenState extends State<DarHubScreen>
             final maxTop = math.max(12.0, media.size.height - 520.0);
             final idealTop = offset.dy + size.height + 4.0;
             final topPos = idealTop.clamp(12.0, maxTop);
-            final maxModalHeight = math.min(
-                480.0, math.max(260.0, media.size.height - topPos - 16.0));
+            final maxModalHeight = math.min(480.0, math.max(260.0, media.size.height - topPos - 16.0));
 
             final filteredItems = _filterItems.where((item) {
               if (searchQuery.isEmpty) return true;
-              return item.label
-                      .toLowerCase()
-                      .contains(searchQuery.toLowerCase()) ||
+              return item.label.toLowerCase().contains(searchQuery.toLowerCase()) ||
                   item.group.toLowerCase().contains(searchQuery.toLowerCase());
             }).toList();
 
-            final selectedCount =
-                tempSelected.contains('all') ? 0 : tempSelected.length;
+            final selectedCount = tempSelected.contains('all') ? 0 : tempSelected.length;
 
             return SafeArea(
               child: Stack(
@@ -815,8 +769,7 @@ class _DarHubScreenState extends State<DarHubScreen>
                                         });
                                       },
                                       child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 6, vertical: 2),
+                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                         child: Text(
                                           'Reset',
                                           style: GoogleFonts.poppins(
@@ -846,18 +799,14 @@ class _DarHubScreenState extends State<DarHubScreen>
 
                             // Search bar
                             Padding(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 14, vertical: 4),
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
                               child: Container(
                                 height: 34,
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 10),
+                                padding: const EdgeInsets.symmetric(horizontal: 10),
                                 decoration: BoxDecoration(
                                   color: const Color(0xFFF6F8FF),
                                   borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(
-                                      color:
-                                          Colors.grey.withValues(alpha: 0.2)),
+                                  border: Border.all(color: Colors.grey.withValues(alpha: 0.2)),
                                 ),
                                 child: TextField(
                                   onChanged: (val) {
@@ -879,8 +828,7 @@ class _DarHubScreenState extends State<DarHubScreen>
                                     ),
                                     border: InputBorder.none,
                                     isDense: true,
-                                    contentPadding:
-                                        const EdgeInsets.symmetric(vertical: 8),
+                                    contentPadding: const EdgeInsets.symmetric(vertical: 8),
                                   ),
                                 ),
                               ),
@@ -892,23 +840,18 @@ class _DarHubScreenState extends State<DarHubScreen>
                             Flexible(
                               child: ListView(
                                 shrinkWrap: true,
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 4),
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                 children: groups.map((group) {
-                                  final itemsInGroup = filteredItems
-                                      .where((i) => i.group == group)
-                                      .toList();
+                                  final itemsInGroup = filteredItems.where((i) => i.group == group).toList();
                                   if (itemsInGroup.isEmpty) {
                                     return const SizedBox.shrink();
                                   }
 
                                   return Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
+                                    crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
                                       Padding(
-                                        padding: const EdgeInsets.fromLTRB(
-                                            6, 6, 6, 4),
+                                        padding: const EdgeInsets.fromLTRB(6, 6, 6, 4),
                                         child: Text(
                                           group.toUpperCase(),
                                           style: GoogleFonts.poppins(
@@ -920,10 +863,8 @@ class _DarHubScreenState extends State<DarHubScreen>
                                         ),
                                       ),
                                       ...itemsInGroup.map((item) {
-                                        final isChecked =
-                                            tempSelected.contains(item.key);
-                                        final count =
-                                            _filterCounts[item.key] ?? 0;
+                                        final isChecked = tempSelected.contains(item.key);
+                                        final count = _filterCounts[item.key] ?? 0;
 
                                         return InkWell(
                                           onTap: () {
@@ -944,20 +885,15 @@ class _DarHubScreenState extends State<DarHubScreen>
                                               }
                                             });
                                           },
-                                          borderRadius:
-                                              BorderRadius.circular(8),
+                                          borderRadius: BorderRadius.circular(8),
                                           child: Container(
-                                            padding: const EdgeInsets.symmetric(
-                                                horizontal: 6, vertical: 6),
-                                            margin: const EdgeInsets.only(
-                                                bottom: 2),
+                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                                            margin: const EdgeInsets.only(bottom: 2),
                                             decoration: BoxDecoration(
                                               color: isChecked
-                                                  ? AppColors.navyMid
-                                                      .withValues(alpha: 0.08)
+                                                  ? AppColors.navyMid.withValues(alpha: 0.08)
                                                   : Colors.transparent,
-                                              borderRadius:
-                                                  BorderRadius.circular(8),
+                                              borderRadius: BorderRadius.circular(8),
                                             ),
                                             child: Row(
                                               children: [
@@ -967,34 +903,24 @@ class _DarHubScreenState extends State<DarHubScreen>
                                                   height: 22,
                                                   child: Checkbox(
                                                     value: isChecked,
-                                                    activeColor:
-                                                        AppColors.navyMid,
-                                                    shape:
-                                                        RoundedRectangleBorder(
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                              4),
+                                                    activeColor: AppColors.navyMid,
+                                                    shape: RoundedRectangleBorder(
+                                                      borderRadius: BorderRadius.circular(4),
                                                     ),
                                                     onChanged: (_) {
                                                       setModalState(() {
                                                         if (item.key == 'all') {
                                                           tempSelected.clear();
-                                                          tempSelected
-                                                              .add('all');
+                                                          tempSelected.add('all');
                                                         } else {
-                                                          tempSelected
-                                                              .remove('all');
+                                                          tempSelected.remove('all');
                                                           if (isChecked) {
-                                                            tempSelected.remove(
-                                                                item.key);
-                                                            if (tempSelected
-                                                                .isEmpty) {
-                                                              tempSelected
-                                                                  .add('all');
+                                                            tempSelected.remove(item.key);
+                                                            if (tempSelected.isEmpty) {
+                                                              tempSelected.add('all');
                                                             }
                                                           } else {
-                                                            tempSelected
-                                                                .add(item.key);
+                                                            tempSelected.add(item.key);
                                                           }
                                                         }
                                                       });
@@ -1005,22 +931,15 @@ class _DarHubScreenState extends State<DarHubScreen>
 
                                                 // Icon
                                                 Container(
-                                                  padding:
-                                                      const EdgeInsets.all(5),
+                                                  padding: const EdgeInsets.all(5),
                                                   decoration: BoxDecoration(
-                                                    color: (item.color ??
-                                                            AppColors.navyMid)
-                                                        .withValues(
-                                                            alpha: 0.12),
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                            6),
+                                                    color: (item.color ?? AppColors.navyMid).withValues(alpha: 0.12),
+                                                    borderRadius: BorderRadius.circular(6),
                                                   ),
                                                   child: Icon(
                                                     item.icon,
                                                     size: 13,
-                                                    color: item.color ??
-                                                        AppColors.navyMid,
+                                                    color: item.color ?? AppColors.navyMid,
                                                   ),
                                                 ),
                                                 const SizedBox(width: 8),
@@ -1030,46 +949,30 @@ class _DarHubScreenState extends State<DarHubScreen>
                                                   child: Text(
                                                     item.label,
                                                     maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
+                                                    overflow: TextOverflow.ellipsis,
                                                     style: GoogleFonts.poppins(
                                                       fontSize: 12.0,
-                                                      fontWeight: isChecked
-                                                          ? FontWeight.w700
-                                                          : FontWeight.w500,
-                                                      color: isChecked
-                                                          ? AppColors.navyDark
-                                                          : const Color(
-                                                              0xFF2C3E50),
+                                                      fontWeight: isChecked ? FontWeight.w700 : FontWeight.w500,
+                                                      color: isChecked ? AppColors.navyDark : const Color(0xFF2C3E50),
                                                     ),
                                                   ),
                                                 ),
 
                                                 // Count
                                                 Container(
-                                                  padding: const EdgeInsets
-                                                      .symmetric(
-                                                      horizontal: 6,
-                                                      vertical: 1.5),
+                                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
                                                   decoration: BoxDecoration(
                                                     color: isChecked
                                                         ? AppColors.navyMid
-                                                        : Colors.grey
-                                                            .withValues(
-                                                                alpha: 0.12),
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                            10),
+                                                        : Colors.grey.withValues(alpha: 0.12),
+                                                    borderRadius: BorderRadius.circular(10),
                                                   ),
                                                   child: Text(
                                                     '$count',
                                                     style: GoogleFonts.poppins(
                                                       fontSize: 10.0,
-                                                      fontWeight:
-                                                          FontWeight.w700,
-                                                      color: isChecked
-                                                          ? Colors.white
-                                                          : AppColors.navyDark,
+                                                      fontWeight: FontWeight.w700,
+                                                      color: isChecked ? Colors.white : AppColors.navyDark,
                                                     ),
                                                   ),
                                                 ),
@@ -1092,9 +995,7 @@ class _DarHubScreenState extends State<DarHubScreen>
                               child: Row(
                                 children: [
                                   Text(
-                                    selectedCount == 0
-                                        ? 'All cases'
-                                        : '$selectedCount selected',
+                                    selectedCount == 0 ? 'All cases' : '$selectedCount selected',
                                     style: GoogleFonts.poppins(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w600,
@@ -1103,8 +1004,7 @@ class _DarHubScreenState extends State<DarHubScreen>
                                   ),
                                   const Spacer(),
                                   TextButton(
-                                    onPressed: () =>
-                                        Navigator.pop(dialogContext),
+                                    onPressed: () => Navigator.pop(dialogContext),
                                     child: Text(
                                       'Cancel',
                                       style: GoogleFonts.poppins(
@@ -1135,8 +1035,7 @@ class _DarHubScreenState extends State<DarHubScreen>
                                     style: ElevatedButton.styleFrom(
                                       backgroundColor: AppColors.navyMid,
                                       elevation: 0,
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 14, vertical: 7),
+                                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
                                       shape: RoundedRectangleBorder(
                                         borderRadius: BorderRadius.circular(8),
                                       ),
@@ -1164,8 +1063,7 @@ class _DarHubScreenState extends State<DarHubScreen>
   // ---------------------------------------------------------------------------
 
   Widget _buildFilterDropdownButton() {
-    final isFiltered =
-        !_selectedFilterKeys.contains('all') && _selectedFilterKeys.isNotEmpty;
+    final isFiltered = !_selectedFilterKeys.contains('all') && _selectedFilterKeys.isNotEmpty;
     final activeCases = _getActiveFilteredCases();
     final count = activeCases.length;
 
@@ -1195,14 +1093,10 @@ class _DarHubScreenState extends State<DarHubScreen>
         height: 38,
         padding: const EdgeInsets.symmetric(horizontal: 14),
         decoration: BoxDecoration(
-          color: isFiltered
-              ? AppColors.navyMid.withValues(alpha: 0.08)
-              : Colors.white,
+          color: isFiltered ? AppColors.navyMid.withValues(alpha: 0.08) : Colors.white,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: isFiltered
-                ? AppColors.navyMid
-                : Colors.grey.withValues(alpha: 0.3),
+            color: isFiltered ? AppColors.navyMid : Colors.grey.withValues(alpha: 0.3),
             width: isFiltered ? 1.5 : 1,
           ),
           boxShadow: [
@@ -1234,9 +1128,7 @@ class _DarHubScreenState extends State<DarHubScreen>
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
               decoration: BoxDecoration(
-                color: isFiltered
-                    ? AppColors.navyMid
-                    : Colors.grey.withValues(alpha: 0.15),
+                color: isFiltered ? AppColors.navyMid : Colors.grey.withValues(alpha: 0.15),
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Text(
@@ -1261,8 +1153,7 @@ class _DarHubScreenState extends State<DarHubScreen>
   }
 
   Widget _buildFilterBar() {
-    final isFiltered =
-        !_selectedFilterKeys.contains('all') && _selectedFilterKeys.isNotEmpty;
+    final isFiltered = !_selectedFilterKeys.contains('all') && _selectedFilterKeys.isNotEmpty;
 
     return Container(
       color: Colors.white,
@@ -1276,8 +1167,7 @@ class _DarHubScreenState extends State<DarHubScreen>
               onTap: () => _applyFilterKeys({'all'}),
               borderRadius: BorderRadius.circular(20),
               child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                 decoration: BoxDecoration(
                   color: AppColors.dangerRed.withValues(alpha: 0.08),
                   borderRadius: BorderRadius.circular(20),
@@ -1320,8 +1210,7 @@ class _DarHubScreenState extends State<DarHubScreen>
       return const SizedBox.shrink();
     }
 
-    final activeItems =
-        _filterItems.where((i) => _selectedFilterKeys.contains(i.key)).toList();
+    final activeItems = _filterItems.where((i) => _selectedFilterKeys.contains(i.key)).toList();
     final filterLabels = activeItems.map((i) => i.label).join(', ');
     final activeCases = _getActiveFilteredCases();
     final count = activeCases.length;
@@ -1415,8 +1304,7 @@ class _DarHubScreenState extends State<DarHubScreen>
     required String subtitle,
     required IconData icon,
   }) {
-    final isFiltered =
-        !_selectedFilterKeys.contains('all') && _selectedFilterKeys.isNotEmpty;
+    final isFiltered = !_selectedFilterKeys.contains('all') && _selectedFilterKeys.isNotEmpty;
 
     return RefreshIndicator(
       onRefresh: _fetchDarData,
@@ -1506,9 +1394,7 @@ class _DarHubScreenState extends State<DarHubScreen>
     }
     if (_caseWiseData == null || _caseWiseData!.isEmpty) {
       return _buildEmptyState(
-        title: _selectedFilterKeys.contains('all')
-            ? 'No DAR Cases Found'
-            : 'No Cases for Selected Filters',
+        title: _selectedFilterKeys.contains('all') ? 'No DAR Cases Found' : 'No Cases for Selected Filters',
         subtitle: _selectedFilterKeys.contains('all')
             ? 'Road accident DAR cases will appear here once registered'
             : 'Try adjusting your filter selection above',
@@ -1560,8 +1446,7 @@ class _DarHubScreenState extends State<DarHubScreen>
                   );
                 },
                 child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                   child: Row(
                     children: [
                       Container(
@@ -1588,8 +1473,7 @@ class _DarHubScreenState extends State<DarHubScreen>
                         ),
                       ),
                       Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                         decoration: BoxDecoration(
                           color: AppColors.navyMid.withValues(alpha: 0.08),
                           borderRadius: BorderRadius.circular(20),
@@ -1711,15 +1595,12 @@ class _DarHubScreenState extends State<DarHubScreen>
                   }).toList();
 
                   _openDetailScreen(
-                    title: _selectedFilterKeys.contains('all')
-                        ? 'DAR — $p'
-                        : 'DAR ($p) — ${_getActiveFilterLabels()}',
+                    title: _selectedFilterKeys.contains('all') ? 'DAR — $p' : 'DAR ($p) — ${_getActiveFilterLabels()}',
                     cases: filteredByTime,
                   );
                 },
                 child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                   child: Row(
                     children: [
                       Container(
@@ -1746,8 +1627,7 @@ class _DarHubScreenState extends State<DarHubScreen>
                         ),
                       ),
                       Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                         decoration: BoxDecoration(
                           color: AppColors.navyMid.withValues(alpha: 0.08),
                           borderRadius: BorderRadius.circular(20),
@@ -1852,8 +1732,7 @@ class _DarHubScreenState extends State<DarHubScreen>
                   );
                 },
                 child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                   child: Row(
                     children: [
                       Container(
@@ -1884,9 +1763,7 @@ class _DarHubScreenState extends State<DarHubScreen>
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              stationName.isNotEmpty
-                                  ? 'Investigating Officer • $stationName'
-                                  : 'Investigating Officer',
+                              stationName.isNotEmpty ? 'Investigating Officer • $stationName' : 'Investigating Officer',
                               style: GoogleFonts.poppins(
                                 fontSize: 12,
                                 color: AppColors.lightSubText,
@@ -1896,8 +1773,7 @@ class _DarHubScreenState extends State<DarHubScreen>
                         ),
                       ),
                       Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                         decoration: BoxDecoration(
                           color: AppColors.navyMid.withValues(alpha: 0.08),
                           borderRadius: BorderRadius.circular(20),
@@ -1950,8 +1826,7 @@ class _DarHubScreenState extends State<DarHubScreen>
                 activeColor: const Color(0xFF1976D2),
                 iconBg: const Color(0xFFE8F1FC),
                 iconFg: const Color(0xFF1976D2),
-                isActive: _selectedFilterKeys.contains('all') ||
-                    _selectedFilterKeys.isEmpty,
+                isActive: _selectedFilterKeys.contains('all') || _selectedFilterKeys.isEmpty,
                 isCompact: isCompact,
                 onTap: () {
                   _applyFilterKeys({'all'});
@@ -2024,9 +1899,7 @@ class _DarHubScreenState extends State<DarHubScreen>
           ),
           boxShadow: [
             BoxShadow(
-              color: isActive
-                  ? activeColor.withValues(alpha: 0.10)
-                  : Colors.black.withValues(alpha: 0.03),
+              color: isActive ? activeColor.withValues(alpha: 0.10) : Colors.black.withValues(alpha: 0.03),
               blurRadius: 8,
               offset: const Offset(0, 2),
             ),
@@ -2102,7 +1975,7 @@ class _DarHubScreenState extends State<DarHubScreen>
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              'DAR (Detailed Accident Report)',
+              'DAR',
               style: GoogleFonts.poppins(
                 color: AppColors.navyDark,
                 fontWeight: FontWeight.w700,
@@ -2110,7 +1983,7 @@ class _DarHubScreenState extends State<DarHubScreen>
               ),
             ),
             Text(
-              'Road Accident Investigation Records',
+              'Detailed Accident Report',
               style: GoogleFonts.poppins(
                 color: AppColors.lightSubText,
                 fontSize: 11,
@@ -2119,29 +1992,21 @@ class _DarHubScreenState extends State<DarHubScreen>
           ],
         ),
         actions: [
-          ModuleHubScreenAppBar.buildAddCaseButton(
-            context: context,
-            onPressed: _openNewCaseForm,
-          ),
-          const SizedBox(width: 8),
-
-          // Summary Button (like Victim tab)
           ElevatedButton.icon(
             onPressed: () {
               _openDetailScreen(
-                title: _selectedFilterKeys.contains('all')
-                    ? 'DAR Cases — Summary'
-                    : 'DAR Summary — ${_getActiveFilterLabels()}',
+                title:
+                    _selectedFilterKeys.contains('all') ? 'DAR Cases — PDF' : 'DAR PDF — ${_getActiveFilterLabels()}',
                 cases: _getActiveFilteredCases(),
               );
             },
             icon: const Icon(
-              Icons.assessment_outlined,
+              Icons.picture_as_pdf_rounded,
               color: Colors.white,
               size: 16,
             ),
             label: Text(
-              'Summary',
+              'PDF',
               style: GoogleFonts.poppins(
                 fontWeight: FontWeight.w600,
                 fontSize: 13,
@@ -2156,14 +2021,6 @@ class _DarHubScreenState extends State<DarHubScreen>
               ),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             ),
-          ),
-          const SizedBox(width: 6),
-
-          IconButton(
-            icon: const Icon(Icons.refresh_rounded,
-                color: AppColors.navyMid, size: 20),
-            tooltip: 'Refresh',
-            onPressed: _fetchDarData,
           ),
           const SizedBox(width: 12),
         ],
@@ -2273,8 +2130,7 @@ class DarCasesDetailScreen extends StatefulWidget {
   final List<DarCaseItem> cases;
   final String stationName;
   final Future<void> Function(DarCaseItem caseItem) onOpenCaseForm;
-  final Future<void> Function(String caseId, String crNo, String ioName)
-      onSendReminderToIO;
+  final Future<void> Function(String caseId, String crNo, String ioName) onSendReminderToIO;
   final Future<void> Function() onRefreshData;
   final VoidCallback? onOpenNewCaseForm;
 
@@ -2397,8 +2253,7 @@ class _DarCasesDetailScreenState extends State<DarCasesDetailScreen> {
 
     final doc = DynamicMapPdf.buildLandscapeDataTableDocument(
       theme: theme,
-      title:
-          '${widget.title} — ${widget.stationName.isNotEmpty ? widget.stationName : 'All Stations'}',
+      title: '${widget.title} — ${widget.stationName.isNotEmpty ? widget.stationName : 'All Stations'}',
       rows: rows,
       prependSerial: false,
       columnOrder: columnOrder,
@@ -2406,8 +2261,7 @@ class _DarCasesDetailScreenState extends State<DarCasesDetailScreen> {
 
     await Printing.sharePdf(
       bytes: await doc.save(),
-      filename:
-          '${widget.title.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_')}.pdf',
+      filename: '${widget.title.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_')}.pdf',
     );
   }
 
@@ -2454,9 +2308,7 @@ class _DarCasesDetailScreenState extends State<DarCasesDetailScreen> {
           ),
           boxShadow: [
             BoxShadow(
-              color: isSelected
-                  ? color.withValues(alpha: 0.15)
-                  : Colors.black.withValues(alpha: 0.02),
+              color: isSelected ? color.withValues(alpha: 0.15) : Colors.black.withValues(alpha: 0.02),
               blurRadius: isSelected ? 8 : 6,
               offset: const Offset(0, 2),
             ),
@@ -2548,57 +2400,7 @@ class _DarCasesDetailScreenState extends State<DarCasesDetailScreen> {
             fontSize: 16,
           ),
         ),
-        actions: [
-          if (widget.onOpenNewCaseForm != null)
-            ElevatedButton.icon(
-              onPressed: widget.onOpenNewCaseForm,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.navyMid,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-              ),
-              icon: const Icon(Icons.add_rounded, size: 16),
-              label: Text(
-                'Add Case',
-                style: GoogleFonts.poppins(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          const SizedBox(width: 8),
-          IconButton(
-            icon: const Icon(Icons.refresh_rounded, color: AppColors.navyMid),
-            tooltip: 'Refresh',
-            onPressed: () async {
-              await widget.onRefreshData();
-              _applySearch();
-            },
-          ),
-          const SizedBox(width: 8),
-        ],
       ),
-      floatingActionButton: widget.onOpenNewCaseForm != null
-          ? FloatingActionButton.extended(
-              onPressed: widget.onOpenNewCaseForm,
-              backgroundColor: AppColors.navyMid,
-              foregroundColor: Colors.white,
-              elevation: 4,
-              icon: const Icon(Icons.add_rounded, size: 20),
-              label: Text(
-                'Add Case',
-                style: GoogleFonts.poppins(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            )
-          : null,
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(16.0),
@@ -2642,8 +2444,7 @@ class _DarCasesDetailScreenState extends State<DarCasesDetailScreen> {
                     children: cards
                         .map((c) => Expanded(
                               child: Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 4),
+                                padding: const EdgeInsets.symmetric(horizontal: 4),
                                 child: c,
                               ),
                             ))
@@ -2696,8 +2497,7 @@ class _DarCasesDetailScreenState extends State<DarCasesDetailScreen> {
                               color: Colors.grey.withValues(alpha: 0.3),
                             ),
                           ),
-                          contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 8),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                         ),
                         onChanged: (val) {
                           _searchQuery = val;
@@ -2753,8 +2553,7 @@ class _DarCasesDetailScreenState extends State<DarCasesDetailScreen> {
                         decoration: BoxDecoration(
                           color: Colors.white,
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                              color: Colors.grey.withValues(alpha: 0.2)),
+                          border: Border.all(color: Colors.grey.withValues(alpha: 0.2)),
                           boxShadow: [
                             BoxShadow(
                               color: Colors.black.withValues(alpha: 0.02),
@@ -2768,9 +2567,7 @@ class _DarCasesDetailScreenState extends State<DarCasesDetailScreen> {
                           child: LayoutBuilder(
                             builder: (context, constraints) {
                               const minWidth = 780.0;
-                              final tableWidth = constraints.maxWidth > minWidth
-                                  ? constraints.maxWidth
-                                  : minWidth;
+                              final tableWidth = constraints.maxWidth > minWidth ? constraints.maxWidth : minWidth;
 
                               const columnWidths = <int, TableColumnWidth>{
                                 0: FixedColumnWidth(65),
@@ -2781,11 +2578,9 @@ class _DarCasesDetailScreenState extends State<DarCasesDetailScreen> {
                                 5: FixedColumnWidth(140),
                               };
 
-                              Widget headerCell(String text,
-                                  {Alignment align = Alignment.centerLeft}) {
+                              Widget headerCell(String text, {Alignment align = Alignment.centerLeft}) {
                                 return Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 16, vertical: 12),
+                                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                                   alignment: align,
                                   child: Text(
                                     text,
@@ -2798,11 +2593,9 @@ class _DarCasesDetailScreenState extends State<DarCasesDetailScreen> {
                                 );
                               }
 
-                              Widget dataCell(Widget child,
-                                  {Alignment align = Alignment.centerLeft}) {
+                              Widget dataCell(Widget child, {Alignment align = Alignment.centerLeft}) {
                                 return Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 16, vertical: 12),
+                                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                                   alignment: align,
                                   child: child,
                                 );
@@ -2813,8 +2606,7 @@ class _DarCasesDetailScreenState extends State<DarCasesDetailScreen> {
                                 child: SizedBox(
                                   width: tableWidth,
                                   child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
+                                    crossAxisAlignment: CrossAxisAlignment.stretch,
                                     children: [
                                       // ── Sticky Fixed Header (Option A: Light Slate) ──
                                       Container(
@@ -2829,21 +2621,17 @@ class _DarCasesDetailScreenState extends State<DarCasesDetailScreen> {
                                         ),
                                         child: Table(
                                           columnWidths: columnWidths,
-                                          defaultVerticalAlignment:
-                                              TableCellVerticalAlignment.middle,
+                                          defaultVerticalAlignment: TableCellVerticalAlignment.middle,
                                           children: [
                                             TableRow(
-                                              decoration: const BoxDecoration(
-                                                  color: Color(0xFFF8FAFC)),
+                                              decoration: const BoxDecoration(color: Color(0xFFF8FAFC)),
                                               children: [
                                                 headerCell('Sr. No.'),
                                                 headerCell('CR No.'),
                                                 headerCell('Act and Section'),
                                                 headerCell('IO Name'),
-                                                headerCell('Status',
-                                                    align: Alignment.center),
-                                                headerCell('Action',
-                                                    align: Alignment.center),
+                                                headerCell('Status', align: Alignment.center),
+                                                headerCell('Action', align: Alignment.center),
                                               ],
                                             ),
                                           ],
@@ -2856,9 +2644,7 @@ class _DarCasesDetailScreenState extends State<DarCasesDetailScreen> {
                                           scrollDirection: Axis.vertical,
                                           child: Table(
                                             columnWidths: columnWidths,
-                                            defaultVerticalAlignment:
-                                                TableCellVerticalAlignment
-                                                    .middle,
+                                            defaultVerticalAlignment: TableCellVerticalAlignment.middle,
                                             border: const TableBorder(
                                               horizontalInside: BorderSide(
                                                 color: Color(0xFFEDF2F7),
@@ -2873,70 +2659,47 @@ class _DarCasesDetailScreenState extends State<DarCasesDetailScreen> {
                                                 final act = c.actAndSection;
                                                 final io = c.ioName;
                                                 final statusStr = c.status;
-                                                final isFilled = statusStr
-                                                            .toLowerCase() ==
-                                                        'filled' ||
-                                                    statusStr.toLowerCase() ==
-                                                        'completed';
+                                                final isFilled = statusStr.toLowerCase() == 'filled' ||
+                                                    statusStr.toLowerCase() == 'completed';
                                                 final caseId = c.id;
-                                                final bg = index.isEven
-                                                    ? Colors.white
-                                                    : const Color(0xFFF9FAFF);
+                                                final bg = index.isEven ? Colors.white : const Color(0xFFF9FAFF);
 
                                                 return TableRow(
-                                                  decoration:
-                                                      BoxDecoration(color: bg),
+                                                  decoration: BoxDecoration(color: bg),
                                                   children: [
                                                     dataCell(
                                                       Text(
                                                         '${index + 1}',
-                                                        style:
-                                                            GoogleFonts.poppins(
+                                                        style: GoogleFonts.poppins(
                                                           fontSize: 12,
-                                                          fontWeight:
-                                                              FontWeight.w500,
-                                                          color: AppColors
-                                                              .navyDark,
+                                                          fontWeight: FontWeight.w500,
+                                                          color: AppColors.navyDark,
                                                         ),
                                                       ),
                                                     ),
                                                     dataCell(
                                                       InkWell(
-                                                        onTap: () => widget
-                                                            .onOpenCaseForm(c),
+                                                        onTap: () => widget.onOpenCaseForm(c),
                                                         child: Row(
-                                                          mainAxisSize:
-                                                              MainAxisSize.min,
+                                                          mainAxisSize: MainAxisSize.min,
                                                           children: [
                                                             Flexible(
                                                               child: Text(
                                                                 crNo,
-                                                                style:
-                                                                    GoogleFonts
-                                                                        .poppins(
-                                                                  color: AppColors
-                                                                      .navyMid,
-                                                                  fontWeight:
-                                                                      FontWeight
-                                                                          .w700,
+                                                                style: GoogleFonts.poppins(
+                                                                  color: AppColors.navyMid,
+                                                                  fontWeight: FontWeight.w700,
                                                                   fontSize: 12,
-                                                                  decoration:
-                                                                      TextDecoration
-                                                                          .underline,
+                                                                  decoration: TextDecoration.underline,
                                                                 ),
-                                                                overflow:
-                                                                    TextOverflow
-                                                                        .ellipsis,
+                                                                overflow: TextOverflow.ellipsis,
                                                               ),
                                                             ),
-                                                            const SizedBox(
-                                                                width: 4),
+                                                            const SizedBox(width: 4),
                                                             const Icon(
-                                                              Icons
-                                                                  .open_in_new_rounded,
+                                                              Icons.open_in_new_rounded,
                                                               size: 13,
-                                                              color: AppColors
-                                                                  .navyMid,
+                                                              color: AppColors.navyMid,
                                                             ),
                                                           ],
                                                         ),
@@ -2945,56 +2708,37 @@ class _DarCasesDetailScreenState extends State<DarCasesDetailScreen> {
                                                     dataCell(
                                                       Text(
                                                         act,
-                                                        style:
-                                                            GoogleFonts.poppins(
+                                                        style: GoogleFonts.poppins(
                                                           fontSize: 12,
-                                                          fontWeight:
-                                                              FontWeight.w500,
-                                                          color: AppColors
-                                                              .navyDark,
+                                                          fontWeight: FontWeight.w500,
+                                                          color: AppColors.navyDark,
                                                         ),
                                                       ),
                                                     ),
                                                     dataCell(
                                                       Text(
                                                         io,
-                                                        style:
-                                                            GoogleFonts.poppins(
+                                                        style: GoogleFonts.poppins(
                                                           fontSize: 12,
-                                                          fontWeight:
-                                                              FontWeight.w500,
-                                                          color: AppColors
-                                                              .navyDark,
+                                                          fontWeight: FontWeight.w500,
+                                                          color: AppColors.navyDark,
                                                         ),
                                                       ),
                                                     ),
                                                     dataCell(
                                                       Container(
                                                         padding:
-                                                            const EdgeInsets
-                                                                .symmetric(
-                                                                horizontal: 10,
-                                                                vertical: 4),
-                                                        decoration:
-                                                            BoxDecoration(
-                                                          color: isFilled
-                                                              ? AppColors
-                                                                  .successGreen
-                                                              : AppColors
-                                                                  .dangerRed,
-                                                          borderRadius:
-                                                              BorderRadius
-                                                                  .circular(12),
+                                                            const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                                        decoration: BoxDecoration(
+                                                          color:
+                                                              isFilled ? AppColors.successGreen : AppColors.dangerRed,
+                                                          borderRadius: BorderRadius.circular(12),
                                                         ),
                                                         child: Text(
-                                                          isFilled
-                                                              ? 'Filled'
-                                                              : 'Pending',
-                                                          style: GoogleFonts
-                                                              .poppins(
+                                                          isFilled ? 'Filled' : 'Pending',
+                                                          style: GoogleFonts.poppins(
                                                             fontSize: 11,
-                                                            fontWeight:
-                                                                FontWeight.w700,
+                                                            fontWeight: FontWeight.w700,
                                                             color: Colors.white,
                                                           ),
                                                         ),
@@ -3005,64 +2749,36 @@ class _DarCasesDetailScreenState extends State<DarCasesDetailScreen> {
                                                       isFilled
                                                           ? Text(
                                                               'Completed',
-                                                              style: GoogleFonts
-                                                                  .poppins(
+                                                              style: GoogleFonts.poppins(
                                                                 fontSize: 12,
-                                                                fontWeight:
-                                                                    FontWeight
-                                                                        .w600,
-                                                                color: AppColors
-                                                                    .successGreen,
+                                                                fontWeight: FontWeight.w600,
+                                                                color: AppColors.successGreen,
                                                               ),
                                                             )
                                                           : ElevatedButton.icon(
                                                               onPressed: () {
-                                                                widget
-                                                                    .onSendReminderToIO(
-                                                                        caseId,
-                                                                        crNo,
-                                                                        io);
+                                                                widget.onSendReminderToIO(caseId, crNo, io);
                                                               },
                                                               icon: const Icon(
-                                                                Icons
-                                                                    .notifications_active_rounded,
+                                                                Icons.notifications_active_rounded,
                                                                 size: 14,
-                                                                color: Colors
-                                                                    .white,
+                                                                color: Colors.white,
                                                               ),
                                                               label: Text(
                                                                 'Remind to IO',
-                                                                style:
-                                                                    GoogleFonts
-                                                                        .poppins(
-                                                                  fontSize:
-                                                                      12.0,
-                                                                  fontWeight:
-                                                                      FontWeight
-                                                                          .w600,
-                                                                  color: Colors
-                                                                      .white,
+                                                                style: GoogleFonts.poppins(
+                                                                  fontSize: 12.0,
+                                                                  fontWeight: FontWeight.w600,
+                                                                  color: Colors.white,
                                                                 ),
                                                               ),
-                                                              style:
-                                                                  ElevatedButton
-                                                                      .styleFrom(
-                                                                backgroundColor:
-                                                                    AppColors
-                                                                        .dangerRed,
+                                                              style: ElevatedButton.styleFrom(
+                                                                backgroundColor: AppColors.dangerRed,
                                                                 elevation: 0,
-                                                                padding: const EdgeInsets
-                                                                    .symmetric(
-                                                                    horizontal:
-                                                                        10,
-                                                                    vertical:
-                                                                        6),
-                                                                shape:
-                                                                    RoundedRectangleBorder(
-                                                                  borderRadius:
-                                                                      BorderRadius
-                                                                          .circular(
-                                                                              6),
+                                                                padding: const EdgeInsets.symmetric(
+                                                                    horizontal: 10, vertical: 6),
+                                                                shape: RoundedRectangleBorder(
+                                                                  borderRadius: BorderRadius.circular(6),
                                                                 ),
                                                               ),
                                                             ),
