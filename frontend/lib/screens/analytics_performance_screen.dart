@@ -1,5 +1,7 @@
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../modules/core/models/base_record.dart';
@@ -10,6 +12,7 @@ import '../utils/app_constants.dart';
 import '../utils/translation_helper.dart';
 import '../utils/case_visibility.dart';
 import '../utils/police_hierarchy_helper.dart';
+import '../widgets/modern_date_filter_calendar.dart';
 import '../widgets/modern_page_shell.dart';
 import '../widgets/send_reminder_dialog.dart';
 import '../widgets/view_case_card.dart';
@@ -42,6 +45,14 @@ class _AnalyticsPerformanceScreenState
   // 0 means "All" (all months / all years).
   int _month = 0;
   int _year = 0;
+  DateTimeRange? _dateRange;
+  String? _datePresetLabel;
+  int? _hoveredKpiIndex;
+  int? _selectedKpiIndex;
+  int? _hoveredCatIndex;
+  int? _selectedCatIndex;
+  Set<String>? _expandedIosSet;
+  Set<String> get _expandedIos => _expandedIosSet ??= {};
 
   // The station's cases from the Django backend (GET /api/cases/).
   List<ModuleRecord> _records = const [];
@@ -176,29 +187,28 @@ class _AnalyticsPerformanceScreenState
               filteredRecords.where((r) => !isDisposed(r)).toList();
           final disposedCases = filteredRecords.where(isDisposed).toList();
 
-          final disposalRate = totalCases > 0
-              ? ((disposedCases.length / totalCases) * 100).toStringAsFixed(1)
-              : '0.0';
+          // final disposalRate = totalCases > 0
+          //     ? ((disposedCases.length / totalCases) * 100).toStringAsFixed(1)
+          //     : '0.0';
 
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _buildPeriodBar(context),
               const SizedBox(height: _gap),
-              _buildKpiRow(
-                total: totalCases,
-                pending: pendingCases.length,
-                disposed: disposedCases.length,
-              ),
-              const SizedBox(height: _gap),
-              _buildEfficiencyCard(
-                total: totalCases,
-                disposed: disposedCases.length,
-                rateStr: disposalRate,
-              ),
-              const SizedBox(height: _gap),
               LayoutBuilder(
                 builder: (context, constraints) {
+                  final kpiDonut = _buildKpiRow(
+                    total: totalCases,
+                    pending: pendingCases.length,
+                    disposed: disposedCases.length,
+                  );
+                  // Temporarily commented out: Disposal & Clearance Rate card.
+                  // final efficiency = _buildEfficiencyCard(
+                  //   total: totalCases,
+                  //   disposed: disposedCases.length,
+                  //   rateStr: disposalRate,
+                  // );
                   final breakdown = _buildCategoryBreakdown(filteredRecords);
                   final ioSection = _buildIoPerformanceSection(
                     context,
@@ -206,22 +216,33 @@ class _AnalyticsPerformanceScreenState
                     isSenior: isSenior,
                   );
                   if (constraints.maxWidth >= 780) {
-                    // Same height side by side, so neither card leaves a
-                    // ragged gap under the other.
-                    return IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(child: breakdown),
-                          const SizedBox(width: _gap),
-                          Expanded(child: ioSection),
-                        ],
-                      ),
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          flex: 5,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              kpiDonut,
+                              const SizedBox(height: _gap),
+                              breakdown,
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: _gap),
+                        Expanded(
+                          flex: 6,
+                          child: ioSection,
+                        ),
+                      ],
                     );
                   }
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      kpiDonut,
+                      const SizedBox(height: _gap),
                       breakdown,
                       const SizedBox(height: _gap),
                       ioSection,
@@ -239,12 +260,12 @@ class _AnalyticsPerformanceScreenState
 
   // ------------------------------------------------------------ styling
 
-  static const double _gap = 16;
+  static const double _gap = 14;
   static const Color _border = Color(0xFFE2E8F0);
   static const Color _muted = Color(0xFFF8FAFC);
   static const Color _green = Color(0xFF2E7D32);
   static final Color _amber = Colors.orange.shade800;
-  static const Color _red = Color(0xFFC62828);
+  // static const Color _red = Color(0xFFC62828);
 
   /// Bar colors for the category list, in rank order.
   static const List<Color> _palette = [
@@ -259,13 +280,13 @@ class _AnalyticsPerformanceScreenState
 
   BoxDecoration _cardDecoration({Color? borderColor}) => BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: borderColor ?? _border),
         boxShadow: [
           BoxShadow(
-            color: AppColors.navyDark.withValues(alpha: 0.05),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
+            color: AppColors.navyDark.withValues(alpha: 0.035),
+            blurRadius: 12,
+            offset: const Offset(0, 3),
           ),
         ],
       );
@@ -347,130 +368,374 @@ class _AnalyticsPerformanceScreenState
     required int pending,
     required int disposed,
   }) {
-    final tiles = [
-      _buildMetricTile(
-        label: 'Total Crime',
-        value: '$total',
-        icon: Icons.folder_special_rounded,
-        color: AppColors.navyAccent,
-        subtitle: 'Registered',
-      ),
-      _buildMetricTile(
-        label: 'Pending',
-        value: '$pending',
-        icon: Icons.pending_actions_rounded,
-        color: _amber,
-        subtitle: 'Under Investigation',
-      ),
-      _buildMetricTile(
-        label: 'Disposed',
-        value: '$disposed',
-        icon: Icons.task_alt_rounded,
-        color: _green,
-        subtitle: 'Chargesheet/Court',
-      ),
+    final activeIndex = _hoveredKpiIndex ?? _selectedKpiIndex;
+    String pctStr(int count) =>
+        total > 0 ? ((count / total) * 100).toStringAsFixed(1) : '0.0';
+
+    // Map visible PieChart sections back to logical status indices
+    // (0 = Pending, 1 = Disposed) even when one slice has 0 cases.
+    final sliceStatuses = <int>[
+      if (pending > 0) 0,
+      if (disposed > 0) 1,
     ];
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final gap = constraints.maxWidth >= 560 ? _gap : 10.0;
-        return Row(
-          children: [
-            for (var i = 0; i < tiles.length; i++) ...[
-              if (i > 0) SizedBox(width: gap),
-              Expanded(child: tiles[i]),
-            ],
-          ],
-        );
-      },
-    );
-  }
+    final sections = total == 0
+        ? [
+            PieChartSectionData(
+              value: 1,
+              color: const Color(0xFFE9EBF1),
+              radius: 30,
+              showTitle: false,
+            ),
+          ]
+        : [
+            for (final statusIdx in sliceStatuses)
+              PieChartSectionData(
+                value: (statusIdx == 0 ? pending : disposed).toDouble(),
+                color: (statusIdx == 0 ? _amber : _green).withValues(
+                  alpha: activeIndex == null ||
+                          activeIndex == -1 ||
+                          activeIndex == statusIdx
+                      ? 1.0
+                      : 0.4,
+                ),
+                radius:
+                    (activeIndex == statusIdx || activeIndex == -1) ? 36 : 30,
+                showTitle: false,
+              ),
+          ];
 
-  Widget _buildMetricTile({
-    required String label,
-    required String value,
-    required IconData icon,
-    required Color color,
-    required String subtitle,
-  }) {
-    return LayoutBuilder(builder: (context, c) {
-      final compact = c.maxWidth < 200;
-      return Container(
-        clipBehavior: Clip.antiAlias,
-        decoration: _cardDecoration(),
-        child: Stack(children: [
-          // Accent bar on the left edge.
-          Positioned(
-            left: 0,
-            top: 0,
-            bottom: 0,
-            child: Container(width: 4, color: color),
-          ),
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-                compact ? 14 : 20, compact ? 14 : 18, 14, compact ? 14 : 18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(children: [
-                  if (!compact) ...[
-                    _iconBox(icon, color, size: 34),
-                    const SizedBox(width: 10),
-                  ],
-                  Expanded(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+    String? tooltipLabel;
+    Color tooltipColor = AppColors.navyDark;
+    if (activeIndex == -1) {
+      tooltipLabel =
+          'Total Crime: $total ${total == 1 ? 'case' : 'cases'} (100%)';
+      tooltipColor = AppColors.navyAccent;
+    } else if (activeIndex == 0) {
+      tooltipLabel =
+          'Pending: $pending ${pending == 1 ? 'case' : 'cases'} (${pctStr(pending)}%)';
+      tooltipColor = _amber;
+    } else if (activeIndex == 1) {
+      tooltipLabel =
+          'Disposed: $disposed ${disposed == 1 ? 'case' : 'cases'} (${pctStr(disposed)}%)';
+      tooltipColor = _green;
+    }
+
+    Widget legendItem({
+      required Key key,
+      required int statusIndex,
+      required String label,
+      required String countText,
+      required String pctText,
+      required Color color,
+      required String tooltip,
+      bool combineCountWithPct = false,
+    }) {
+      final selected = activeIndex == statusIndex;
+      return Tooltip(
+        message: tooltip,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          onEnter: (_) => setState(() => _hoveredKpiIndex = statusIndex),
+          onExit: (_) => setState(() {
+            if (_hoveredKpiIndex == statusIndex) _hoveredKpiIndex = null;
+          }),
+          child: InkWell(
+            key: key,
+            borderRadius: BorderRadius.circular(8),
+            onTap: () => setState(() {
+              _selectedKpiIndex =
+                  _selectedKpiIndex == statusIndex ? null : statusIndex;
+            }),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: color,
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    '$label · ',
+                    style: GoogleFonts.poppins(
+                      fontSize: 12,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: selected
+                          ? AppColors.navyDark
+                          : AppColors.lightSubText,
+                    ),
+                  ),
+                  if (combineCountWithPct)
+                    Flexible(
+                      child: Text(
+                        '$countText ($pctText)',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.poppins(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.navyDark,
+                        ),
+                      ),
+                    )
+                  else ...[
+                    Text(
+                      countText,
                       style: GoogleFonts.poppins(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.navyDark,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      '($pctText)',
+                      style: GoogleFonts.poppins(
+                        fontSize: 12,
+                        fontWeight:
+                            selected ? FontWeight.w600 : FontWeight.w500,
                         color: AppColors.lightSubText,
                       ),
                     ),
-                  ),
-                ]),
-                SizedBox(height: compact ? 6 : 12),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      key: const Key('analytics-kpi-donut-card'),
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+      decoration: _cardDecoration(),
+      child: LayoutBuilder(builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 560;
+        final ringSize = wide ? 210.0 : 180.0;
+        final centerRadius = wide ? 64.0 : 54.0;
+
+        final header = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
+              children: [
                 Text(
-                  value,
+                  'Case Status Overview',
                   style: GoogleFonts.poppins(
-                    fontSize: compact ? 24 : 30,
-                    height: 1.1,
-                    fontWeight: FontWeight.w800,
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w700,
                     color: AppColors.navyDark,
                   ),
                 ),
-                const SizedBox(height: 4),
-                Row(children: [
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration:
-                        BoxDecoration(color: color, shape: BoxShape.circle),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: const Color(0xFFE4E7EF)),
+                    borderRadius: BorderRadius.circular(999),
                   ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.poppins(
-                        fontSize: 11.5,
-                        color: AppColors.lightSubText,
-                      ),
+                  child: Text(
+                    'Part of whole',
+                    style: GoogleFonts.poppins(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.lightSubText,
                     ),
                   ),
-                ]),
+                ),
               ],
             ),
-          ),
-        ]),
-      );
-    });
+            const SizedBox(height: 3),
+            Text(
+              'Share of pending and disposed cases, with total crime in the middle.',
+              style: GoogleFonts.poppins(
+                fontSize: 11.5,
+                color: AppColors.lightSubText,
+              ),
+            ),
+          ],
+        );
+
+        final donut = Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: ringSize,
+              height: ringSize,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  PieChart(
+                    PieChartData(
+                      startDegreeOffset: -90,
+                      centerSpaceRadius: centerRadius,
+                      sectionsSpace: (pending > 0 && disposed > 0) ? 2.5 : 0,
+                      borderData: FlBorderData(show: false),
+                      pieTouchData: PieTouchData(
+                        enabled: true,
+                        touchCallback: (event, response) {
+                          if (!mounted) return;
+                          final idx =
+                              response?.touchedSection?.touchedSectionIndex;
+                          final logical = (idx != null &&
+                                  idx >= 0 &&
+                                  idx < sliceStatuses.length)
+                              ? sliceStatuses[idx]
+                              : null;
+
+                          if (event is FlPointerExitEvent || logical == null) {
+                            if (_hoveredKpiIndex != null) {
+                              setState(() => _hoveredKpiIndex = null);
+                            }
+                            if (event is FlTapUpEvent && logical == null) {
+                              setState(() => _selectedKpiIndex = null);
+                            }
+                            return;
+                          }
+
+                          if (event is FlTapUpEvent) {
+                            setState(() {
+                              _selectedKpiIndex =
+                                  _selectedKpiIndex == logical ? null : logical;
+                            });
+                          } else if (_hoveredKpiIndex != logical) {
+                            setState(() => _hoveredKpiIndex = logical);
+                          }
+                        },
+                      ),
+                      sections: sections,
+                    ),
+                  ),
+                  IgnorePointer(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '$total',
+                          style: GoogleFonts.poppins(
+                            fontSize: wide ? 28 : 24,
+                            height: 1.05,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.navyDark,
+                          ),
+                        ),
+                        Text(
+                          total == 1 ? 'case' : 'cases',
+                          style: GoogleFonts.poppins(
+                            fontSize: 11,
+                            color: AppColors.lightSubText,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            AnimatedOpacity(
+              duration: const Duration(milliseconds: 120),
+              opacity: tooltipLabel != null ? 1 : 0,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF191C2B),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: tooltipColor,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        tooltipLabel ?? '',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.poppins(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+
+        final legends = Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 12,
+          runSpacing: 4,
+          children: [
+            legendItem(
+              key: const Key('kpi-row-total'),
+              statusIndex: -1,
+              label: 'Total Crime',
+              countText: '$total',
+              pctText: '100%',
+              color: AppColors.navyAccent,
+              tooltip: 'Total Crime: $total ${total == 1 ? 'case' : 'cases'}',
+              combineCountWithPct: true,
+            ),
+            legendItem(
+              key: const Key('kpi-row-pending'),
+              statusIndex: 0,
+              label: 'Pending',
+              countText: '$pending',
+              pctText: '${pctStr(pending)}%',
+              color: _amber,
+              tooltip: 'Pending: $pending (${pctStr(pending)}%)',
+            ),
+            legendItem(
+              key: const Key('kpi-row-disposed'),
+              statusIndex: 1,
+              label: 'Disposed',
+              countText: '$disposed',
+              pctText: '${pctStr(disposed)}%',
+              color: _green,
+              tooltip: 'Disposed: $disposed (${pctStr(disposed)}%)',
+            ),
+          ],
+        );
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            header,
+            const SizedBox(height: 12),
+            Center(child: donut),
+            const SizedBox(height: 8),
+            legends,
+          ],
+        );
+      }),
+    );
   }
 
   // ------------------------------------------------------- disposal rate
-
+  /*
   Widget _buildEfficiencyCard({
     required int total,
     required int disposed,
@@ -629,6 +894,7 @@ class _AnalyticsPerformanceScreenState
       }),
     );
   }
+  */
 
   // ------------------------------------------------ category distribution
 
@@ -642,15 +908,26 @@ class _AnalyticsPerformanceScreenState
     final sortedEntries = counts.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
     final top = sortedEntries.isEmpty ? 1 : sortedEntries.first.value;
+    final total = records.length;
+    final activeCat = _hoveredCatIndex ?? _selectedCatIndex;
+
+    // Choose a clean integer Y-axis step so gridlines never show decimals.
+    final double yInterval = top <= 4
+        ? 1
+        : top <= 12
+            ? 2
+            : (top / 4).ceilToDouble();
+    final double maxY = ((top / yInterval).ceil() * yInterval).toDouble();
 
     return Container(
+      key: const Key('analytics-category-bar-card'),
       padding: const EdgeInsets.all(20),
       decoration: _cardDecoration(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _sectionHeader(
-            icon: Icons.pie_chart_rounded,
+            icon: Icons.bar_chart_rounded,
             color: AppColors.navyAccent,
             title: 'Crime Category Distribution',
             subtitle: sortedEntries.isEmpty
@@ -663,97 +940,263 @@ class _AnalyticsPerformanceScreenState
           if (sortedEntries.isEmpty)
             _emptyNote(Icons.bar_chart_rounded,
                 'No records found for the selected filter.')
-          else
-            for (var i = 0; i < sortedEntries.length; i++)
-              _categoryRow(
-                name: sortedEntries[i].key,
-                count: sortedEntries[i].value,
-                share: records.isEmpty
-                    ? 0
-                    : sortedEntries[i].value / records.length,
-                // Bars scale to the biggest category so small ones still show.
-                fill: sortedEntries[i].value / top,
-                color: _palette[i % _palette.length],
-                last: i == sortedEntries.length - 1,
-              ),
+          else ...[
+            LayoutBuilder(builder: (context, constraints) {
+              final minChartWidth = sortedEntries.length * 76.0;
+              final chartWidth = minChartWidth > constraints.maxWidth
+                  ? minChartWidth
+                  : constraints.maxWidth;
+              final barWidth = constraints.maxWidth < 380 ? 22.0 : 28.0;
+
+              final barChart = SizedBox(
+                width: chartWidth,
+                height: 210,
+                child: BarChart(
+                  BarChartData(
+                    maxY: maxY,
+                    minY: 0,
+                    alignment: BarChartAlignment.spaceAround,
+                    gridData: FlGridData(
+                      show: true,
+                      drawVerticalLine: false,
+                      horizontalInterval: yInterval,
+                      getDrawingHorizontalLine: (_) => const FlLine(
+                        color: Color(0xFFEEF0F5),
+                        strokeWidth: 1,
+                      ),
+                    ),
+                    borderData: FlBorderData(
+                      show: true,
+                      border: const Border(
+                        bottom: BorderSide(color: Color(0xFFE4E7EF)),
+                      ),
+                    ),
+                    titlesData: FlTitlesData(
+                      topTitles: const AxisTitles(
+                        sideTitles: SideTitles(showTitles: false),
+                      ),
+                      rightTitles: const AxisTitles(
+                        sideTitles: SideTitles(showTitles: false),
+                      ),
+                      leftTitles: AxisTitles(
+                        sideTitles: SideTitles(
+                          showTitles: true,
+                          reservedSize: 28,
+                          interval: yInterval,
+                          getTitlesWidget: (val, _) {
+                            if (val % 1 != 0) return const SizedBox.shrink();
+                            return Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: Text(
+                                '${val.toInt()}',
+                                textAlign: TextAlign.right,
+                                style: GoogleFonts.poppins(
+                                  fontSize: 10.5,
+                                  color: AppColors.lightSubText,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                      bottomTitles: AxisTitles(
+                        sideTitles: SideTitles(
+                          showTitles: true,
+                          reservedSize: 38,
+                          getTitlesWidget: (val, _) {
+                            final idx = val.toInt();
+                            if (idx < 0 || idx >= sortedEntries.length) {
+                              return const SizedBox.shrink();
+                            }
+                            final name = sortedEntries[idx].key;
+                            final isAct = activeCat == idx;
+                            return Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: SizedBox(
+                                width: 68,
+                                child: Text(
+                                  name,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 10.5,
+                                    height: 1.2,
+                                    fontWeight: isAct
+                                        ? FontWeight.w700
+                                        : FontWeight.w600,
+                                    color: isAct
+                                        ? AppColors.navyDark
+                                        : AppColors.lightSubText,
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                    barTouchData: BarTouchData(
+                      enabled: true,
+                      touchTooltipData: BarTouchTooltipData(
+                        getTooltipColor: (_) => const Color(0xFF191C2B),
+                        tooltipPadding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
+                        tooltipBorderRadius: BorderRadius.circular(8),
+                        getTooltipItem: (group, _, rod, __) {
+                          final entry = sortedEntries[group.x];
+                          final pct = total > 0
+                              ? (entry.value / total * 100).toStringAsFixed(1)
+                              : '0.0';
+                          final unit = entry.value == 1 ? 'case' : 'cases';
+                          return BarTooltipItem(
+                            '${entry.key}\n${entry.value} $unit ($pct%)',
+                            GoogleFonts.poppins(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white,
+                            ),
+                          );
+                        },
+                      ),
+                      touchCallback: (event, response) {
+                        if (!mounted) return;
+                        final idx = response?.spot?.touchedBarGroupIndex;
+                        if (event is FlPointerExitEvent || idx == null) {
+                          if (_hoveredCatIndex != null) {
+                            setState(() => _hoveredCatIndex = null);
+                          }
+                          return;
+                        }
+                        if (event is FlTapUpEvent) {
+                          setState(() {
+                            _selectedCatIndex =
+                                _selectedCatIndex == idx ? null : idx;
+                          });
+                        } else if (_hoveredCatIndex != idx) {
+                          setState(() => _hoveredCatIndex = idx);
+                        }
+                      },
+                    ),
+                    barGroups: [
+                      for (var i = 0; i < sortedEntries.length; i++)
+                        BarChartGroupData(
+                          x: i,
+                          barRods: [
+                            BarChartRodData(
+                              toY: sortedEntries[i].value.toDouble(),
+                              width: barWidth,
+                              color: _palette[i % _palette.length].withValues(
+                                alpha: activeCat == null || activeCat == i
+                                    ? 1.0
+                                    : 0.45,
+                              ),
+                              borderRadius: const BorderRadius.vertical(
+                                  top: Radius.circular(6)),
+                              backDrawRodData: BackgroundBarChartRodData(
+                                show: true,
+                                toY: maxY,
+                                color: const Color(0xFFF3F5F9),
+                              ),
+                            ),
+                          ],
+                        ),
+                    ],
+                  ),
+                ),
+              );
+
+              if (minChartWidth > constraints.maxWidth) {
+                return SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: barChart,
+                );
+              }
+              return barChart;
+            }),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 10,
+              runSpacing: 6,
+              children: [
+                for (var i = 0; i < sortedEntries.length; i++)
+                  _categoryLegendChip(
+                    index: i,
+                    name: sortedEntries[i].key,
+                    count: sortedEntries[i].value,
+                    share: total > 0 ? sortedEntries[i].value / total : 0,
+                    color: _palette[i % _palette.length],
+                    selected: activeCat == i,
+                  ),
+              ],
+            ),
+          ],
         ],
       ),
     );
   }
 
-  Widget _categoryRow({
+  Widget _categoryLegendChip({
+    required int index,
     required String name,
     required int count,
     required double share,
-    required double fill,
     required Color color,
-    required bool last,
+    required bool selected,
   }) {
-    return Padding(
-      padding: EdgeInsets.only(bottom: last ? 0 : 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(children: [
-            Container(
-              width: 10,
-              height: 10,
-              decoration: BoxDecoration(
-                color: color,
-                borderRadius: BorderRadius.circular(3),
+    final pct = (share * 100).toStringAsFixed(1);
+    return Tooltip(
+      message: '$name: $count ${count == 1 ? 'case' : 'cases'} ($pct%)',
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hoveredCatIndex = index),
+        onExit: (_) => setState(() {
+          if (_hoveredCatIndex == index) _hoveredCatIndex = null;
+        }),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => setState(() {
+            _selectedCatIndex = _selectedCatIndex == index ? null : index;
+          }),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: selected
+                  ? color.withValues(alpha: 0.1)
+                  : const Color(0xFFF8FAFC),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: selected ? color.withValues(alpha: 0.45) : _border,
               ),
             ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.poppins(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.navyDark,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: color,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Text(
-              '$count ${count == 1 ? 'case' : 'cases'}',
-              style: GoogleFonts.poppins(
-                fontSize: 12,
-                color: AppColors.lightSubText,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Container(
-              constraints: const BoxConstraints(minWidth: 52),
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Text(
-                '${(share * 100).toStringAsFixed(1)}%',
-                textAlign: TextAlign.center,
-                style: GoogleFonts.poppins(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                  color: color,
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    '$name · $count ($pct%)',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.poppins(
+                      fontSize: 11.5,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: AppColors.navyDark,
+                    ),
+                  ),
                 ),
-              ),
-            ),
-          ]),
-          const SizedBox(height: 8),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(6),
-            child: LinearProgressIndicator(
-              value: fill,
-              minHeight: 8,
-              backgroundColor: const Color(0xFFF1F5F9),
-              valueColor: AlwaysStoppedAnimation<Color>(color),
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -826,119 +1269,161 @@ class _AnalyticsPerformanceScreenState
             .take(2)
             .map((w) => w[0].toUpperCase())
             .join();
+    final expanded = _expandedIos.contains(name);
     final shown = cases.take(3).toList();
     final more = cases.length - shown.length;
 
     return Container(
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: _border),
+        border: Border.all(
+          color: expanded ? AppColors.navyMid.withValues(alpha: 0.35) : _border,
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
-            child: Row(children: [
-              Container(
-                width: 38,
-                height: 38,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: unassigned ? _muted : null,
-                  border: unassigned ? Border.all(color: _border) : null,
-                  gradient: unassigned
-                      ? null
-                      : const LinearGradient(
-                          colors: [AppColors.navyAccent, AppColors.navyMid],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                ),
-                child: initials.isEmpty
-                    ? Icon(
-                        unassigned
-                            ? Icons.person_off_outlined
-                            : Icons.person_rounded,
-                        size: 18,
-                        color:
-                            unassigned ? AppColors.lightSubText : Colors.white,
-                      )
-                    : Text(
-                        initials,
-                        style: GoogleFonts.poppins(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
-                        ),
-                      ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.poppins(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.navyDark,
-                      ),
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: () => setState(() {
+                if (expanded) {
+                  _expandedIos.remove(name);
+                } else {
+                  _expandedIos.add(name);
+                }
+              }),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+                child: Row(children: [
+                  Container(
+                    width: 38,
+                    height: 38,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: unassigned ? _muted : null,
+                      border: unassigned ? Border.all(color: _border) : null,
+                      gradient: unassigned
+                          ? null
+                          : const LinearGradient(
+                              colors: [AppColors.navyAccent, AppColors.navyMid],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
                     ),
-                    const SizedBox(height: 6),
-                    // Workload relative to the busiest IO.
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(4),
-                      child: LinearProgressIndicator(
-                        value: load,
-                        minHeight: 5,
-                        backgroundColor: const Color(0xFFF1F5F9),
-                        valueColor: AlwaysStoppedAnimation<Color>(_amber),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: _amber.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
-                  '${cases.length} Pending',
-                  style: GoogleFonts.poppins(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    color: _amber,
+                    child: initials.isEmpty
+                        ? Icon(
+                            unassigned
+                                ? Icons.person_off_outlined
+                                : Icons.person_rounded,
+                            size: 18,
+                            color: unassigned
+                                ? AppColors.lightSubText
+                                : Colors.white,
+                          )
+                        : Text(
+                            initials,
+                            style: GoogleFonts.poppins(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
+                          ),
                   ),
-                ),
-              ),
-            ]),
-          ),
-          for (final c in shown) _caseRow(context, c, isSenior: isSenior),
-          if (more > 0)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: const BoxDecoration(
-                border: Border(top: BorderSide(color: Color(0xFFEEF2F6))),
-              ),
-              child: Text(
-                '+ $more more pending',
-                style: GoogleFonts.poppins(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: AppColors.lightSubText,
-                ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.poppins(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.navyDark,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        // Workload relative to the busiest IO.
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: LinearProgressIndicator(
+                            value: load,
+                            minHeight: 5,
+                            backgroundColor: const Color(0xFFF1F5F9),
+                            valueColor: AlwaysStoppedAnimation<Color>(_amber),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: _amber.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      '${cases.length} Pending',
+                      style: GoogleFonts.poppins(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: _amber,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  AnimatedRotation(
+                    turns: expanded ? 0.5 : 0.0,
+                    duration: const Duration(milliseconds: 180),
+                    child: const Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      size: 20,
+                      color: AppColors.navyMid,
+                    ),
+                  ),
+                ]),
               ),
             ),
+          ),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: expanded
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final c in shown)
+                        _caseRow(context, c, isSenior: isSenior),
+                      if (more > 0)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 10),
+                          decoration: const BoxDecoration(
+                            border: Border(
+                                top: BorderSide(color: Color(0xFFEEF2F6))),
+                          ),
+                          child: Text(
+                            '+ $more more pending',
+                            style: GoogleFonts.poppins(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              color: AppColors.lightSubText,
+                            ),
+                          ),
+                        ),
+                    ],
+                  )
+                : const SizedBox.shrink(),
+          ),
         ],
       ),
     );
@@ -1031,6 +1516,17 @@ class _AnalyticsPerformanceScreenState
   }
 
   List<ModuleRecord> _filterByTime(List<ModuleRecord> records) {
+    if (_dateRange != null) {
+      final start = DateTime(_dateRange!.start.year, _dateRange!.start.month,
+          _dateRange!.start.day);
+      final end = DateTime(
+          _dateRange!.end.year, _dateRange!.end.month, _dateRange!.end.day);
+      return records.where((r) {
+        final d = r.createdAt;
+        final day = DateTime(d.year, d.month, d.day);
+        return !day.isBefore(start) && !day.isAfter(end);
+      }).toList();
+    }
     if (_year == 0 && _month == 0) return records;
     return records.where((r) {
       final date = r.createdAt;
@@ -1041,6 +1537,15 @@ class _AnalyticsPerformanceScreenState
   }
 
   String _periodLabel(BuildContext context) {
+    if (_dateRange != null) {
+      if (_datePresetLabel != null && _datePresetLabel!.isNotEmpty) {
+        return TranslationHelper.translate(context, _datePresetLabel!);
+      }
+      final fmt = DateFormat('dd MMM yyyy');
+      final s = fmt.format(_dateRange!.start);
+      final e = fmt.format(_dateRange!.end);
+      return s == e ? s : '$s – $e';
+    }
     if (_month == 0 && _year == 0) {
       return TranslationHelper.translate(context, 'All time');
     }
@@ -1093,6 +1598,8 @@ class _AnalyticsPerformanceScreenState
           ),
       ],
       onChanged: (v) => setState(() {
+        _dateRange = null;
+        _datePresetLabel = null;
         _month = v ?? 0;
         // A month on its own means that month of this year.
         if (_month != 0 && _year == 0) _year = now;
@@ -1120,12 +1627,14 @@ class _AnalyticsPerformanceScreenState
           ),
       ],
       onChanged: (v) => setState(() {
+        _dateRange = null;
+        _datePresetLabel = null;
         _year = v ?? 0;
         if (_year == 0) _month = 0;
       }),
     ));
 
-    final filtered = _month != 0 || _year != 0;
+    final filtered = _month != 0 || _year != 0 || _dateRange != null;
 
     final label = Row(children: [
       _iconBox(Icons.calendar_month_rounded, AppColors.navyAccent, size: 36),
@@ -1164,31 +1673,72 @@ class _AnalyticsPerformanceScreenState
             onPressed: () => setState(() {
               _month = 0;
               _year = 0;
+              _dateRange = null;
+              _datePresetLabel = null;
             }),
           )
         : null;
 
-    Widget controls({required bool expand}) => Row(
-          mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+    final calendarFilter = ModernDateFilterCalendar(
+      key: const Key('analytics-calendar-filter'),
+      selectedDateRange: _dateRange,
+      datePresetLabel: _datePresetLabel,
+      height: 36,
+      customEmptyLabel: TranslationHelper.translate(context, 'Time Wise'),
+      activeDates: {
+        for (final r in _records)
+          DateTime(r.createdAt.year, r.createdAt.month, r.createdAt.day),
+      },
+      onDateRangeChanged: (range) => setState(() {
+        _dateRange = range;
+        if (range != null) {
+          _month = 0;
+          _year = 0;
+        } else {
+          _datePresetLabel = null;
+        }
+      }),
+      onPresetLabelChanged: (preset) => setState(() {
+        _datePresetLabel = preset;
+      }),
+    );
+
+    Widget controls({required bool expand}) {
+      if (expand) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (expand)
-              Expanded(flex: 3, child: monthDropdown)
-            else
-              SizedBox(width: 150, child: monthDropdown),
-            const SizedBox(width: 8),
-            if (expand)
-              Expanded(flex: 2, child: yearDropdown)
-            else
-              SizedBox(width: 118, child: yearDropdown),
-            if (clear != null) ...[const SizedBox(width: 4), clear],
+            Row(
+              children: [
+                Expanded(flex: 3, child: monthDropdown),
+                const SizedBox(width: 8),
+                Expanded(flex: 2, child: yearDropdown),
+                if (clear != null) ...[const SizedBox(width: 4), clear],
+              ],
+            ),
+            const SizedBox(height: 8),
+            calendarFilter,
           ],
         );
+      }
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          calendarFilter,
+          const SizedBox(width: 8),
+          SizedBox(width: 140, child: monthDropdown),
+          const SizedBox(width: 8),
+          SizedBox(width: 112, child: yearDropdown),
+          if (clear != null) ...[const SizedBox(width: 4), clear],
+        ],
+      );
+    }
 
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
       decoration: _cardDecoration(),
       child: LayoutBuilder(builder: (context, c) {
-        if (c.maxWidth < 560) {
+        if (c.maxWidth < 680) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
