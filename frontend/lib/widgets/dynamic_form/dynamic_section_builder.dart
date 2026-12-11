@@ -43,6 +43,10 @@ class DynamicSectionCard extends StatefulWidget {
   /// above its fields (see field_config 'card'). Default false.
   final bool showSectionHeadings;
 
+  /// With [showSectionHeadings]: sections that start a new line of fields
+  /// but show no heading of their own. Default none.
+  final Set<String> hiddenSectionHeadings;
+
   /// No border or margin of its own (placed inside a panel).
   final bool flat;
 
@@ -82,6 +86,7 @@ class DynamicSectionCard extends StatefulWidget {
     this.allFormFields,
     this.fieldMaxLengths,
     this.showSectionHeadings = false,
+    this.hiddenSectionHeadings = const {},
     this.flat = false,
     this.showToggle = true,
     this.dense = false,
@@ -1326,7 +1331,9 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             for (var i = 0; i < runs.length; i++) ...[
-                              if (runs[i].key.isNotEmpty)
+                              if (runs[i].key.isNotEmpty &&
+                                  !widget.hiddenSectionHeadings
+                                      .contains(runs[i].key))
                                 Padding(
                                   padding: EdgeInsets.only(
                                     top: i == 0 ? 0 : 6,

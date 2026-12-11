@@ -3895,6 +3895,25 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       }
       groupedBySection.putIfAbsent(sec, () => []).add(f);
     }
+    // IO / Registered By sits inside Registration Info (after CR Number and
+    // date, two per line, no heading) instead of having a tab of its own.
+    final officerFields = groupedBySection['Officer'];
+    final registrationFields = groupedBySection['Crime Registration Info'];
+    final officerInRegistration = !widget.sectionsInDisplayOrder &&
+        officerFields != null &&
+        officerFields.isNotEmpty &&
+        registrationFields != null &&
+        registrationFields.isNotEmpty;
+    if (officerInRegistration) {
+      groupedBySection.remove('Officer');
+      // Sections set here only start the officers on a new line; the card
+      // shows no heading for them (hiddenSectionHeadings).
+      groupedBySection['Crime Registration Info'] = [
+        for (final f in registrationFields)
+          f.copyWith(section: 'Crime Registration Info'),
+        for (final f in officerFields) f.copyWith(section: 'Officer'),
+      ];
+    }
     final customFields =
         groupedBySection['Special Section / Template Details'] ??
             const <DynamicFieldDef>[];
@@ -4138,12 +4157,25 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                   copyOnTickRules: _copyOnTickRules,
                   fieldMaxLengths: widget.fieldMaxLengths,
                   allFormFields: fields,
+                  // Registration Info with the officers: IO and Registered
+                  // By each start a new line, with no heading
+                  showSectionHeadings: officerInRegistration &&
+                      secKey == 'Crime Registration Info',
+                  hiddenSectionHeadings: const {
+                    'Crime Registration Info',
+                    'Officer',
+                  },
                   // PC: three fields per line (Panchnama, Complainant four;
                   // IO / Registered By and Evidence two: IO on one line,
                   // Registered By below it; NAFIS below E-Shakshya)
                   columns: secKey == 'All Panchnama' || secKey == 'Complainant'
                       ? 4
-                      : (secKey == 'Officer' || secKey == 'Evidence' ? 2 : 3),
+                      : (secKey == 'Officer' ||
+                              secKey == 'Evidence' ||
+                              (officerInRegistration &&
+                                  secKey == 'Crime Registration Info')
+                          ? 2
+                          : 3),
                 );
           }
         }
@@ -4588,7 +4620,18 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
         if (build != null) {
           subs.add(_SubStep(
             title: _subStepNames[key] ?? key,
-            keys: key == 'Accused' ? _accusedTypeKeys : [key],
+            keys: key == 'Accused'
+                ? _accusedTypeKeys
+                : key == 'Crime Registration Info' &&
+                        !byKey.containsKey('Officer')
+                    // The IO / Registered By fields are shown in it
+                    ? const [
+                        'Crime Registration Info',
+                        'Officer',
+                        'Case Responsibility',
+                        'Responsibility',
+                      ]
+                    : [key],
             card: build(label()),
           ));
         }
