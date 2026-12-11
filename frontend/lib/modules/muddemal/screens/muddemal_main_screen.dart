@@ -15,10 +15,10 @@ import '../../../providers/auth_provider.dart';
 import '../../../theme/app_theme.dart';
 import '../../../utils/translation_helper.dart';
 import '../../../utils/app_constants.dart';
-import '../../../utils/case_visibility.dart';
 import '../../../utils/dynamic_map_pdf.dart';
 import '../../../utils/pdf_unicode_fonts.dart';
 import '../../../widgets/custom_pdf_preview_dialog.dart';
+import '../models/muddemal_visibility.dart';
 import '../models/muddemal_models.dart';
 import '../providers/muddemal_provider.dart';
 import '../widgets/muddemal_property_form_dialog.dart';
@@ -47,7 +47,9 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
   String? _selectedCategoryFilter;
   String? _selectedSourceModuleFilter;
   String? _selectedStatusFilter;
-  String _statusTab = 'All'; // 'All', 'Pending', 'Disposal'
+
+  /// The tab picked; empty: the tab that lists everything
+  String _statusTab = '';
 
   @override
   void initState() {
@@ -60,7 +62,9 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
 
       final station = auth.activeStation.isNotEmpty
           ? auth.activeStation
-          : (auth.stationName.isNotEmpty ? auth.stationName : 'All Stations');
+          : (auth.stationName.isNotEmpty
+              ? auth.stationName
+              : _t('All Stations'));
 
       // The statement needs nothing from the other loads
       unawaited(provider.loadStatement(district: ''));
@@ -88,13 +92,15 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
   void dispose() {
     _tabController.dispose();
     _searchCtrl.dispose();
+    _showEmptyCategories.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<MuddemalProvider>();
-    final properties = provider.properties;
+    // Only what the user may see, so the header and tab counts match the list
+    final properties = provider.properties.where(_visibleToUser).toList();
 
     return Scaffold(
       backgroundColor: AppColors.lightBg,
@@ -113,7 +119,7 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Muddemal',
+              _t('Muddemal'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: GoogleFonts.poppins(
@@ -134,11 +140,8 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
           ],
         ),
         actions: [
-          if (!(context.watch<AuthProvider>().isSupervisor ||
-              SeniorOfficerRoles.isCpLevel(
-                  context.watch<AuthProvider>().designation) ||
-              SeniorOfficerRoles.isSpLevel(
-                  context.watch<AuthProvider>().designation)))
+          if (_canAddProperty(
+              context.watch<AuthProvider>(), context.watch<MuddemalProvider>()))
             Padding(
               padding: const EdgeInsets.only(right: 8, top: 8, bottom: 8),
               child: ElevatedButton.icon(
@@ -179,52 +182,32 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
                 Navigator.push(
                   context,
                   AppTheme.fadeSlideRoute(
-                    page: DefaultTabController(
-                      length: 2,
-                      child: Scaffold(
-                        backgroundColor: AppColors.lightBg,
-                        appBar: AppBar(
-                          backgroundColor: Colors.white,
-                          elevation: 0,
-                          leading: IconButton(
-                            icon: const Icon(Icons.arrow_back_ios_new_rounded,
-                                color: AppColors.navyDark, size: 20),
-                            onPressed: () => Navigator.pop(context),
-                          ),
-                          title: Text(
-                            'Muddemal Summary',
-                            style: GoogleFonts.poppins(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.navyDark,
-                            ),
-                          ),
-                          bottom: TabBar(
-                            labelColor: AppColors.navyDark,
-                            unselectedLabelColor: AppColors.lightSubText,
-                            indicatorColor: const Color(0xFF1976D2),
-                            indicatorWeight: 2.5,
-                            labelStyle: GoogleFonts.poppins(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                            ),
-                            unselectedLabelStyle: GoogleFonts.poppins(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
-                            ),
-                            tabs: const [
-                              Tab(text: 'FSL Alerts'),
-                              Tab(text: 'Analytics & Reports'),
-                            ],
+                    // Analytics & Reports only (FSL Alerts was removed)
+                    page: Scaffold(
+                      backgroundColor: AppColors.lightBg,
+                      appBar: AppBar(
+                        backgroundColor: Colors.white,
+                        elevation: 0,
+                        leading: IconButton(
+                          icon: const Icon(Icons.arrow_back_ios_new_rounded,
+                              color: AppColors.navyDark, size: 20),
+                          onPressed: () => Navigator.pop(context),
+                        ),
+                        title: Text(
+                          _t('Analytics & Reports'),
+                          style: GoogleFonts.poppins(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.navyDark,
                           ),
                         ),
-                        body: TabBarView(
-                          children: [
-                            // FSL Alerts: left empty for now
-                            const SizedBox.shrink(),
-                            _buildDashboardsTab(provider),
-                          ],
-                        ),
+                      ),
+                      // A pushed page is not rebuilt with this screen: it
+                      // listens itself, so its filters (statement, year)
+                      // show their new figures
+                      body: ListenableBuilder(
+                        listenable: provider,
+                        builder: (_, __) => _buildDashboardsTab(provider),
                       ),
                     ),
                   ),
@@ -233,7 +216,7 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
               icon: const Icon(Icons.analytics_outlined,
                   size: 16, color: AppColors.navyDark),
               label: Text(
-                'Summary',
+                _t('Analytics & Reports'),
                 style: GoogleFonts.poppins(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w600,
@@ -273,6 +256,7 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
   Widget _buildStatusTabs(MuddemalProvider provider) {
     final tabs = provider.dashboardTabs.map((tab) {
       final count = provider.properties
+          .where(_visibleToUser)
           .where((p) => provider.propertyMatchesTab(tab.key, p))
           .length;
       final colorHex = tab.badgeColor.replaceAll('#', '');
@@ -300,7 +284,9 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
           }) item, {
           bool expand = false,
         }) {
-          final isSelected = _statusTab == item.key;
+          final isSelected =
+              (_statusTab.isEmpty ? provider.allTabKey : _statusTab) ==
+                  item.key;
           final tabContent = Container(
             padding: EdgeInsets.symmetric(
               vertical: 12,
@@ -360,6 +346,7 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
             onTap: () {
               setState(() {
                 _statusTab = item.key;
+                _pendingRowKey = null;
                 if (_tabController.index != 0) {
                   _tabController.animateTo(0);
                 }
@@ -413,29 +400,19 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
     }
 
     // Filter properties client-side based on active filter dropdowns, tab & search
-    final auth = context.read<AuthProvider>();
-    final visMode = CaseVisibility.resolveFor(auth);
-    final activeStation = auth.activeStation.trim().toLowerCase();
-    final officerName = auth.displayName.trim().toLowerCase();
+    final visible = provider.properties.where(_visibleToUser).toList();
+    final pendingRows = _pendingRows(provider);
+    final pendingRow = provider.tabCategory(_statusTab) == 'pending'
+        ? pendingRows.where((r) => r.key == _pendingRowKey).firstOrNull
+        : null;
 
-    final properties = provider.properties.where((p) {
-      // 0. Hierarchy & Station Visibility filter
-      if (!auth.isSupervisor &&
-          activeStation.isNotEmpty &&
-          activeStation != 'all' &&
-          p.stationName.trim().isNotEmpty &&
-          p.stationName.trim().toLowerCase() != activeStation) {
-        return false;
-      }
-      if (visMode == CaseVisibilityMode.ownCasesOnly &&
-          officerName.isNotEmpty &&
-          p.ioName.trim().isNotEmpty &&
-          p.ioName.trim().toLowerCase() != officerName) {
-        return false;
-      }
-
-      // 1. Dynamic database-configured Status Tab filter
-      if (!provider.propertyMatchesTab(_statusTab, p)) {
+    final properties = visible.where((p) {
+      // 1. Dynamic database-configured Status Tab filter; a number picked in
+      // the Pending table lists those properties instead (Destroyed is not
+      // a pending status)
+      if (pendingRow != null) {
+        if (!pendingRow.matches(p)) return false;
+      } else if (!provider.propertyMatchesTab(_statusTab, p)) {
         return false;
       }
 
@@ -492,7 +469,7 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
         _selectedCategoryFilter != null ||
         _selectedStatusFilter != null ||
         _selectedSourceModuleFilter != null ||
-        _statusTab != 'All';
+        !provider.isAllTab(_statusTab);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -501,35 +478,257 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
         _buildValuationCards(provider, properties),
 
         // ── TOOLBAR (Search + Notch Dropdowns - Matching Image 2) ──
-        _buildToolbar(provider, properties.length, provider.properties.length),
+        _buildToolbar(provider, properties.length, visible.length),
 
         // ── PROPERTIES LIST / EMPTY STATE ──────────────────────────
-        Expanded(
-          child: properties.isEmpty
-              ? _buildEmptyState(
-                  hasFilters: hasFilters,
-                  onReset: () {
-                    setState(() {
-                      _searchCtrl.clear();
-                      _searchQuery = '';
-                      _selectedCategoryFilter = null;
-                      _selectedStatusFilter = null;
-                      _selectedSourceModuleFilter = null;
-                      _statusTab = 'All';
-                    });
-                  },
-                )
-              : ListView.builder(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-                  itemCount: properties.length,
-                  itemBuilder: (context, i) {
-                    final p = properties[i];
-                    return _buildPropertyCaseCard(p, i + 1);
-                  },
-                ),
-        ),
+        // On the Pending tab the Pending table is the list's first item,
+        // so it scrolls away with the properties
+        Expanded(child: () {
+          final showTable = provider.tabCategory(_statusTab) == 'pending' &&
+              pendingRows.isNotEmpty;
+          final empty = _buildEmptyState(
+            hasFilters: hasFilters,
+            onReset: () {
+              setState(() {
+                _searchCtrl.clear();
+                _searchQuery = '';
+                _selectedCategoryFilter = null;
+                _selectedStatusFilter = null;
+                _selectedSourceModuleFilter = null;
+                _statusTab = provider.allTabKey;
+                _pendingRowKey = null;
+              });
+            },
+          );
+          if (properties.isEmpty && !showTable) return empty;
+          const padding = EdgeInsets.symmetric(horizontal: 16, vertical: 2);
+          if (properties.isEmpty) {
+            return ListView(
+              padding: padding,
+              children: [
+                _buildPendingTable(pendingRows, visible),
+                SizedBox(height: 320, child: empty),
+              ],
+            );
+          }
+          final offset = showTable ? 1 : 0;
+          return ListView.builder(
+            padding: padding,
+            itemCount: properties.length + offset,
+            itemBuilder: (context, i) {
+              if (i < offset) return _buildPendingTable(pendingRows, visible);
+              return _buildPropertyCaseCard(
+                  properties[i - offset], i - offset + 1);
+            },
+          );
+        }()),
       ],
+    );
+  }
+
+  /// Whether the user may see this property, by the police station
+  /// hierarchy: own cases only for PC to ASI, the station for PSI and above
+  bool _visibleToUser(MuddemalPropertyItem p) =>
+      MuddemalVisibility.property(context.read<AuthProvider>(), p);
+
+  // ═════════════════════════════════════════════════════════════════════════════
+  // PENDING TABLE (Pending tab): what still waits, by kind, with a total
+  // ═════════════════════════════════════════════════════════════════════════════
+
+  /// The Pending table row whose number was tapped; its properties are listed
+  String? _pendingRowKey;
+
+  /// The table's rows: the `pending_table` config ([{key, label, statuses,
+  /// case_fsl_ca_not_sent, case_in_court}]) when set up, else these, by
+  /// property status. Of the properties still held, Court order pending
+  /// also counts those whose case is filed in court (has a CC/ST number),
+  /// and FSL report pending those whose case does not have the case form's
+  /// "FSL / CA Send" ticked. Destroyed (an `otherwise` row) also counts
+  /// every property still held that none of the rows before it counts.
+  /// Each property in one row only: the first row of the table it fits,
+  /// so the rows add up to the properties counted
+  /// A row marked `first` (Destroyed, by the case's destroyed date) goes
+  /// before the others, wherever the table shows it.
+  List<_PendingRow> _pendingRows(MuddemalProvider provider) {
+    final rules = _pendingRowRules(provider);
+    final first = rules.where((r) => r.first).toList();
+    final rows = <_PendingRow>[];
+    final chained = <_PendingRow>[];
+    for (final r in rules) {
+      if (r.first) {
+        rows.add(r);
+      } else {
+        final row = r.after([...first, ...chained]);
+        chained.add(row);
+        rows.add(row);
+      }
+    }
+    return rows;
+  }
+
+  /// The rows of the server's pending_table setting, in order. A row
+  /// counts its statuses ('status_roles', names from the status rules, or
+  /// 'statuses') plus held property that fits any of its flags:
+  /// case_in_court (a CC/ST number), case_fsl_ca_not_sent (no "FSL / CA
+  /// Send" tick), case_destroyed (a destroyed date on the case form; such a
+  /// row is counted before the others) and otherwise (in none of the rows
+  /// before it).
+  List<_PendingRow> _pendingRowRules(MuddemalProvider provider) {
+    bool held(MuddemalPropertyItem p) =>
+        !provider.isDisposalStatus(p.propertyStatus);
+    final raw = provider.configs['pending_table'];
+    final rows = <_PendingRow>[];
+    for (final r in raw is List ? raw.whereType<Map>() : const <Map>[]) {
+      final before = List<_PendingRow>.of(rows);
+      final checks = <bool Function(MuddemalPropertyItem)>[
+        if (r['case_in_court'] == true) (p) => p.caseInCourt,
+        if (r['case_fsl_ca_not_sent'] == true) (p) => !p.caseFslCaSent,
+        if (r['case_destroyed'] == true) (p) => p.caseDestroyed,
+        if (r['otherwise'] == true) (p) => !before.any((b) => b.fits(p)),
+      ];
+      rows.add(_PendingRow(
+        key: '${r['key'] ?? r['label']}',
+        label: '${r['label'] ?? r['key']}',
+        statuses: [
+          for (final role in r['status_roles'] is List
+              ? r['status_roles'] as List
+              : const [])
+            provider.statusName('$role'),
+          for (final s
+              in r['statuses'] is List ? r['statuses'] as List : const [])
+            '$s',
+        ].where((s) => s.isNotEmpty).toList(),
+        first: r['case_destroyed'] == true,
+        alsoCounts:
+            checks.isEmpty ? null : (p) => held(p) && checks.any((c) => c(p)),
+      ));
+    }
+    return rows;
+  }
+
+  Widget _buildPendingTable(
+      List<_PendingRow> rows, List<MuddemalPropertyItem> visible) {
+    final counts = [for (final r in rows) visible.where(r.matches).length];
+    // The sum of the rows: each property sits in one row only
+    final total = counts.fold<int>(0, (s, n) => s + n);
+    const border = BorderSide(color: AppColors.lightBorder);
+    const headBg = Color(0xFFF1F5F9);
+
+    Widget cell(Widget child,
+            {Alignment align = Alignment.centerLeft, Color? bg}) =>
+        Container(
+          color: bg,
+          alignment: align,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+          child: child,
+        );
+    TextStyle text({bool bold = false, Color? color}) => GoogleFonts.poppins(
+          fontSize: 12.5,
+          fontWeight: bold ? FontWeight.w600 : FontWeight.w400,
+          color: color ?? AppColors.navyDark,
+        );
+    TableRow line(List<Widget> cells, {Color? bg}) => TableRow(
+          decoration: BoxDecoration(color: bg),
+          children: cells,
+        );
+
+    return Container(
+      // In the property list, which has its own side padding
+      margin: const EdgeInsets.only(top: 4, bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.lightBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(children: [
+            const Icon(Icons.hourglass_empty_rounded,
+                size: 18, color: AppColors.navyMid),
+            const SizedBox(width: 6),
+            Text(_t('Pending Muddemal'), style: text(bold: true)),
+          ]),
+          const SizedBox(height: 10),
+          Table(
+            border: const TableBorder(
+              top: border,
+              bottom: border,
+              left: border,
+              right: border,
+              horizontalInside: border,
+              verticalInside: border,
+            ),
+            columnWidths: const {
+              0: FixedColumnWidth(64),
+              1: FlexColumnWidth(),
+              2: FixedColumnWidth(96),
+            },
+            children: [
+              line([
+                cell(
+                    Text(_t('Sr. No'),
+                        style: text(bold: true, color: AppColors.lightSubText)),
+                    align: Alignment.center),
+                cell(Text(_t('Particular'),
+                    style: text(bold: true, color: AppColors.lightSubText))),
+                cell(
+                    Text(_t('No.'),
+                        style: text(bold: true, color: AppColors.lightSubText)),
+                    align: Alignment.center),
+              ], bg: headBg),
+              for (var i = 0; i < rows.length; i++)
+                line([
+                  cell(Text('${i + 1}', style: text()),
+                      align: Alignment.center),
+                  cell(Text(rows[i].label, style: text())),
+                  cell(
+                    InkWell(
+                      onTap: counts[i] == 0
+                          ? null
+                          : () => setState(() => _pendingRowKey =
+                              _pendingRowKey == rows[i].key
+                                  ? null
+                                  : rows[i].key),
+                      child: Text(
+                        '${counts[i]}',
+                        style: text(
+                                bold: true,
+                                color: counts[i] == 0
+                                    ? AppColors.lightSubText
+                                    : AppColors.infoBlue)
+                            .copyWith(
+                                decoration: counts[i] == 0
+                                    ? null
+                                    : TextDecoration.underline),
+                      ),
+                    ),
+                    align: Alignment.center,
+                  ),
+                ],
+                    bg: _pendingRowKey == rows[i].key
+                        ? AppColors.navyMid.withValues(alpha: 0.06)
+                        : null),
+              line([
+                cell(const SizedBox()),
+                cell(Text(_t('Total'), style: text(bold: true))),
+                cell(Text('$total', style: text(bold: true)),
+                    align: Alignment.center),
+              ], bg: headBg),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            _pendingRowKey == null
+                ? _t('Tap a number to list those properties.')
+                : 'Showing ${rows.where((r) => r.key == _pendingRowKey).firstOrNull?.label.toLowerCase() ?? ''}. Tap the number again to show all pending.',
+            style: GoogleFonts.poppins(
+                fontSize: 11.5, color: AppColors.lightSubText),
+          ),
+        ],
+      ),
     );
   }
 
@@ -548,9 +747,12 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
         _selectedCategoryFilter != null ||
         _selectedStatusFilter != null ||
         _selectedSourceModuleFilter != null ||
-        _statusTab != 'All';
+        !provider.isAllTab(_statusTab);
 
-    if (!hasActiveFilters && vals.isNotEmpty) {
+    // The server's totals cover every property; use them only when the
+    // user sees all of them
+    final seesAll = currentList.length == provider.properties.length;
+    if (!hasActiveFilters && seesAll && vals.isNotEmpty) {
       stolen = (vals['total_stolen_value'] is num)
           ? (vals['total_stolen_value'] as num).toDouble()
           : 0.0;
@@ -563,19 +765,16 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
       inCustodyCount = provider.inMuddemalRoomCount;
     } else {
       for (final p in currentList) {
-        final isStolen = p.categoryCode == 'STOLEN_PROPERTY' ||
-            p.propertyStatus == 'Stolen – Not Recovered' ||
-            p.propertyStatus == 'Recovered';
+        final isStolen = provider.isStolenProperty(p);
         if (isStolen) {
           stolen += p.totalItemValue;
-          if (p.propertyStatus == 'Recovered') {
+          if (provider.isRecoveredProperty(p)) {
             recovered += p.totalItemValue;
           }
         } else {
           seized += p.totalItemValue;
         }
-        if (p.currentCustodyLocation.contains('Muddemal Room') ||
-            p.currentCustodyLocation.contains('मालखाना')) {
+        if (provider.isInMuddemalRoom(p)) {
           inCustodyCount++;
         }
       }
@@ -584,7 +783,7 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
     final nf = NumberFormat('#,##,###');
 
     final card1 = _buildMetricCard(
-      title: 'Total Seized Value',
+      title: _t('Total Seized Value'),
       value: '₹${nf.format(seized.round())}',
       icon: Icons.inventory_2_outlined,
       iconColor: AppColors.navyDark,
@@ -594,7 +793,7 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
     );
 
     final card3 = _buildMetricCard(
-      title: 'Stolen vs Recovered',
+      title: _t('Stolen vs Recovered'),
       value: '₹${nf.format(stolen.round())} / ₹${nf.format(recovered.round())}',
       icon: Icons.mobile_friendly_rounded,
       iconColor: AppColors.navyDark,
@@ -604,8 +803,8 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
     );
 
     final card4 = _buildMetricCard(
-      title: 'In Custody (मालखाना)',
-      value: '$inCustodyCount Properties',
+      title: _t('In Custody (मालखाना)'),
+      value: '$inCustodyCount ${_t('Properties')}',
       icon: Icons.warehouse_outlined,
       iconColor: AppColors.navyDark,
       iconContainerBg: const Color(0xFFF1F5F9),
@@ -1102,7 +1301,7 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
                 _selectedCategoryFilter = null;
                 _selectedStatusFilter = null;
                 _selectedSourceModuleFilter = null;
-                _statusTab = 'All';
+                _statusTab = provider.allTabKey;
               });
             },
             borderRadius: BorderRadius.circular(8),
@@ -1300,7 +1499,7 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Text(
-                  'Sr.No',
+                  _t('Sr.No'),
                   style: GoogleFonts.poppins(
                     fontSize: 9,
                     fontWeight: FontWeight.w600,
@@ -1340,7 +1539,7 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Text(
-                  'CR No.',
+                  _t('CR No.'),
                   style: GoogleFonts.poppins(
                     fontSize: 9,
                     fontWeight: FontWeight.w600,
@@ -1388,7 +1587,7 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
                         size: 9, color: Color(0xFF4338CA)),
                     const SizedBox(width: 3),
                     Text(
-                      'Head',
+                      _t('Head'),
                       style: GoogleFonts.poppins(
                         fontSize: 8.5,
                         fontWeight: FontWeight.w600,
@@ -1406,7 +1605,7 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
                               RegExp(r'^Crime\s*\(', caseSensitive: false), '')
                           .replaceFirst(RegExp(r'\)$'), '')
                           .trim()
-                      : 'Crime',
+                      : _t('Crime'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.poppins(
@@ -1471,14 +1670,14 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
                   flex: 5,
                   child: _buildFieldColumn(
                     context: context,
-                    label: 'Property Description',
+                    label: _t('Property Description'),
                     value: p.description,
                     icon: Icons.inventory_2_outlined,
                   ),
                 )
               : _buildFieldColumn(
                   context: context,
-                  label: 'Property Description',
+                  label: _t('Property Description'),
                   value: p.description,
                   icon: Icons.inventory_2_outlined,
                 ),
@@ -1491,14 +1690,14 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
                   flex: 4,
                   child: _buildFieldColumn(
                     context: context,
-                    label: 'Seized From / Accused',
+                    label: _t('Seized From / Accused'),
                     value: accusedOrOwner,
                     icon: Icons.person_outline_rounded,
                   ),
                 )
               : _buildFieldColumn(
                   context: context,
-                  label: 'Seized From / Accused',
+                  label: _t('Seized From / Accused'),
                   value: accusedOrOwner,
                   icon: Icons.person_outline_rounded,
                 ),
@@ -1511,14 +1710,14 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
                   flex: 3,
                   child: _buildFieldColumn(
                     context: context,
-                    label: 'Seizure Date',
+                    label: _t('Seizure Date'),
                     value: _formatDisplayDate(p.seizureDate),
                     icon: Icons.calendar_today_outlined,
                   ),
                 )
               : _buildFieldColumn(
                   context: context,
-                  label: 'Seizure Date',
+                  label: _t('Seizure Date'),
                   value: _formatDisplayDate(p.seizureDate),
                   icon: Icons.calendar_today_outlined,
                 ),
@@ -1531,7 +1730,7 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
                   flex: 3,
                   child: _buildFieldColumn(
                     context: context,
-                    label: 'Value',
+                    label: _t('Value'),
                     value:
                         '₹${NumberFormat('#,##,###').format(p.totalItemValue)}',
                     icon: Icons.currency_rupee_rounded,
@@ -1540,7 +1739,7 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
                 )
               : _buildFieldColumn(
                   context: context,
-                  label: 'Value',
+                  label: _t('Value'),
                   value:
                       '₹${NumberFormat('#,##,###').format(p.totalItemValue)}',
                   icon: Icons.currency_rupee_rounded,
@@ -1555,7 +1754,7 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
                   flex: 4,
                   child: _buildFieldColumn(
                     context: context,
-                    label: 'Custody Location',
+                    label: _t('Custody Location'),
                     value: p.currentCustodyLocation,
                     icon: Icons.location_on_outlined,
                     iconColor: const Color(0xFF0EA5E9),
@@ -1564,7 +1763,7 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
                 )
               : _buildFieldColumn(
                   context: context,
-                  label: 'Custody Location',
+                  label: _t('Custody Location'),
                   value: p.currentCustodyLocation,
                   icon: Icons.location_on_outlined,
                   iconColor: const Color(0xFF0EA5E9),
@@ -1590,7 +1789,7 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Text(
-                  'Status',
+                  _t('Status'),
                   style: GoogleFonts.poppins(
                     fontSize: 9,
                     fontWeight: FontWeight.w600,
@@ -1618,26 +1817,39 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
           ),
           const SizedBox(width: 8),
 
-          // 9. Labeled Action Buttons: Edit, View
-          _buildLabeledActionButton(
-            context: context,
-            icon: Icons.edit_outlined,
-            label: 'Edit',
-            color: AppColors.infoBlue,
-            onTap: () async {
-              showDialog(
-                context: context,
-                builder: (_) => MuddemalPropertyFormDialog(
-                  existingProperty: p,
-                ),
-              );
-            },
-          ),
-          const SizedBox(width: 6),
+          // 9. Labeled Action Buttons: Edit and Delete (only the officer who
+          // added the property), View, PDF
+          if (p.canEdit) ...[
+            _buildLabeledActionButton(
+              context: context,
+              icon: Icons.edit_outlined,
+              label: _t('Edit'),
+              color: AppColors.infoBlue,
+              onTap: () async {
+                showDialog(
+                  context: context,
+                  builder: (_) => MuddemalPropertyFormDialog(
+                    existingProperty: p,
+                  ),
+                );
+              },
+            ),
+            const SizedBox(width: 6),
+          ],
+          if (p.canDelete) ...[
+            _buildLabeledActionButton(
+              context: context,
+              icon: Icons.delete_outline_rounded,
+              label: _t('Delete'),
+              color: AppColors.dangerRed,
+              onTap: () => _confirmDeleteProperty(p),
+            ),
+            const SizedBox(width: 6),
+          ],
           _buildLabeledActionButton(
             context: context,
             icon: Icons.visibility_outlined,
-            label: 'View',
+            label: _t('View'),
             color: const Color(0xFFE65100),
             onTap: () {
               showDialog(
@@ -1652,7 +1864,7 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
           _buildLabeledActionButton(
             context: context,
             icon: Icons.picture_as_pdf_outlined,
-            label: 'PDF',
+            label: _t('PDF'),
             color: const Color(0xFFC53030),
             onTap: () async {
               final theme = await PdfUnicodeFonts.openSansTheme();
@@ -1662,35 +1874,35 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
                 title: 'Muddemal Property — ${p.displayCrNumber}',
                 rows: [
                   {
-                    'Sr. No.': '$index',
-                    'CR No.': p.displayCrNumber,
-                    'Head': p.sourceModuleDisplayName.isNotEmpty
+                    _t('Sr. No.'): '$index',
+                    _t('CR No.'): p.displayCrNumber,
+                    _t('Head'): p.sourceModuleDisplayName.isNotEmpty
                         ? p.sourceModuleDisplayName
-                        : 'Crime',
-                    'Type': p.categoryName,
-                    'Property Description': p.description,
-                    'Seized From': accusedOrOwner,
-                    'Seizure Date': p.seizureDate ?? '—',
-                    'Valuation':
+                        : _t('Crime'),
+                    _t('Type'): p.categoryName,
+                    _t('Property Description'): p.description,
+                    _t('Seized From'): accusedOrOwner,
+                    _t('Seizure Date'): p.seizureDate ?? '—',
+                    _t('Valuation'):
                         '₹${NumberFormat('#,##,###').format(p.totalItemValue)}',
-                    'Custody Location': p.currentCustodyLocation.isNotEmpty
+                    _t('Custody Location'): p.currentCustodyLocation.isNotEmpty
                         ? p.currentCustodyLocation
                         : '—',
-                    'Status': p.propertyStatus,
+                    _t('Status'): p.propertyStatus,
                   },
                 ],
                 prependSerial: false,
-                columnOrder: const [
-                  'Sr. No.',
-                  'CR No.',
-                  'Head',
-                  'Type',
-                  'Property Description',
-                  'Seized From',
-                  'Seizure Date',
-                  'Valuation',
-                  'Custody Location',
-                  'Status',
+                columnOrder: [
+                  _t('Sr. No.'),
+                  _t('CR No.'),
+                  _t('Head'),
+                  _t('Type'),
+                  _t('Property Description'),
+                  _t('Seized From'),
+                  _t('Seizure Date'),
+                  _t('Valuation'),
+                  _t('Custody Location'),
+                  _t('Status'),
                 ],
               );
               await CustomPdfPreviewDialog.show(
@@ -1810,6 +2022,42 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
     );
   }
 
+  Future<void> _confirmDeleteProperty(MuddemalPropertyItem p) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete property?',
+            style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
+        content: Text(
+          '"${p.description}" (CR ${p.displayCrNumber}) and its movement, FSL '
+          'and disposal records will be deleted. This cannot be undone.',
+          style: GoogleFonts.poppins(fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.dangerRed,
+                foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final provider = context.read<MuddemalProvider>();
+    final deleted = await provider.deleteProperty(p.id);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(deleted
+          ? _t('Property deleted.')
+          : provider.errorMessage ?? _t('Could not delete the property.')),
+    ));
+  }
+
   Widget _buildLabeledActionButton({
     required BuildContext context,
     required IconData icon,
@@ -1902,8 +2150,8 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
             const SizedBox(height: 14),
             Text(
               hasFilters
-                  ? 'No Matching Properties'
-                  : 'No Properties Registered',
+                  ? _t('No Matching Properties')
+                  : _t('No Properties Registered'),
               style: GoogleFonts.poppins(
                 fontSize: 15,
                 fontWeight: FontWeight.w700,
@@ -1913,8 +2161,10 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
             const SizedBox(height: 6),
             Text(
               hasFilters
-                  ? 'No records match the given CR No., Accused, Description, or filter criteria.'
-                  : 'Seized properties will appear here once registered or synced from cases.',
+                  ? _t(
+                      'No records match the given CR No., Accused, Description, or filter criteria.')
+                  : _t(
+                      'Seized properties will appear here once registered or synced from cases.'),
               textAlign: TextAlign.center,
               style: GoogleFonts.poppins(
                 fontSize: 12,
@@ -1974,7 +2224,6 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
   // TAB 3: DASHBOARDS & REPORTS
   // ═════════════════════════════════════════════════════════════════════════════
   Widget _buildDashboardsTab(MuddemalProvider provider) {
-    final stolen = provider.stolenDashboard;
     final seized = provider.seizedDashboard;
     final pending = provider.pendingDashboard;
 
@@ -1992,7 +2241,7 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'Muddemal Executive Analytics & Audit Reports',
+                _t('Muddemal Executive Analytics & Audit Reports'),
                 style: GoogleFonts.poppins(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
@@ -2017,148 +2266,8 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
           ),
           const SizedBox(height: 16),
 
-          // DASHBOARD A: Stolen Property
-          _buildDashboardHeader('A. Stolen Property & Recovery Dashboard',
-              Icons.security_rounded),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              _buildDashCard(
-                  'Total Theft Cases',
-                  stolen['total_theft_cases']?.toString() ?? '0',
-                  AppColors.navyMid),
-              const SizedBox(width: 10),
-              _buildDashCard(
-                  'Total Stolen Value',
-                  '₹${NumberFormat('#,##,###').format(stolen['total_stolen_property_value'] ?? 0)}',
-                  AppColors.dangerRed),
-              const SizedBox(width: 10),
-              _buildDashCard(
-                  'Recovered Value',
-                  '₹${NumberFormat('#,##,###').format(stolen['recovered_property_value'] ?? 0)}',
-                  AppColors.successGreen),
-              const SizedBox(width: 10),
-              _buildDashCard(
-                  'Recovery Rate',
-                  stolen['recovery_percentage']?.toString() ?? 'N/A',
-                  const Color(0xFF0891B2)),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              _buildDashCard(
-                  '100% Recovery Cases',
-                  stolen['cases_with_100_recovery']?.toString() ?? '0',
-                  AppColors.successGreen),
-              const SizedBox(width: 10),
-              _buildDashCard(
-                  'Partial Recovery Cases',
-                  stolen['cases_with_partial_recovery']?.toString() ?? '0',
-                  AppColors.warningOrange),
-              const SizedBox(width: 10),
-              _buildDashCard(
-                  'Zero Recovery Cases',
-                  stolen['cases_with_zero_recovery']?.toString() ?? '0',
-                  AppColors.dangerRed),
-            ],
-          ),
-          const SizedBox(height: 24),
-
-          // DASHBOARD B: Seized Property Breakdown
-          _buildDashboardHeader(
-              'B. Seized Property Dashboard (Total Value: ₹${NumberFormat('#,##,###').format(seized['total_seized_property_value'] ?? 0)})',
-              Icons.inventory_2_rounded),
-          const SizedBox(height: 10),
-          if (categories.isEmpty)
-            _buildEmptyAlertCard('No property categories data.')
-          else
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: categories.map((c) {
-                return Container(
-                  width: 240,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                        color: AppColors.lightBorder.withOpacity(0.6)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        c['category_name']?.toString() ?? '',
-                        style: GoogleFonts.poppins(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.navyDark,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 4),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('Count: ${c['count']}',
-                              style: GoogleFonts.poppins(
-                                  fontSize: 11, color: AppColors.lightSubText)),
-                          Text(
-                            '₹${NumberFormat('#,##,###').format(c['total_value'] ?? 0)}',
-                            style: GoogleFonts.poppins(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.goldDark,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                );
-              }).toList(),
-            ),
-
-          const SizedBox(height: 24),
-
-          // DASHBOARD C: Pending Muddemal
-          _buildDashboardHeader(
-              'C. Pending Muddemal Dashboard', Icons.pending_actions_rounded),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              _buildDashCard(
-                  'FSL Send Pending',
-                  pending['fsl_send_pending_count']?.toString() ?? '0',
-                  AppColors.warningOrange),
-              const SizedBox(width: 10),
-              _buildDashCard(
-                  'FSL Report Pending',
-                  pending['fsl_report_pending_count']?.toString() ?? '0',
-                  const Color(0xFF7C3AED)),
-              const SizedBox(width: 10),
-              _buildDashCard(
-                  'Disposal Pending',
-                  pending['disposal_pending_count']?.toString() ?? '0',
-                  AppColors.dangerRed),
-              const SizedBox(width: 10),
-              _buildDashCard(
-                  'Vehicles Pending',
-                  pending['vehicles_pending_disposal_count']?.toString() ?? '0',
-                  AppColors.navyMid),
-              const SizedBox(width: 10),
-              _buildDashCard(
-                  'Pending > 30 Days',
-                  pending['long_pending_over_30_days']?.toString() ?? '0',
-                  AppColors.dangerRed),
-            ],
-          ),
-          const SizedBox(height: 24),
-
-          // DASHBOARD D: Police Stolen and Recovered Property statement
+          // DASHBOARD A: the police Stolen and Recovered Property
+          // statement: its filters, its year-to-date totals, then the table
           _buildStatementToolbar(provider),
           const SizedBox(height: 10),
           if (provider.isStatementLoading)
@@ -2167,9 +2276,372 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
               child: Center(child: CircularProgressIndicator()),
             )
           else if (provider.statement.isEmpty)
-            _buildEmptyAlertCard('Could not load the statement.')
-          else
+            _buildEmptyAlertCard(_t('Could not load the statement.'))
+          else ...[
+            ..._buildStatementSummary(provider),
+            const SizedBox(height: 12),
             StolenRecoveredStatement(report: provider.statement),
+          ],
+          const SizedBox(height: 24),
+
+          // DASHBOARD B: Stolen Property, ranked by value: only the
+          // categories that hold property; the empty ones fold away
+          _buildDashboardHeader(
+              'B. Stolen Property Dashboard', Icons.inventory_2_rounded),
+          const SizedBox(height: 10),
+          if (categories.isEmpty)
+            _buildEmptyAlertCard(_t('No property categories data.'))
+          else
+            _buildSeizedRanking(seized, categories.cast<Map>()),
+
+          const SizedBox(height: 24),
+
+          // DASHBOARD C: Pending Muddemal
+          _buildDashboardHeader(
+              'C. Pending Muddemal Dashboard', Icons.pending_actions_rounded),
+          const SizedBox(height: 10),
+          // The cards of the server's analytics.pending_cards setting
+          Row(
+            children: [
+              for (final (i, card)
+                  in provider.pendingDashboardCards.indexed) ...[
+                if (i > 0) const SizedBox(width: 10),
+                _buildDashCard(
+                    '${card['label'] ?? ''}',
+                    pending['${card['value'] ?? ''}']?.toString() ?? '0',
+                    _cardColor('${card['color'] ?? ''}')),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Dashboard A's totals cards, from the statement's Total row in the
+  /// "Upto <month> <year>" column, for the picked district / station
+  List<Widget> _buildStatementSummary(MuddemalProvider provider) {
+    final report = provider.statement;
+    final periods = (report['periods'] as List? ?? const []).cast<Object?>();
+    final rows = (report['rows'] as List? ?? const []).whereType<Map>();
+    final totalRow = rows.where((r) => r['kind'] == 'total').firstOrNull;
+    final values =
+        totalRow?['values'] is List ? totalRow!['values'] as List : const [];
+    // Columns: month, month last year, upto month, upto month last year
+    final i = values.length > 2 ? 2 : (values.isEmpty ? -1 : 0);
+    final cell = i >= 0 && values[i] is Map ? values[i] as Map : const {};
+    final period = i >= 0 && i < periods.length ? '${periods[i]}' : '';
+    final money = NumberFormat('#,##,###');
+    String n(Object? v) => v is num ? money.format(v.round()) : '0';
+
+    if (cell.isEmpty) return const [];
+    return [
+      if (period.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Text('Total – $period',
+              style: GoogleFonts.poppins(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.lightSubText)),
+        ),
+      Row(
+        children: [
+          _buildDashCard(
+              'Registered Cases', n(cell['registered']), AppColors.navyMid),
+          const SizedBox(width: 10),
+          _buildDashCard(
+              'Detected Cases',
+              '${n(cell['detected'])} (${cell['detected_percent'] ?? 0}%)',
+              const Color(0xFF7C3AED)),
+          const SizedBox(width: 10),
+          _buildDashCard(
+              'Stolen Value', '₹${n(cell['stolen'])}', AppColors.dangerRed),
+          const SizedBox(width: 10),
+          _buildDashCard('Recovered Value', '₹${n(cell['recovered'])}',
+              AppColors.successGreen),
+          const SizedBox(width: 10),
+          _buildDashCard('Recovery Rate', '${cell['recovered_percent'] ?? 0}%',
+              const Color(0xFF0891B2)),
+        ],
+      ),
+    ];
+  }
+
+  /// Dashboard B's empty categories shown. A notifier, not setState: the
+  /// dashboards are on a pushed page that this screen's setState never
+  /// rebuilds.
+  final ValueNotifier<bool> _showEmptyCategories = ValueNotifier(false);
+
+  static double _num(Object? v) =>
+      v is num ? v.toDouble() : double.tryParse('${v ?? ''}') ?? 0;
+
+  /// Add Property is hidden from the officers the server's access setting
+  /// names: 'supervisor', 'cp_level', 'sp_level'
+  static bool _canAddProperty(AuthProvider auth, MuddemalProvider provider) {
+    final access = provider.configs['access'];
+    final hidden = access is Map && access['add_property_hidden_for'] is List
+        ? (access['add_property_hidden_for'] as List).map((e) => '$e').toSet()
+        : const <String>{};
+    return !((hidden.contains('supervisor') && auth.isSupervisor) ||
+        (hidden.contains('cp_level') &&
+            SeniorOfficerRoles.isCpLevel(auth.designation)) ||
+        (hidden.contains('sp_level') &&
+            SeniorOfficerRoles.isSpLevel(auth.designation)));
+  }
+
+  /// Screen text, or what the server's screen_text setting puts for it
+  String _t(String text) => context.read<MuddemalProvider>().screenText(text);
+
+  /// A dashboard card's colour: a name (warning, purple, danger, navy,
+  /// success) or a #hex
+  static Color _cardColor(String name) {
+    switch (name) {
+      case 'warning':
+        return AppColors.warningOrange;
+      case 'purple':
+        return const Color(0xFF7C3AED);
+      case 'danger':
+        return AppColors.dangerRed;
+      case 'success':
+        return AppColors.successGreen;
+      case 'navy':
+        return AppColors.navyMid;
+    }
+    final hex = name.replaceFirst('#', '');
+    final v = int.tryParse(hex.length == 6 ? 'FF$hex' : hex, radix: 16);
+    return v == null ? AppColors.navyMid : Color(v);
+  }
+
+  /// A category's icon: the server's category_icons setting names it
+  /// (unknown codes or names get a box)
+  IconData _categoryIconFor(String code) {
+    final name = context.read<MuddemalProvider>().categoryIconName(code);
+    return _iconNames[name] ?? Icons.category_outlined;
+  }
+
+  /// Icons a category_icons setting can name
+  static const _iconNames = <String, IconData>{
+    'directions_car_rounded': Icons.directions_car_rounded,
+    'two_wheeler_rounded': Icons.two_wheeler_rounded,
+    'report_gmailerrorred_rounded': Icons.report_gmailerrorred_rounded,
+    'assignment_turned_in_outlined': Icons.assignment_turned_in_outlined,
+    'inventory_2_outlined': Icons.inventory_2_outlined,
+    'gpp_maybe_outlined': Icons.gpp_maybe_outlined,
+    'local_bar_outlined': Icons.local_bar_outlined,
+    'medication_outlined': Icons.medication_outlined,
+    'casino_outlined': Icons.casino_outlined,
+    'devices_other_outlined': Icons.devices_other_outlined,
+    'smartphone_outlined': Icons.smartphone_outlined,
+    'payments_outlined': Icons.payments_outlined,
+    'currency_rupee_rounded': Icons.currency_rupee_rounded,
+    'diamond_outlined': Icons.diamond_outlined,
+    'description_outlined': Icons.description_outlined,
+    'science_outlined': Icons.science_outlined,
+    'gavel_rounded': Icons.gavel_rounded,
+    'help_outline_rounded': Icons.help_outline_rounded,
+    'local_fire_department_outlined': Icons.local_fire_department_outlined,
+    'forest_outlined': Icons.forest_outlined,
+    'storage_rounded': Icons.storage_rounded,
+    'warning_amber_rounded': Icons.warning_amber_rounded,
+    'category_outlined': Icons.category_outlined,
+  };
+
+  /// Total value, items in custody and categories in use, then the
+  /// categories that hold property, largest value first, each with a bar
+  /// of its share; the empty ones under "Show N empty categories".
+  Widget _buildSeizedRanking(Map seized, List<Map> categories) {
+    final money = NumberFormat('#,##,###');
+    String rupees(double v) => '₹${money.format(v.round())}';
+
+    final used = categories
+        .where((c) => _num(c['count']) > 0 || _num(c['total_value']) > 0)
+        .toList()
+      ..sort((a, b) {
+        final byValue =
+            _num(b['total_value']).compareTo(_num(a['total_value']));
+        return byValue != 0
+            ? byValue
+            : _num(b['count']).compareTo(_num(a['count']));
+      });
+    final empty = categories.where((c) => !used.contains(c)).toList();
+    final items = used.fold<double>(0, (s, c) => s + _num(c['count']));
+    final maxValue = used.fold<double>(
+        0, (m, c) => _num(c['total_value']) > m ? _num(c['total_value']) : m);
+
+    Widget kpi(String label, String value) => Expanded(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: AppColors.lightBg,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label,
+                    style: GoogleFonts.poppins(
+                        fontSize: 11, color: AppColors.lightSubText)),
+                const SizedBox(height: 2),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(value,
+                      style: GoogleFonts.poppins(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.navyDark)),
+                ),
+              ],
+            ),
+          ),
+        );
+
+    Widget row(Map c, {bool muted = false}) {
+      final value = _num(c['total_value']);
+      final count = _num(c['count']).round();
+      final share = maxValue > 0 ? value / maxValue : 0.0;
+      final narrow = MediaQuery.sizeOf(context).width < 600;
+      final name = Row(
+        children: [
+          Icon(_categoryIconFor('${c['category_code'] ?? ''}'),
+              size: 18,
+              color: muted ? AppColors.lightSubText : AppColors.navyMid),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text('${c['category_name'] ?? ''}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.poppins(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                    color:
+                        muted ? AppColors.lightSubText : AppColors.navyDark)),
+          ),
+        ],
+      );
+      final bar = ClipRRect(
+        borderRadius: BorderRadius.circular(4),
+        child: LinearProgressIndicator(
+          value: share,
+          minHeight: 8,
+          backgroundColor: const Color(0xFFEDF1F7),
+          color: AppColors.navyMid,
+        ),
+      );
+      final figures = [
+        SizedBox(
+          width: 110,
+          child: Text(rupees(value),
+              textAlign: TextAlign.right,
+              style: GoogleFonts.poppins(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: muted ? AppColors.lightSubText : AppColors.navyDark)),
+        ),
+        SizedBox(
+          width: 64,
+          child: Text('$count ${count == 1 ? 'item' : 'items'}',
+              textAlign: TextAlign.right,
+              style: GoogleFonts.poppins(
+                  fontSize: 11.5, color: AppColors.lightSubText)),
+        ),
+      ];
+      return Container(
+        padding: const EdgeInsets.symmetric(vertical: 9),
+        decoration: const BoxDecoration(
+          border: Border(top: BorderSide(color: AppColors.lightBorder)),
+        ),
+        child: narrow
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(children: [Expanded(child: name), ...figures]),
+                  if (!muted) ...[const SizedBox(height: 6), bar],
+                ],
+              )
+            : Row(
+                children: [
+                  SizedBox(width: 260, child: name),
+                  const SizedBox(width: 12),
+                  Expanded(child: muted ? const SizedBox() : bar),
+                  const SizedBox(width: 12),
+                  ...figures,
+                ],
+              ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.lightBorder.withOpacity(0.6)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(children: [
+            kpi(_t('Total value'),
+                rupees(_num(seized['total_seized_property_value']))),
+            const SizedBox(width: 10),
+            kpi(_t('Items in custody'), money.format(items.round())),
+            const SizedBox(width: 10),
+            kpi(
+                _t('Categories used'),
+                _t('{used} of {total}')
+                    .replaceAll('{used}', '${used.length}')
+                    .replaceAll('{total}', '${categories.length}')),
+          ]),
+          const SizedBox(height: 14),
+          if (used.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text('No property in custody yet.',
+                  style: GoogleFonts.poppins(
+                      fontSize: 12, color: AppColors.lightSubText)),
+            ),
+          for (final c in used) row(c),
+          if (empty.isNotEmpty)
+            ValueListenableBuilder<bool>(
+              valueListenable: _showEmptyCategories,
+              builder: (_, show, __) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (show)
+                    for (final c in empty) row(c, muted: true),
+                  Container(
+                    decoration: const BoxDecoration(
+                      border:
+                          Border(top: BorderSide(color: AppColors.lightBorder)),
+                    ),
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: () => _showEmptyCategories.value = !show,
+                      icon: Icon(
+                          show
+                              ? Icons.keyboard_arrow_up_rounded
+                              : Icons.keyboard_arrow_down_rounded,
+                          size: 18),
+                      label: Text(
+                        show
+                            ? _t('Hide empty categories')
+                            : _t(empty.length == 1
+                                    ? 'Show {n} empty category'
+                                    : 'Show {n} empty categories')
+                                .replaceAll('{n}', '${empty.length}'),
+                        style: GoogleFonts.poppins(
+                            fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                      style: TextButton.styleFrom(
+                          foregroundColor: AppColors.navyMid,
+                          padding: const EdgeInsets.symmetric(horizontal: 4)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
         ],
       ),
     );
@@ -2181,7 +2653,7 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
         Icon(icon, size: 20, color: AppColors.navyMid),
         const SizedBox(width: 8),
         Text(
-          title,
+          _t(title),
           style: GoogleFonts.poppins(
             fontSize: 14,
             fontWeight: FontWeight.w700,
@@ -2204,7 +2676,7 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(label,
+            Text(_t(label),
                 style: GoogleFonts.poppins(
                     fontSize: 11, color: AppColors.lightSubText)),
             const SizedBox(height: 4),
@@ -2224,9 +2696,9 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
 
   Widget _buildStatementToolbar(MuddemalProvider provider) {
     final thisYear = DateTime.now().year;
-    final districts = _unitOptions('All Districts',
+    final districts = _unitOptions(_t('All Districts'),
         provider.statement['districts'], provider.statementDistrict);
-    final stations = _unitOptions('All Stations',
+    final stations = _unitOptions(_t('All Stations'),
         provider.statement['stations'], provider.statementStation);
     return SizedBox(
       width: double.infinity,
@@ -2237,8 +2709,8 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           IntrinsicWidth(
-            child: _buildDashboardHeader('D. Stolen and Recovered Property',
-                Icons.calendar_view_month_rounded),
+            child: _buildDashboardHeader(
+                'A. Stolen and Recovered Property', Icons.security_rounded),
           ),
           Wrap(
             spacing: 8,
@@ -2327,4 +2799,48 @@ class _MuddemalMainScreenState extends State<MuddemalMainScreen>
       ),
     );
   }
+}
+
+/// A row of the Pending table: the property statuses it counts
+class _PendingRow {
+  final String key;
+  final String label;
+  final List<String> statuses;
+
+  /// Properties the row counts besides its statuses (FSL report pending:
+  /// those whose case has no "FSL / CA Send" tick)
+  final bool Function(MuddemalPropertyItem)? alsoCounts;
+
+  /// The rows above it: a property one of them counts is not counted here
+  final List<_PendingRow> above;
+
+  /// Counted before every other row, wherever it shows
+  final bool first;
+
+  const _PendingRow(
+      {required this.key,
+      required this.label,
+      required this.statuses,
+      this.alsoCounts,
+      this.above = const [],
+      this.first = false});
+
+  /// This row below [rows]
+  _PendingRow after(List<_PendingRow> rows) => _PendingRow(
+      key: key,
+      label: label,
+      statuses: statuses,
+      alsoCounts: alsoCounts,
+      above: rows,
+      first: first);
+
+  /// What the row's own rule says, whatever the rows above count
+  bool fits(MuddemalPropertyItem p) {
+    final status = p.propertyStatus.trim().toLowerCase();
+    return statuses.any((s) => s.trim().toLowerCase() == status) ||
+        (alsoCounts?.call(p) ?? false);
+  }
+
+  bool matches(MuddemalPropertyItem p) =>
+      fits(p) && !above.any((r) => r.matches(p));
 }

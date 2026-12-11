@@ -1512,6 +1512,19 @@ class BroadcastRecipientsView(APIView):
         return Response([{k: (v or '') for k, v in r.items()} for r in rows])
 
 
+def _unique_broadcasts(rows):
+    """One card per broadcast: copies with the same sender, kind, title and
+    text sent within the same minute are one broadcast."""
+    seen, out = set(), []
+    for n in rows:
+        minute = n.created_at.replace(second=0, microsecond=0) if n.created_at else None
+        key = (n.registration_uid, n.category, n.title, n.body, minute)
+        if key not in seen:
+            seen.add(key)
+            out.append(n)
+    return out
+
+
 class SendBroadcastView(APIView):
     """
     POST /api/cases/broadcasts/send/ - Dispatch Broadcast / Alert dialog.
@@ -1608,7 +1621,7 @@ class MyCaseRemindersView(APIView):
         if uid:
             with TenantContext(target_schema):
                 rows = _active_case_reminders(uid)
-                broadcasts = list(NotificationRecord.objects.filter(
+                broadcasts = _unique_broadcasts(NotificationRecord.objects.filter(
                     _broadcasts_for(request.user)).order_by('-created_at')[:50])
             for n in broadcasts:
                 results.append({

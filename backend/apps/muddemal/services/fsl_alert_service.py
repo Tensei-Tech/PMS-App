@@ -49,8 +49,8 @@ def get_fsl_alerts(
         'muddemal_record', 'property_category'
     ).prefetch_related('fsl_records')
 
-    if station_name and station_name.strip().upper() not in ['ALL', 'ALL STATIONS', 'ALL_STATIONS', 'ALL POLICE STATIONS']:
-        properties_qs = properties_qs.filter(muddemal_record__station_name=station_name)
+    from apps.muddemal.access import filter_station
+    properties_qs = filter_station(properties_qs, station_name, 'muddemal_record__station_name')
     if police_station_id and police_station_id.strip().upper() not in ['ALL', 'ALL STATIONS', 'ALL_STATIONS', 'ALL POLICE STATIONS']:
         properties_qs = properties_qs.filter(muddemal_record__police_station_id=police_station_id)
     if io_name:

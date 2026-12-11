@@ -332,6 +332,18 @@ class MuddemalApiService {
     return null;
   }
 
+  /// Delete a property added by hand (only its officer may: the server checks)
+  Future<bool> deleteProperty(int propertyId) async {
+    lastError = null;
+    final res = await _api.delete('$_base/properties/$propertyId/');
+    if (res.isSuccess) return true;
+    final data = res.data;
+    lastError = (data is Map ? data['detail']?.toString() : null) ??
+        res.errorMessage ??
+        'Could not delete the property.';
+    return false;
+  }
+
   /// 11. Record chain of custody movement
   Future<bool> recordMovement(int propertyId, Map<String, dynamic> data) async {
     final res =

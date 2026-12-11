@@ -10,10 +10,12 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../../../providers/auth_provider.dart';
 import '../../../services/dynamic_options_service.dart';
 import '../../../theme/app_theme.dart';
 import '../../../widgets/dynamic_form/dynamic_field_model.dart';
 import '../../../widgets/dynamic_form/dynamic_repeating_group_widget.dart';
+import '../models/muddemal_visibility.dart';
 import '../models/muddemal_models.dart';
 import '../providers/muddemal_provider.dart';
 
@@ -237,6 +239,9 @@ class MuddemalPropertyFormDialog extends StatefulWidget {
 
 class _MuddemalPropertyFormDialogState
     extends State<MuddemalPropertyFormDialog> {
+  /// Screen text, or what the server's screen_text setting puts for it
+  String _t(String text) => context.read<MuddemalProvider>().screenText(text);
+
   final _formKey = GlobalKey<FormState>();
 
   /// Every field's value by key; text fields also have a controller
@@ -246,6 +251,17 @@ class _MuddemalPropertyFormDialogState
   bool _isSubmitting = false;
 
   bool get _editing => widget.existingProperty != null;
+
+  /// The registers this officer may pick, by the station hierarchy (own
+  /// cases only for PC to ASI); a property being edited keeps its register
+  List<MuddemalRegisterHeader> _visibleRegisters(MuddemalProvider provider) {
+    final auth = context.read<AuthProvider>();
+    final current = widget.existingProperty?.registerNo;
+    return provider.formRegisters
+        .where((r) =>
+            r.registerNo == current || MuddemalVisibility.register(auth, r))
+        .toList();
+  }
 
   @override
   void initState() {
@@ -266,7 +282,7 @@ class _MuddemalPropertyFormDialogState
     if (!mounted) return;
     final provider = context.read<MuddemalProvider>();
     final f = _configFields.where((f) => f.type == 'register').firstOrNull;
-    final list = provider.formRegisters;
+    final list = _visibleRegisters(provider);
     if (f == null || list.isEmpty) return;
     final current = _values[f.key];
     if (list.any((r) => r.id == current)) return;
@@ -507,12 +523,19 @@ class _MuddemalPropertyFormDialogState
   List<_FieldSpec> get _configFields =>
       [for (final s in _sections) ..._sectionFields(s)];
 
-  /// The type's own fields, shown also when it borrows a case form list
-  List<_FieldSpec> get _categoryFields => context
-      .read<MuddemalProvider>()
-      .currentCategoryFields
-      .map(_FieldSpec.fromCategoryField)
-      .toList();
+  /// Whether the form has a Category-Specific Information section
+  bool get _hasCategorySection =>
+      _sections.any((s) => s['kind'] == 'category_fields');
+
+  /// The type's own fields, shown also when it borrows a case form list;
+  /// none when the form has no section for them
+  List<_FieldSpec> get _categoryFields => !_hasCategorySection
+      ? const []
+      : context
+          .read<MuddemalProvider>()
+          .currentCategoryFields
+          .map(_FieldSpec.fromCategoryField)
+          .toList();
 
   /// The case form list the type borrows (e.g. the Theft form's stolen
   /// property list): the list first, then its fields
@@ -588,7 +611,7 @@ class _MuddemalPropertyFormDialogState
       } else {
         value = switch (f.type) {
           'register' => provider.activeRegister?.id ??
-              provider.formRegisters.firstOrNull?.id,
+              _visibleRegisters(provider).firstOrNull?.id,
           'category' => provider.categories
                   .where((c) => c.categoryCode == f.defaultValue)
                   .firstOrNull
@@ -654,6 +677,7 @@ class _MuddemalPropertyFormDialogState
   }
 
   void _loadCategoryFields(String code) {
+    if (!_hasCategorySection) return; // nowhere to show them
     context
         .read<MuddemalProvider>()
         .loadCategoryFields(_fieldsFrom ?? code)
@@ -918,7 +942,8 @@ class _MuddemalPropertyFormDialogState
     final fields = _sectionFields(section)
         .where((f) => !f.hidden)
         .where(_visible)
-        .where((f) => f.type != 'register' || provider.formRegisters.isNotEmpty)
+        .where((f) =>
+            f.type != 'register' || _visibleRegisters(provider).isNotEmpty)
         .toList();
     // A case form list's fields two to a line, in their order
     var n = 0;
@@ -992,7 +1017,7 @@ class _MuddemalPropertyFormDialogState
 
     final registerId = _values[
         _configFields.where((f) => f.type == 'register').firstOrNull?.key];
-    final selectedReg = provider.formRegisters
+    final selectedReg = _visibleRegisters(provider)
             .where((r) =>
                 r.id ==
                 (registerId ?? widget.existingProperty?.muddemalRecordId))
@@ -1067,7 +1092,7 @@ class _MuddemalPropertyFormDialogState
     }
     // The database has no `property_form` (run the muddemal migrations).
     // Its own messages live in that config, so this one line cannot.
-    return _note('The property form is not set up yet.');
+    return _note(_t('The property form is not set up yet.'));
   }
 
   static const double _tabHeight = 42;
@@ -1388,7 +1413,7 @@ class _MuddemalPropertyFormDialogState
       case 'register':
         // Long lists: always picked with a search box. The officer's name
         // also matches, though only CR, register and station are shown.
-        final registers = provider.formRegisters;
+        final registers = _visibleRegisters(provider);
         return _labelled(
           f,
           _searchablePicker<int>(
@@ -1432,7 +1457,8 @@ class _MuddemalPropertyFormDialogState
                 (value.isNotEmpty && !f.options.contains(value)));
         final choices = {
           for (final o in f.options) o: o,
-          if (f.pickerOther) _otherChoice: f.pickerOtherLabel ?? 'Other (type)',
+          if (f.pickerOther)
+            _otherChoice: f.pickerOtherLabel ?? _t('Other (type)'),
         };
         if (!f.pickerOther && value.isNotEmpty) {
           choices.putIfAbsent(value, () => value); // keep an old value

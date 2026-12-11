@@ -58,25 +58,12 @@ class _MuddemalPropertyDetailDialogState
     super.dispose();
   }
 
-  Color _getStatusColor(String status) {
-    switch (status) {
-      case 'Recovered':
-      case 'Returned to Owner':
-      case 'Released on Supurdnama':
-        return AppColors.successGreen;
-      case 'Stolen – Not Recovered':
-        return AppColors.dangerRed;
-      case 'Partially Recovered':
-      case 'FSL Report Pending':
-        return AppColors.warningOrange;
-      case 'Sent to FSL':
-        return const Color(0xFF7C3AED);
-      case 'Produced Before Court':
-        return const Color(0xFF0891B2);
-      default:
-        return AppColors.navyMid;
-    }
-  }
+  /// Screen text, or what the server's screen_text setting puts for it
+  String _t(String text) => context.read<MuddemalProvider>().screenText(text);
+
+  /// The status's colour from the status list (property_statuses)
+  Color _getStatusColor(String status) =>
+      context.read<MuddemalProvider>().statusColor(status) ?? AppColors.navyMid;
 
   @override
   Widget build(BuildContext context) {
@@ -152,7 +139,7 @@ class _MuddemalPropertyDetailDialogState
                         ],
                       ),
                       Text(
-                        'Category: ${_property.categoryName} | Source Tab: ${_property.sourceModuleDisplayName.isNotEmpty ? _property.sourceModuleDisplayName : 'Crime'} | Register: ${_property.registerNo}',
+                        '${_t('Category')}: ${_property.categoryName} | ${_t('Source Tab')}: ${_property.sourceModuleDisplayName.isNotEmpty ? _property.sourceModuleDisplayName : _t('Crime')} | ${_t('Register')}: ${_property.registerNo}',
                         style: GoogleFonts.poppins(
                           fontSize: 12,
                           color: AppColors.lightSubText,
@@ -162,29 +149,30 @@ class _MuddemalPropertyDetailDialogState
                   ),
                   Row(
                     children: [
-                      OutlinedButton.icon(
-                        icon: const Icon(Icons.edit_rounded, size: 16),
-                        label: Text('Edit',
-                            style: GoogleFonts.poppins(fontSize: 12)),
-                        onPressed: () async {
-                          final ok = await showDialog<bool>(
-                            context: context,
-                            builder: (_) => MuddemalPropertyFormDialog(
-                              existingProperty: _property,
-                            ),
-                          );
-                          if (ok == true && mounted) {
-                            final provider = context.read<MuddemalProvider>();
-                            final updated = provider.properties
-                                .where((p) => p.id == _property.id)
-                                .firstOrNull;
-                            if (updated != null) {
-                              setState(() => _property = updated);
+                      if (_property.canEdit)
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.edit_rounded, size: 16),
+                          label: Text(_t('Edit'),
+                              style: GoogleFonts.poppins(fontSize: 12)),
+                          onPressed: () async {
+                            final ok = await showDialog<bool>(
+                              context: context,
+                              builder: (_) => MuddemalPropertyFormDialog(
+                                existingProperty: _property,
+                              ),
+                            );
+                            if (ok == true && mounted) {
+                              final provider = context.read<MuddemalProvider>();
+                              final updated = provider.properties
+                                  .where((p) => p.id == _property.id)
+                                  .firstOrNull;
+                              if (updated != null) {
+                                setState(() => _property = updated);
+                              }
+                              _loadAuditTrail();
                             }
-                            _loadAuditTrail();
-                          }
-                        },
-                      ),
+                          },
+                        ),
                       const SizedBox(width: 8),
                       IconButton(
                         icon: const Icon(Icons.close_rounded),
@@ -200,21 +188,21 @@ class _MuddemalPropertyDetailDialogState
               Row(
                 children: [
                   _buildMetricCard(
-                    'Assessed Valuation',
+                    _t('Assessed Valuation'),
                     '₹${NumberFormat('#,##,###').format(_property.totalItemValue)}',
                     Icons.currency_rupee_rounded,
                     AppColors.goldDark,
                   ),
                   const SizedBox(width: 12),
                   _buildMetricCard(
-                    'Quantity & Unit',
+                    _t('Quantity & Unit'),
                     '${_property.quantity} ${_property.unit}',
                     Icons.straighten_rounded,
                     AppColors.navyMid,
                   ),
                   const SizedBox(width: 12),
                   _buildMetricCard(
-                    'Seized / Recovered From',
+                    _t('Seized / Recovered From'),
                     _property.seizedFrom.isNotEmpty
                         ? _property.seizedFrom
                         : 'N/A',
@@ -223,8 +211,8 @@ class _MuddemalPropertyDetailDialogState
                   ),
                   const SizedBox(width: 12),
                   _buildMetricCard(
-                    'FSL Required',
-                    _property.fslRequired ? 'Yes (Forensic)' : 'No',
+                    _t('FSL Required'),
+                    _property.fslRequired ? _t('Yes (Forensic)') : _t('No'),
                     Icons.biotech_rounded,
                     _property.fslRequired
                         ? const Color(0xFF7C3AED)
@@ -248,18 +236,18 @@ class _MuddemalPropertyDetailDialogState
                       icon: const Icon(Icons.info_outline_rounded, size: 18),
                       text:
                           context.read<MuddemalProvider>().attributesTabLabel),
-                  const Tab(
-                      icon: Icon(Icons.timeline_rounded, size: 18),
-                      text: 'Custody Chain'),
-                  const Tab(
-                      icon: Icon(Icons.biotech_rounded, size: 18),
-                      text: 'FSL History'),
-                  const Tab(
-                      icon: Icon(Icons.gavel_rounded, size: 18),
-                      text: 'Disposal & Supurdnama'),
-                  const Tab(
-                      icon: Icon(Icons.history_edu_rounded, size: 18),
-                      text: 'Audit Trail'),
+                  Tab(
+                      icon: const Icon(Icons.timeline_rounded, size: 18),
+                      text: _t('Custody Chain')),
+                  Tab(
+                      icon: const Icon(Icons.biotech_rounded, size: 18),
+                      text: _t('FSL History')),
+                  Tab(
+                      icon: const Icon(Icons.gavel_rounded, size: 18),
+                      text: _t('Disposal & Supurdnama')),
+                  Tab(
+                      icon: const Icon(Icons.history_edu_rounded, size: 18),
+                      text: _t('Audit Trail')),
                 ],
               ),
               const SizedBox(height: 12),
@@ -349,7 +337,7 @@ class _MuddemalPropertyDetailDialogState
                       size: 18, color: AppColors.navyMid),
                   const SizedBox(width: 8),
                   Text(
-                    'Common Master Form Details',
+                    _t('Common Master Form Details'),
                     style: GoogleFonts.poppins(
                       fontWeight: FontWeight.w700,
                       fontSize: 13,
@@ -481,18 +469,19 @@ class _MuddemalPropertyDetailDialogState
                 color: AppColors.navyDark,
               ),
             ),
-            ElevatedButton.icon(
-              icon: const Icon(Icons.add_location_alt_rounded, size: 16),
-              label: Text('Record Movement',
-                  style: GoogleFonts.poppins(fontSize: 12)),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.navyMid,
-                foregroundColor: Colors.white,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            if (_property.canEdit)
+              ElevatedButton.icon(
+                icon: const Icon(Icons.add_location_alt_rounded, size: 16),
+                label: Text(_t('Record Movement'),
+                    style: GoogleFonts.poppins(fontSize: 12)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.navyMid,
+                  foregroundColor: Colors.white,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                ),
+                onPressed: () => _showRecordMovementDialog(),
               ),
-              onPressed: () => _showRecordMovementDialog(),
-            ),
           ],
         ),
         const SizedBox(height: 10),
@@ -500,7 +489,7 @@ class _MuddemalPropertyDetailDialogState
           child: movements.isEmpty
               ? Center(
                   child: Text(
-                    'No custody movements recorded yet.',
+                    _t('No custody movements recorded yet.'),
                     style: GoogleFonts.poppins(color: AppColors.lightSubText),
                   ),
                 )
@@ -559,18 +548,19 @@ class _MuddemalPropertyDetailDialogState
               style: GoogleFonts.poppins(
                   fontSize: 13, fontWeight: FontWeight.w600),
             ),
-            ElevatedButton.icon(
-              icon: const Icon(Icons.send_rounded, size: 16),
-              label: Text('Dispatch to FSL',
-                  style: GoogleFonts.poppins(fontSize: 12)),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF7C3AED),
-                foregroundColor: Colors.white,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            if (_property.canEdit)
+              ElevatedButton.icon(
+                icon: const Icon(Icons.send_rounded, size: 16),
+                label: Text(_t('Dispatch to FSL'),
+                    style: GoogleFonts.poppins(fontSize: 12)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF7C3AED),
+                  foregroundColor: Colors.white,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                ),
+                onPressed: () => _showRecordFslDialog(),
               ),
-              onPressed: () => _showRecordFslDialog(),
-            ),
           ],
         ),
         const SizedBox(height: 10),
@@ -579,8 +569,9 @@ class _MuddemalPropertyDetailDialogState
               ? Center(
                   child: Text(
                     _property.fslRequired
-                        ? 'FSL required but no dispatch recorded yet (Alert Active).'
-                        : 'No FSL examination recorded for this property.',
+                        ? _t(
+                            'FSL required but no dispatch recorded yet (Alert Active).')
+                        : _t('No FSL examination recorded for this property.'),
                     style: GoogleFonts.poppins(color: AppColors.lightSubText),
                   ),
                 )
@@ -676,11 +667,11 @@ class _MuddemalPropertyDetailDialogState
                                 ],
                               ),
                             ),
-                            if (isPending)
+                            if (isPending && _property.canEdit)
                               TextButton.icon(
                                 icon: const Icon(Icons.check_circle_outline,
                                     size: 16),
-                                label: Text('Receive Report',
+                                label: Text(_t('Receive Report'),
                                     style: GoogleFonts.poppins(fontSize: 11)),
                                 onPressed: () => _showReceiveReportDialog(f.id),
                               ),
@@ -708,18 +699,19 @@ class _MuddemalPropertyDetailDialogState
               style: GoogleFonts.poppins(
                   fontSize: 13, fontWeight: FontWeight.w600),
             ),
-            ElevatedButton.icon(
-              icon: const Icon(Icons.handshake_rounded, size: 16),
-              label: Text('Record Disposal / Release',
-                  style: GoogleFonts.poppins(fontSize: 12)),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.navyDark,
-                foregroundColor: Colors.white,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            if (_property.canEdit)
+              ElevatedButton.icon(
+                icon: const Icon(Icons.handshake_rounded, size: 16),
+                label: Text(_t('Record Disposal / Release'),
+                    style: GoogleFonts.poppins(fontSize: 12)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.navyDark,
+                  foregroundColor: Colors.white,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                ),
+                onPressed: () => _showRecordDisposalDialog(),
               ),
-              onPressed: () => _showRecordDisposalDialog(),
-            ),
           ],
         ),
         const SizedBox(height: 10),
@@ -727,7 +719,7 @@ class _MuddemalPropertyDetailDialogState
           child: disposals.isEmpty
               ? Center(
                   child: Text(
-                    'Property is currently in active custody (Not Disposed / Released).',
+                    _t('Property is currently in active custody (Not Disposed / Released).'),
                     style: GoogleFonts.poppins(color: AppColors.lightSubText),
                   ),
                 )
@@ -782,7 +774,7 @@ class _MuddemalPropertyDetailDialogState
             Icon(Icons.history_rounded,
                 size: 48, color: Colors.grey.withValues(alpha: 0.5)),
             const SizedBox(height: 12),
-            Text('No audit records yet.',
+            Text(_t('No audit records yet.'),
                 style: GoogleFonts.poppins(color: AppColors.lightSubText)),
           ],
         ),
@@ -796,7 +788,7 @@ class _MuddemalPropertyDetailDialogState
         final action = log['action']?.toString() ?? 'ACTION';
         final by = log['performed_by_name']?.toString() ??
             log['performed_by']?.toString() ??
-            'System';
+            _t('System');
         final createdAt = log['created_at']?.toString() ?? '';
         final details = log['details'] is Map ? log['details'] as Map : {};
 
@@ -854,7 +846,7 @@ class _MuddemalPropertyDetailDialogState
           SizedBox(
             width: 190,
             child: Text(
-              label,
+              _t(label),
               style: GoogleFonts.poppins(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
@@ -864,7 +856,7 @@ class _MuddemalPropertyDetailDialogState
           ),
           Expanded(
             child: Text(
-              value,
+              _t(value),
               style: GoogleFonts.poppins(
                 fontSize: 12,
                 fontWeight: FontWeight.w500,
@@ -900,15 +892,16 @@ class _MuddemalPropertyDetailDialogState
     final officerCtrl = TextEditingController(text: defaultOfficer);
     final refCtrl = TextEditingController();
     final remarksCtrl = TextEditingController();
-    String newStatus = statuses.contains('Produced Before Court')
-        ? 'Produced Before Court'
+    final courtStatus = context.read<MuddemalProvider>().courtStatus;
+    String newStatus = statuses.contains(courtStatus)
+        ? courtStatus
         : (statuses.isNotEmpty ? statuses.first : '');
 
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setStateDialog) => AlertDialog(
-          title: Text('Record Custody Movement',
+          title: Text(_t('Record Custody Movement'),
               style: GoogleFonts.poppins(fontWeight: FontWeight.w700)),
           content: SingleChildScrollView(
             child: Column(
@@ -918,8 +911,7 @@ class _MuddemalPropertyDetailDialogState
                   value: types.contains(movementType)
                       ? movementType
                       : (types.isNotEmpty ? types.first : null),
-                  decoration:
-                      const InputDecoration(labelText: 'Movement Type *'),
+                  decoration: InputDecoration(labelText: _t('Movement Type *')),
                   items: types
                       .map((t) => DropdownMenuItem(value: t, child: Text(t)))
                       .toList(),
@@ -930,37 +922,35 @@ class _MuddemalPropertyDetailDialogState
                 TextFormField(
                     controller: fromCtrl,
                     decoration:
-                        const InputDecoration(labelText: 'From Location *')),
+                        InputDecoration(labelText: _t('From Location *'))),
                 const SizedBox(height: 10),
                 TextFormField(
                     controller: toCtrl,
                     decoration:
-                        const InputDecoration(labelText: 'To Location *')),
+                        InputDecoration(labelText: _t('To Location *'))),
                 const SizedBox(height: 10),
                 TextFormField(
                     controller: officerCtrl,
-                    decoration: const InputDecoration(
-                        labelText: 'Responsible Officer *')),
+                    decoration: InputDecoration(
+                        labelText: _t('Responsible Officer *'))),
                 const SizedBox(height: 10),
                 TextFormField(
                     controller: refCtrl,
-                    decoration: const InputDecoration(
-                        labelText: 'Receipt / Reference No')),
+                    decoration: InputDecoration(
+                        labelText: _t('Receipt / Reference No'))),
                 const SizedBox(height: 10),
                 const SizedBox(height: 10),
                 TextFormField(
                     controller: remarksCtrl,
-                    decoration: const InputDecoration(
-                        labelText: 'Remarks / Movement Notes')),
+                    decoration: InputDecoration(
+                        labelText: _t('Remarks / Movement Notes'))),
                 const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
                   value: statuses.contains(newStatus)
                       ? newStatus
-                      : (statuses.isNotEmpty
-                          ? statuses.first
-                          : 'Produced Before Court'),
-                  decoration: const InputDecoration(
-                      labelText: 'Update Property Status To:'),
+                      : (statuses.isNotEmpty ? statuses.first : null),
+                  decoration: InputDecoration(
+                      labelText: _t('Update Property Status To:')),
                   items: statuses
                       .map((s) => DropdownMenuItem(value: s, child: Text(s)))
                       .toList(),
@@ -972,8 +962,7 @@ class _MuddemalPropertyDetailDialogState
           ),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel')),
+                onPressed: () => Navigator.pop(ctx), child: Text(_t('Cancel'))),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.navyMid,
@@ -993,7 +982,7 @@ class _MuddemalPropertyDetailDialogState
                   _loadAuditTrail();
                 }
               },
-              child: const Text('Save Movement'),
+              child: Text(_t('Save Movement')),
             ),
           ],
         ),
@@ -1022,15 +1011,15 @@ class _MuddemalPropertyDetailDialogState
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setStateDialog) => AlertDialog(
-          title: Text('Dispatch Property to FSL',
+          title: Text(_t('Dispatch Property to FSL'),
               style: GoogleFonts.poppins(fontWeight: FontWeight.w700)),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               TextFormField(
                   controller: refCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'FSL Reference / Dispatch No *',
+                  decoration: InputDecoration(
+                      labelText: _t('FSL Reference / Dispatch No *'),
                       hintText: 'Auto-generated by backend')),
               const SizedBox(height: 10),
               if (reasons.isNotEmpty) ...[
@@ -1038,8 +1027,8 @@ class _MuddemalPropertyDetailDialogState
                   value: reasons.contains(detailsCtrl.text)
                       ? detailsCtrl.text
                       : reasons.first,
-                  decoration: const InputDecoration(
-                      labelText: 'Dispatch Reason (Database Options)'),
+                  decoration: InputDecoration(
+                      labelText: _t('Dispatch Reason (Database Options)')),
                   items: reasons
                       .map((r) => DropdownMenuItem(
                           value: r,
@@ -1058,13 +1047,12 @@ class _MuddemalPropertyDetailDialogState
                   controller: detailsCtrl,
                   maxLines: 2,
                   decoration:
-                      const InputDecoration(labelText: 'Dispatch Details *')),
+                      InputDecoration(labelText: _t('Dispatch Details *'))),
             ],
           ),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel')),
+                onPressed: () => Navigator.pop(ctx), child: Text(_t('Cancel'))),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF7C3AED),
@@ -1079,7 +1067,7 @@ class _MuddemalPropertyDetailDialogState
                   _loadAuditTrail();
                 }
               },
-              child: const Text('Confirm Dispatch'),
+              child: Text(_t('Confirm Dispatch')),
             ),
           ],
         ),
@@ -1092,15 +1080,14 @@ class _MuddemalPropertyDetailDialogState
     final provider = context.read<MuddemalProvider>();
     final statuses = provider.fslReportStatuses;
     final repRefCtrl = TextEditingController();
-    String reportStatus =
-        statuses.isNotEmpty ? statuses.first.code : 'Received';
+    String reportStatus = statuses.isNotEmpty ? statuses.first.code : '';
     final remarksCtrl = TextEditingController();
 
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setStateDialog) => AlertDialog(
-          title: Text('Receive FSL Report',
+          title: Text(_t('Receive FSL Report'),
               style: GoogleFonts.poppins(fontWeight: FontWeight.w700)),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1109,7 +1096,7 @@ class _MuddemalPropertyDetailDialogState
                 value: statuses.any((s) => s.code == reportStatus)
                     ? reportStatus
                     : (statuses.isNotEmpty ? statuses.first.code : null),
-                decoration: const InputDecoration(labelText: 'Report Status *'),
+                decoration: InputDecoration(labelText: _t('Report Status *')),
                 items: statuses
                     .map((s) =>
                         DropdownMenuItem(value: s.code, child: Text(s.label)))
@@ -1120,19 +1107,18 @@ class _MuddemalPropertyDetailDialogState
               const SizedBox(height: 10),
               TextFormField(
                   controller: repRefCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'Lab Report Reference Number *')),
+                  decoration: InputDecoration(
+                      labelText: _t('Lab Report Reference Number *'))),
               const SizedBox(height: 10),
               TextFormField(
                   controller: remarksCtrl,
                   decoration:
-                      const InputDecoration(labelText: 'Findings / Remarks')),
+                      InputDecoration(labelText: _t('Findings / Remarks'))),
             ],
           ),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel')),
+                onPressed: () => Navigator.pop(ctx), child: Text(_t('Cancel'))),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.successGreen,
@@ -1149,7 +1135,7 @@ class _MuddemalPropertyDetailDialogState
                   _loadAuditTrail();
                 }
               },
-              child: const Text('Save Report'),
+              child: Text(_t('Save Report')),
             ),
           ],
         ),
@@ -1178,7 +1164,7 @@ class _MuddemalPropertyDetailDialogState
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setStateDialog) => AlertDialog(
-          title: Text('Record Disposal / Supurdnama',
+          title: Text(_t('Record Disposal / Supurdnama'),
               style: GoogleFonts.poppins(fontWeight: FontWeight.w700)),
           content: SingleChildScrollView(
             child: Column(
@@ -1188,8 +1174,7 @@ class _MuddemalPropertyDetailDialogState
                   value: dTypes.contains(disposalType)
                       ? disposalType
                       : (dTypes.isNotEmpty ? dTypes.first : null),
-                  decoration:
-                      const InputDecoration(labelText: 'Disposal Type *'),
+                  decoration: InputDecoration(labelText: _t('Disposal Type *')),
                   items: dTypes
                       .map((t) => DropdownMenuItem(value: t, child: Text(t)))
                       .toList(),
@@ -1199,38 +1184,40 @@ class _MuddemalPropertyDetailDialogState
                 const SizedBox(height: 10),
                 TextFormField(
                     controller: courtOrderCtrl,
-                    decoration: const InputDecoration(
-                        labelText: 'Court Order Reference *')),
+                    decoration: InputDecoration(
+                        labelText: _t('Court Order Reference *'))),
                 const SizedBox(height: 10),
                 TextFormField(
                     controller: ownerNameCtrl,
-                    decoration: const InputDecoration(
-                        labelText: 'Recipient / Owner Name *')),
+                    decoration: InputDecoration(
+                        labelText: _t('Recipient / Owner Name *'))),
                 const SizedBox(height: 10),
                 TextFormField(
                     controller: contactCtrl,
-                    decoration: const InputDecoration(
-                        labelText: 'Recipient Mobile / Contact')),
-                if (disposalType.contains('Supurdnama')) ...[
+                    decoration: InputDecoration(
+                        labelText: _t('Recipient Mobile / Contact'))),
+                if (context
+                        .read<MuddemalProvider>()
+                        .disposalRole(disposalType) ==
+                    'released') ...[
                   const SizedBox(height: 10),
                   TextFormField(
                       controller: bondCtrl,
                       keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                          labelText: 'Supurdnama Bond Amount (₹)')),
+                      decoration: InputDecoration(
+                          labelText: _t('Supurdnama Bond Amount (₹)'))),
                 ],
                 const SizedBox(height: 10),
                 TextFormField(
                     controller: authCtrl,
-                    decoration: const InputDecoration(
-                        labelText: 'Authorizing Court / Officer')),
+                    decoration: InputDecoration(
+                        labelText: _t('Authorizing Court / Officer'))),
               ],
             ),
           ),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel')),
+                onPressed: () => Navigator.pop(ctx), child: Text(_t('Cancel'))),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.navyDark,
@@ -1253,7 +1240,7 @@ class _MuddemalPropertyDetailDialogState
                   _loadAuditTrail();
                 }
               },
-              child: const Text('Confirm Disposal'),
+              child: Text(_t('Confirm Disposal')),
             ),
           ],
         ),

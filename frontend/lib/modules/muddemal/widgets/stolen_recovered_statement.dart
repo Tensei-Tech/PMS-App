@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../providers/muddemal_provider.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
@@ -61,6 +63,8 @@ class StolenRecoveredStatement extends StatelessWidget {
   }
 
   Widget _table(BuildContext context, List<String> periods, List<Map> rows) {
+    // Screen text, or what the server's screen_text setting puts for it
+    final t = context.read<MuddemalProvider>().screenText;
     return Container(
       decoration: const BoxDecoration(
         color: Colors.white,
@@ -73,8 +77,8 @@ class StolenRecoveredStatement extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _cell('Sr.\nNo', width: _srWidth, bold: true),
-                _cell('Particular', width: _particularWidth, bold: true),
+                _cell(t('Sr.\nNo'), width: _srWidth, bold: true),
+                _cell(t('Particular'), width: _particularWidth, bold: true),
                 for (var i = 0; i < periods.length; i++)
                   Expanded(
                     child: Column(
@@ -92,7 +96,7 @@ class StolenRecoveredStatement extends StatelessWidget {
                               for (var c = 0; c < _headings.length; c++)
                                 Expanded(
                                   flex: _valueFlex[c],
-                                  child: _cell(_headings[c],
+                                  child: _cell(t(_headings[c]),
                                       bold: true,
                                       color: AppColors.dangerRed,
                                       background: _periodColors[i % 2]),
@@ -154,6 +158,7 @@ class StolenRecoveredStatement extends StatelessWidget {
       BuildContext context, Map v, String period, bool bold, Color color,
       {required Color background}) {
     final nf = NumberFormat('#,##,##0');
+    final t = context.read<MuddemalProvider>().screenText;
     VoidCallback? openCases(String title, String key) {
       final ids = (v[key] as List).cast<String>();
       if (ids.isEmpty) return null;
@@ -162,8 +167,8 @@ class StolenRecoveredStatement extends StatelessWidget {
     }
 
     final cells = [
-      ('${v['registered']}', openCases('Registered', 'registered_case_ids')),
-      ('${v['detected']}', openCases('Detected', 'detected_case_ids')),
+      ('${v['registered']}', openCases(t('Registered'), 'registered_case_ids')),
+      ('${v['detected']}', openCases(t('Detected'), 'detected_case_ids')),
       ('${v['detected_percent']}', null),
       (nf.format(v['stolen']), null),
       (nf.format(v['recovered']), null),
@@ -179,7 +184,8 @@ class StolenRecoveredStatement extends StatelessWidget {
                 bold: bold,
                 color: color,
                 background: background,
-                onTap: cells[c].$2),
+                onTap: cells[c].$2,
+                tooltip: t('Click to view cases')),
           ),
       ],
     );
@@ -194,6 +200,7 @@ class StolenRecoveredStatement extends StatelessWidget {
     Color? background,
     Alignment alignment = Alignment.center,
     VoidCallback? onTap,
+    String tooltip = '',
   }) {
     final cell = Container(
       width: width,
@@ -223,7 +230,7 @@ class StolenRecoveredStatement extends StatelessWidget {
     );
     if (onTap == null) return cell;
     return Tooltip(
-      message: 'Click to view cases',
+      message: tooltip,
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         child: GestureDetector(onTap: onTap, child: cell),
