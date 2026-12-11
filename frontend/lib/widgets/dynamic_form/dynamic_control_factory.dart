@@ -17,6 +17,7 @@ import 'dynamic_field_model.dart';
 import 'dynamic_person_fields.dart';
 import 'dynamic_repeater_value.dart';
 import 'dynamic_repeating_group_widget.dart';
+import 'victim_abc_name_field.dart';
 import '../repeating_cascading_charges_selector.dart';
 import '../age_digits_limit.dart';
 
@@ -206,6 +207,24 @@ class DynamicControlFactory extends StatelessWidget {
     }
 
     if (fieldDef.fieldConfig?['step'] != null) return _buildStep(context);
+
+    // Victim name of POCSO / Crime Against Women: "ABC" + a number the
+    // officer types, instead of the fixed ABC 1 - 20 list
+    if (fieldDef.fieldType == 'dropdown' && _isVictimAbcName) {
+      return _buildFieldLayout(
+        context,
+        VictimAbcNameField(
+          label: _displayLabel,
+          isRequired: fieldDef.isRequired,
+          readOnly: effectiveReadOnly,
+          value: value?.toString(),
+          controller: controller,
+          onChanged: onChanged,
+          decoration: _inputDecoration(),
+          takenNames: takenVictimNames(formValues, fieldDef.fieldKey),
+        ),
+      );
+    }
 
     switch (fieldDef.fieldType) {
       case 'textarea':
@@ -1042,6 +1061,10 @@ class DynamicControlFactory extends StatelessWidget {
       ),
     );
   }
+
+  /// Options from a victim names group (pocso_victim_names,
+  /// caw_victim_names): ABC 1, ABC 2, ...
+  bool get _isVictimAbcName => isVictimAbcSource(fieldDef.optionsSource);
 
   /// A radio of just Yes / No ("Witness Examined", "ANPR Data Checked"):
   /// listed in its options, or from the /api/options/yes_no/ source (which
