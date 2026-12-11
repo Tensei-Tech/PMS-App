@@ -5892,8 +5892,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
   final Map<String, GlobalKey> _folderTabKeys = {};
   String? _folderTabShown;
 
-  /// After the tabs are drawn: scroll the strip so the open tab is the
-  /// first one in view (1.3 open -> 1.3 at the left edge).
+  /// After the tabs are drawn: scroll the strip so the open tab is centered
+  /// in view, keeping both the previous and next tabs visible.
   void _scrollOpenTabFirst(String id) {
     if (_folderTabShown == id) return;
     _folderTabShown = id;
@@ -5902,7 +5902,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       if (ctx == null || !ctx.mounted) return;
       Scrollable.ensureVisible(
         ctx,
-        alignment: 0,
+        alignment: 0.5,
         duration: const Duration(milliseconds: 250),
         curve: Curves.easeOutCubic,
       );

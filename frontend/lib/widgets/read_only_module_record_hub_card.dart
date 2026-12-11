@@ -173,7 +173,7 @@ class ReadOnlyModuleRecordHubCard extends StatelessWidget {
                 _actionBtn(
                     Icons.visibility_rounded, 'View', AppColors.goldPrimary,
                     () {
-                  openCaseDetail(context, record);
+                  openCaseDetail(context, record, readOnly: true);
                 }),
                 Container(width: 1, height: 24, color: AppColors.lightBorder),
                 _actionBtn(Icons.picture_as_pdf_rounded, 'Download',

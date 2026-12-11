@@ -194,49 +194,79 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
           ),
         ),
         body: SafeArea(
-          child: SingleChildScrollView(
-            physics: const BouncingScrollPhysics(),
-            padding: EdgeInsets.symmetric(
-              horizontal: isWide ? 24 : 10,
-              vertical: isWide ? 24 : 8,
-            ),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 880),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _buildIdentityBanner(isWide: isWide),
-                    SizedBox(height: isWide ? 16 : 6),
-                    _buildSectionCard(
-                      title: 'Developer & Support',
-                      icon: Icons.info_outline_rounded,
-                      isWide: isWide,
-                      child: _buildContactSection(contacts, isWide: isWide),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final compactH = !isWide && constraints.maxHeight < 660;
+              final hPad = isWide ? 24.0 : 14.0;
+              final vPad = isWide ? 20.0 : (compactH ? 6.0 : 14.0);
+              final gap = isWide ? 16.0 : (compactH ? 6.0 : 12.0);
+              return SingleChildScrollView(
+                physics: const BouncingScrollPhysics(),
+                padding: EdgeInsets.symmetric(horizontal: hPad, vertical: vPad),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: (constraints.maxHeight - vPad * 2)
+                        .clamp(0, double.infinity),
+                  ),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: 880,
+                        minHeight: (constraints.maxHeight - vPad * 2)
+                            .clamp(0, double.infinity),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _buildIdentityBanner(
+                                  isWide: isWide, compact: compactH),
+                              SizedBox(height: gap),
+                              _buildSectionCard(
+                                title: 'Developer & Support',
+                                icon: Icons.info_outline_rounded,
+                                isWide: isWide,
+                                compact: compactH,
+                                child: _buildContactSection(contacts,
+                                    isWide: isWide, compact: compactH),
+                              ),
+                              SizedBox(height: gap),
+                              _buildSectionCard(
+                                title: "What's Inside",
+                                icon: Icons.auto_awesome_rounded,
+                                isWide: isWide,
+                                compact: compactH,
+                                child: _buildFeaturesGrid(
+                                    isWide: isWide, compact: compactH),
+                              ),
+                            ],
+                          ),
+                          Padding(
+                            padding: EdgeInsets.only(
+                                top: isWide ? 24 : (compactH ? 6 : 12)),
+                            child: _buildBottomBar(context,
+                                isWide: isWide, compact: compactH),
+                          ),
+                        ],
+                      ),
                     ),
-                    SizedBox(height: isWide ? 16 : 6),
-                    _buildSectionCard(
-                      title: "What's Inside",
-                      icon: Icons.auto_awesome_rounded,
-                      isWide: isWide,
-                      child: _buildFeaturesGrid(isWide: isWide),
-                    ),
-                    SizedBox(height: isWide ? 18 : 8),
-                    _buildBottomBar(context, isWide: isWide),
-                  ],
+                  ),
                 ),
-              ),
-            ),
+              );
+            },
           ),
         ),
       ),
     );
   }
 
-  Widget _buildIdentityBanner({required bool isWide}) {
+  Widget _buildIdentityBanner({required bool isWide, bool compact = false}) {
     final badge = Container(
-      width: isWide ? 48 : 36,
-      height: isWide ? 48 : 36,
+      width: isWide ? 48 : (compact ? 34 : 42),
+      height: isWide ? 48 : (compact ? 34 : 42),
       decoration: BoxDecoration(
         color: AppColors.goldPrimary.withValues(alpha: 0.16),
         borderRadius: BorderRadius.circular(10),
@@ -247,7 +277,7 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
       child: Icon(
         Icons.shield_outlined,
         color: AppColors.goldLight,
-        size: isWide ? 24 : 19,
+        size: isWide ? 24 : 21,
       ),
     );
 
@@ -355,7 +385,7 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
                           Text(
                             'PMS — Police Management System',
                             style: GoogleFonts.poppins(
-                              fontSize: 14.5,
+                              fontSize: 15.5,
                               fontWeight: FontWeight.w700,
                               color: Colors.white,
                               height: 1.25,
@@ -365,7 +395,7 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
                           Text(
                             'Built for those who serve.',
                             style: GoogleFonts.poppins(
-                              fontSize: 11.5,
+                              fontSize: 12,
                               color: Colors.white.withValues(alpha: 0.82),
                             ),
                           ),
@@ -374,7 +404,7 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 6),
+                SizedBox(height: compact ? 6 : 10),
                 chips,
               ],
             ),
@@ -430,6 +460,7 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
     required IconData icon,
     required bool isWide,
     required Widget child,
+    bool compact = false,
   }) {
     return Container(
       decoration: BoxDecoration(
@@ -444,7 +475,7 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
           ),
         ],
       ),
-      padding: EdgeInsets.all(isWide ? 18 : 10),
+      padding: EdgeInsets.all(isWide ? 18 : (compact ? 10 : 14)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -456,7 +487,7 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
                 child: Text(
                   title,
                   style: GoogleFonts.poppins(
-                    fontSize: isWide ? 13 : 12.5,
+                    fontSize: isWide ? 13 : (compact ? 12 : 13),
                     fontWeight: FontWeight.w700,
                     color: AppColors.navyDark,
                   ),
@@ -464,7 +495,7 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
               ),
             ],
           ),
-          SizedBox(height: isWide ? 12 : 6),
+          SizedBox(height: isWide ? 12 : (compact ? 6 : 10)),
           child,
         ],
       ),
@@ -482,6 +513,7 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
             })>
         items, {
     required bool isWide,
+    bool compact = false,
   }) {
     if (isWide) {
       return GridView.builder(
@@ -523,6 +555,7 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
               focusNode: _contactKeyboard.focusNodeFor(i),
               isFirst: i == 0,
               isLast: i == items.length - 1,
+              compact: compact,
             ),
           ],
         ],
@@ -541,6 +574,7 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
     required FocusNode focusNode,
     required bool isFirst,
     required bool isLast,
+    bool compact = false,
   }) {
     return ListenableBuilder(
       listenable: focusNode,
@@ -562,17 +596,31 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
             bottom: isLast ? const Radius.circular(12) : Radius.zero,
           ),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            padding: EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: compact ? 5 : 9,
+            ),
             child: Row(
               children: [
-                Icon(item.icon, size: 15, color: item.color),
-                const SizedBox(width: 8),
+                if (compact)
+                  Icon(item.icon, size: 14, color: item.color)
+                else
+                  Container(
+                    width: 24,
+                    height: 24,
+                    decoration: BoxDecoration(
+                      color: item.color.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(7),
+                    ),
+                    child: Icon(item.icon, size: 14, color: item.color),
+                  ),
+                const SizedBox(width: 10),
                 SizedBox(
-                  width: 66,
+                  width: 72,
                   child: Text(
                     item.label,
                     style: GoogleFonts.poppins(
-                      fontSize: 11,
+                      fontSize: 11.5,
                       fontWeight: FontWeight.w600,
                       color: AppColors.lightSubText,
                     ),
@@ -584,15 +632,16 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.poppins(
-                      fontSize: 11.5,
+                      fontSize: 12.5,
                       fontWeight: FontWeight.w600,
                       color: AppColors.navyDark,
                     ),
                   ),
                 ),
+                const SizedBox(width: 6),
                 const Icon(
                   Icons.open_in_new_rounded,
-                  size: 12,
+                  size: 14,
                   color: AppColors.lightSubText,
                 ),
               ],
@@ -686,7 +735,7 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
     );
   }
 
-  Widget _buildFeaturesGrid({required bool isWide}) {
+  Widget _buildFeaturesGrid({required bool isWide, bool compact = false}) {
     final features = [
       (Icons.lock_rounded, 'Secure Login', AppColors.infoBlue),
       (Icons.assignment_rounded, 'Monthly Records', AppColors.successGreen),
@@ -705,17 +754,17 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
       physics: const NeverScrollableScrollPhysics(),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: isWide ? 3 : 2,
-        mainAxisExtent: isWide ? 46 : 30,
+        mainAxisExtent: isWide ? 46 : (compact ? 28 : 36),
         crossAxisSpacing: isWide ? 8 : 6,
-        mainAxisSpacing: isWide ? 8 : 5,
+        mainAxisSpacing: isWide ? 8 : (compact ? 4 : 6),
       ),
       itemCount: features.length,
       itemBuilder: (context, index) {
         final f = features[index];
         return Container(
-          padding: EdgeInsets.symmetric(
-            horizontal: isWide ? 10 : 8,
-            vertical: isWide ? 6 : 3,
+          padding: const EdgeInsets.symmetric(
+            horizontal: 10,
+            vertical: 6,
           ),
           decoration: BoxDecoration(
             color: const Color(0xFFF8FAFC),
@@ -753,7 +802,8 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
     );
   }
 
-  Widget _buildBottomBar(BuildContext context, {required bool isWide}) {
+  Widget _buildBottomBar(BuildContext context,
+      {required bool isWide, bool compact = false}) {
     final socials = [
       (
         Icons.link_rounded,
@@ -789,7 +839,7 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
             child: Container(
               padding: EdgeInsets.symmetric(
                 horizontal: isWide ? 12 : 10,
-                vertical: isWide ? 7 : 4,
+                vertical: isWide ? 7 : (compact ? 3 : 5),
               ),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(AppRadius.full),
@@ -818,7 +868,7 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
 
     final copyright = Text(
       'Made with ❤️ by Tensei Tech • © 2026 PMS',
-      maxLines: 1,
+      maxLines: isWide ? 1 : 2,
       overflow: TextOverflow.ellipsis,
       textAlign: isWide ? TextAlign.right : TextAlign.center,
       style: GoogleFonts.poppins(
@@ -844,7 +894,7 @@ class _AboutAppScreenState extends State<AboutAppScreen> {
     return Column(
       children: [
         socialWrap,
-        const SizedBox(height: 5),
+        SizedBox(height: compact ? 4 : 6),
         copyright,
       ],
     );

@@ -335,9 +335,23 @@ class _CreateOfficersScreenState extends State<CreateOfficersScreen> {
           key: ValueKey('rank-${ranks.length}-$_rank'),
           initialValue: _rank,
           isExpanded: true,
+          dropdownColor: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          menuMaxHeight: AppTheme.dropdownMaxHeight(context),
+          icon: const Icon(Icons.keyboard_arrow_down_rounded,
+              size: 20, color: AppColors.lightSubText),
           decoration:
               _input('Select rank', Icons.shield_outlined, compact: compact),
           style: textStyle,
+          selectedItemBuilder: (_) => [
+            if (headKnown) const SizedBox.shrink(),
+            for (final r in ranks)
+              Align(
+                alignment: Alignment.centerLeft,
+                child:
+                    Text(r, overflow: TextOverflow.ellipsis, style: textStyle),
+              ),
+          ],
           items: [
             // Why some ranks are missing: only those below the head show
             if (headKnown)
@@ -347,7 +361,14 @@ class _CreateOfficersScreenState extends State<CreateOfficersScreen> {
                     style: GoogleFonts.poppins(
                         fontSize: 11, color: AppColors.lightSubText)),
               ),
-            for (final r in ranks) DropdownMenuItem(value: r, child: Text(r)),
+            for (var i = 0; i < ranks.length; i++)
+              DropdownMenuItem(
+                value: ranks[i],
+                child: AppTheme.dropdownItemChild(
+                  ranks[i],
+                  showDivider: i < ranks.length - 1,
+                ),
+              ),
           ],
           validator: (v) => v == null ? 'Select a rank' : null,
           onChanged: (v) => setState(() => _rank = v),
@@ -369,12 +390,31 @@ class _CreateOfficersScreenState extends State<CreateOfficersScreen> {
           key: ValueKey('gender-$_gender'),
           initialValue: _gender,
           isExpanded: true,
+          dropdownColor: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          menuMaxHeight: AppTheme.dropdownMaxHeight(context),
+          icon: const Icon(Icons.keyboard_arrow_down_rounded,
+              size: 20, color: AppColors.lightSubText),
           decoration:
               _input('Select gender', Icons.wc_rounded, compact: compact),
           style: textStyle,
-          items: [
+          selectedItemBuilder: (_) => [
             for (final g in officerGenders)
-              DropdownMenuItem(value: g, child: Text(g)),
+              Align(
+                alignment: Alignment.centerLeft,
+                child:
+                    Text(g, overflow: TextOverflow.ellipsis, style: textStyle),
+              ),
+          ],
+          items: [
+            for (var i = 0; i < officerGenders.length; i++)
+              DropdownMenuItem(
+                value: officerGenders[i],
+                child: AppTheme.dropdownItemChild(
+                  officerGenders[i],
+                  showDivider: i < officerGenders.length - 1,
+                ),
+              ),
           ],
           onChanged: (v) => setState(() => _gender = v),
         ),

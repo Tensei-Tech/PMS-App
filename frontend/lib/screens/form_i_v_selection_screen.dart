@@ -182,6 +182,7 @@ class _FormIVSelectionScreenState extends State<FormIVSelectionScreen> {
   final ScrollController _listScroll = ScrollController();
   final GridKeyboardController _gridKeyboard = GridKeyboardController();
   final GridKeyboardController _listKeyboard = GridKeyboardController();
+  late final PageController _statusPageController;
   String _categoryQuery = '';
 
   /// The tiles to show for the current search ("All" is hidden while typing).
@@ -211,6 +212,7 @@ class _FormIVSelectionScreenState extends State<FormIVSelectionScreen> {
     _listScroll.dispose();
     _gridKeyboard.dispose();
     _listKeyboard.dispose();
+    _statusPageController.dispose();
     super.dispose();
   }
 
@@ -221,6 +223,8 @@ class _FormIVSelectionScreenState extends State<FormIVSelectionScreen> {
   void initState() {
     super.initState();
     _selectedStatusTab = widget.initialStatusTab;
+    _statusPageController =
+        PageController(initialPage: _selectedStatusTab.index);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         context.read<FormIVProvider>().ensureInitialized();
@@ -1659,6 +1663,35 @@ class _FormIVSelectionScreenState extends State<FormIVSelectionScreen> {
     );
   }
 
+  List<ModuleRecord> _sortedRecordsForTab(
+      List<ModuleRecord> baseRecords, FormIVStatusTab tab) {
+    final records = _recordsForStatus(baseRecords, tab);
+    records.sort((a, b) {
+      final dateA = _recordTargetDate(a);
+      final dateB = _recordTargetDate(b);
+      return _dateSortOrder == FormIVDateSortOrder.newestFirst
+          ? dateB.compareTo(dateA)
+          : dateA.compareTo(dateB);
+    });
+    return records;
+  }
+
+  void _selectStatusTab(FormIVStatusTab tab) {
+    if (_selectedStatusTab != tab) {
+      setState(() => _selectedStatusTab = tab);
+    }
+    if (_statusPageController.hasClients) {
+      final target = tab.index;
+      if ((_statusPageController.page?.round() ?? target) != target) {
+        _statusPageController.animateToPage(
+          target,
+          duration: const Duration(milliseconds: 240),
+          curve: Curves.easeOutCubic,
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<FormIVProvider>();
@@ -1702,15 +1735,7 @@ class _FormIVSelectionScreenState extends State<FormIVSelectionScreen> {
     final pendingCount = baseRecords.where(_isPendingRecord).length;
     final disposalCount = baseRecords.where(_isDisposalRecord).length;
 
-    final statusRecords = _recordsForStatus(baseRecords, _selectedStatusTab);
-
-    statusRecords.sort((a, b) {
-      final dateA = _recordTargetDate(a);
-      final dateB = _recordTargetDate(b);
-      return _dateSortOrder == FormIVDateSortOrder.newestFirst
-          ? dateB.compareTo(dateA)
-          : dateA.compareTo(dateB);
-    });
+    final statusRecords = _sortedRecordsForTab(baseRecords, _selectedStatusTab);
 
     final visibleRecords =
         _selectedCategory != null ? statusRecords : <ModuleRecord>[];
@@ -1807,9 +1832,7 @@ class _FormIVSelectionScreenState extends State<FormIVSelectionScreen> {
                 totalCount: totalCount,
                 pendingCount: pendingCount,
                 disposalCount: disposalCount,
-                onTabChanged: (tab) {
-                  setState(() => _selectedStatusTab = tab);
-                },
+                onTabChanged: _selectStatusTab,
                 trailingWidget: null,
               ),
               if (kDebugMode && _isUsingFallbackCategories)
@@ -1901,26 +1924,40 @@ class _FormIVSelectionScreenState extends State<FormIVSelectionScreen> {
                   }),
                 ),
                 Expanded(
-                  child: Builder(builder: (context) {
-                    final shown =
-                        _searchedCategories(_currentDisplayCategories);
-                    if (shown.isEmpty && _categoryQuery.trim().isNotEmpty) {
-                      return _buildNoCategoryMatch(context);
-                    }
-                    return _CategoryGridView(
-                      categories: shown,
-                      labels: _tabLabels,
-                      records: statusRecords,
-                      getDescendantNames: _getDescendantCategoryNames,
-                      onCategorySelected: (c) {
-                        _clearCategorySearch();
-                        _handleCategoryTap(c);
-                      },
-                      statusTabName: _selectedStatusTab.name,
-                      scrollController: _gridScroll,
-                      keyboardController: _gridKeyboard,
-                    );
-                  }),
+                  child: PageView.builder(
+                    key: const ValueKey('form_iv_status_grid_pages'),
+                    controller: _statusPageController,
+                    itemCount: FormIVStatusTab.values.length,
+                    onPageChanged: (i) {
+                      final tab = FormIVStatusTab.values[i];
+                      if (_selectedStatusTab != tab) {
+                        setState(() => _selectedStatusTab = tab);
+                      }
+                    },
+                    itemBuilder: (context, tabIdx) {
+                      final tab = FormIVStatusTab.values[tabIdx];
+                      final tabRecords = _sortedRecordsForTab(baseRecords, tab);
+                      final isActiveTab = tab == _selectedStatusTab;
+                      final shown =
+                          _searchedCategories(_currentDisplayCategories);
+                      if (shown.isEmpty && _categoryQuery.trim().isNotEmpty) {
+                        return _buildNoCategoryMatch(context);
+                      }
+                      return _CategoryGridView(
+                        categories: shown,
+                        labels: _tabLabels,
+                        records: tabRecords,
+                        getDescendantNames: _getDescendantCategoryNames,
+                        onCategorySelected: (c) {
+                          _clearCategorySearch();
+                          _handleCategoryTap(c);
+                        },
+                        statusTabName: tab.name,
+                        scrollController: isActiveTab ? _gridScroll : null,
+                        keyboardController: isActiveTab ? _gridKeyboard : null,
+                      );
+                    },
+                  ),
                 ),
               ] else ...[
                 Container(
@@ -1985,33 +2022,24 @@ class _FormIVSelectionScreenState extends State<FormIVSelectionScreen> {
                             ],
                           );
 
-                          if (isCompact) {
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                categoryTitle,
-                                const SizedBox(height: 6),
-                                Align(
-                                  alignment: Alignment.centerLeft,
+                          return Row(
+                            children: [
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: constraints.maxWidth * 0.42,
+                                ),
+                                child: categoryTitle,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Align(
+                                  alignment: Alignment.centerRight,
                                   child: FittedBox(
                                     fit: BoxFit.scaleDown,
                                     child: _buildDateAndSortControls(
                                         visibleRecords),
                                   ),
                                 ),
-                              ],
-                            );
-                          }
-
-                          return Row(
-                            children: [
-                              Expanded(child: categoryTitle),
-                              const SizedBox(width: 8),
-                              FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child:
-                                    _buildDateAndSortControls(visibleRecords),
                               ),
                             ],
                           );
@@ -2030,109 +2058,164 @@ class _FormIVSelectionScreenState extends State<FormIVSelectionScreen> {
                     ),
                   ),
                 Expanded(
-                  child: visibleRecords.isEmpty
-                      ? (provider.isLoading
-                          ? _buildCaseListSkeleton()
-                          : _EmptyCasesState(
-                              category: _selectedCategory!,
-                              readOnly: _readOnly,
-                              statusTab: _selectedStatusTab,
-                              onNewCase: _showNewCaseFab ? _onNewCase : null,
-                              selectedDateRange: _selectedDateRange,
-                              onClearDateFilter: _clearDateFilter,
-                            ))
-                      : Align(
-                          alignment: Alignment.topCenter,
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 1600),
-                            child: Builder(builder: (context) {
+                  child: PageView.builder(
+                    key: const ValueKey('form_iv_status_list_pages'),
+                    controller: _statusPageController,
+                    itemCount: FormIVStatusTab.values.length,
+                    onPageChanged: (i) {
+                      final tab = FormIVStatusTab.values[i];
+                      if (_selectedStatusTab != tab) {
+                        setState(() => _selectedStatusTab = tab);
+                      }
+                    },
+                    itemBuilder: (context, tabIdx) {
+                      final tab = FormIVStatusTab.values[tabIdx];
+                      final tabRecords = _sortedRecordsForTab(baseRecords, tab);
+                      final isActiveTab = tab == _selectedStatusTab;
+                      if (tabRecords.isEmpty) {
+                        return provider.isLoading
+                            ? _buildCaseListSkeleton()
+                            : _EmptyCasesState(
+                                category: _selectedCategory!,
+                                readOnly: _readOnly,
+                                statusTab: tab,
+                                onNewCase: _showNewCaseFab ? _onNewCase : null,
+                                selectedDateRange: _selectedDateRange,
+                                onClearDateFilter: _clearDateFilter,
+                              );
+                      }
+                      return Align(
+                        alignment: Alignment.topCenter,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 1600),
+                          child: Builder(builder: (context) {
+                            if (isActiveTab) {
                               _listKeyboard.updateMetrics(
-                                itemCount: visibleRecords.length,
+                                itemCount: tabRecords.length,
                                 crossAxisCount: 1,
                                 scrollController: _listScroll,
                               );
-                              return Focus(
-                                skipTraversal: true,
-                                canRequestFocus: false,
-                                onKeyEvent: (_, event) =>
-                                    _listKeyboard.handleKeyEvent(
-                                  event,
-                                  onActivate: (i) {
-                                    if (i >= 0 && i < visibleRecords.length) {
+                            }
+                            return Focus(
+                              skipTraversal: true,
+                              canRequestFocus: false,
+                              onKeyEvent: (_, event) => isActiveTab
+                                  ? _listKeyboard.handleKeyEvent(
+                                      event,
+                                      onActivate: (i) {
+                                        if (i >= 0 && i < tabRecords.length) {
+                                          final rec = tabRecords[i];
+                                          final canEdit = !_readOnly &&
+                                              PoliceRbacHelper.canEditRecord(
+                                                rec,
+                                                context.read<AuthProvider>(),
+                                              );
+                                          CaseReportPdfHelper.view(
+                                            context,
+                                            rec,
+                                            readOnly: _readOnly,
+                                            onEdit: canEdit
+                                                ? () => _openForm(
+                                                      rec.subCategory
+                                                                  ?.isNotEmpty ==
+                                                              true
+                                                          ? rec.subCategory!
+                                                          : rec.title,
+                                                      existingRecord: rec,
+                                                    )
+                                                : null,
+                                          );
+                                        }
+                                      },
+                                    )
+                                  : KeyEventResult.ignored,
+                              child: ListView.builder(
+                                controller: isActiveTab ? _listScroll : null,
+                                key: PageStorageKey(
+                                  'category_${_selectedCategory}_${tab.name}',
+                                ),
+                                padding: const EdgeInsets.fromLTRB(
+                                  AppSpacing.lg,
+                                  5,
+                                  AppSpacing.lg,
+                                  88,
+                                ),
+                                itemCount: tabRecords.length,
+                                itemBuilder: (context, index) {
+                                  final record = tabRecords[index];
+                                  final card = _FormIVCaseCard(
+                                    record: record,
+                                    readOnly: _readOnly,
+                                    selectedCategory: _selectedCategory,
+                                    onChargeSheetSubmitted: () async {
+                                      if (!mounted) return;
+                                      await context
+                                          .read<FormIVProvider>()
+                                          .refresh();
+                                      if (!mounted) return;
+                                      _selectStatusTab(
+                                          FormIVStatusTab.disposal);
+                                    },
+                                    onEdit: () => _openForm(
+                                      record.subCategory?.isNotEmpty == true
+                                          ? record.subCategory!
+                                          : record.title,
+                                      existingRecord: record,
+                                    ),
+                                    onView: () {
+                                      final canEdit = !_readOnly &&
+                                          PoliceRbacHelper.canEditRecord(
+                                            record,
+                                            context.read<AuthProvider>(),
+                                          );
                                       CaseReportPdfHelper.view(
                                         context,
-                                        visibleRecords[i],
-                                      );
-                                    }
-                                  },
-                                ),
-                                child: ListView.builder(
-                                  controller: _listScroll,
-                                  key: PageStorageKey(
-                                    'category_${_selectedCategory}_${_selectedStatusTab.name}',
-                                  ),
-                                  padding: const EdgeInsets.fromLTRB(
-                                    AppSpacing.lg,
-                                    5,
-                                    AppSpacing.lg,
-                                    88,
-                                  ),
-                                  itemCount: visibleRecords.length,
-                                  itemBuilder: (context, index) {
-                                    final record = visibleRecords[index];
-                                    final rowNode =
-                                        _listKeyboard.focusNodeFor(index);
-                                    return Focus(
-                                      focusNode: rowNode,
-                                      child: ListenableBuilder(
-                                        listenable: rowNode,
-                                        builder: (_, child) => Container(
-                                          decoration: rowNode.hasFocus
-                                              ? BoxDecoration(
-                                                  borderRadius:
-                                                      BorderRadius.circular(14),
-                                                  border: Border.all(
-                                                    color: AppColors.navyMid,
-                                                    width: 1.5,
-                                                  ),
+                                        record,
+                                        readOnly: _readOnly,
+                                        onEdit: canEdit
+                                            ? () => _openForm(
+                                                  record.subCategory
+                                                              ?.isNotEmpty ==
+                                                          true
+                                                      ? record.subCategory!
+                                                      : record.title,
+                                                  existingRecord: record,
                                                 )
-                                              : null,
-                                          child: child,
-                                        ),
-                                        child: _FormIVCaseCard(
-                                          record: record,
-                                          readOnly: _readOnly,
-                                          selectedCategory: _selectedCategory,
-                                          onChargeSheetSubmitted: () async {
-                                            if (!mounted) return;
-                                            await context
-                                                .read<FormIVProvider>()
-                                                .refresh();
-                                            if (!mounted) return;
-                                            setState(() {
-                                              _selectedStatusTab =
-                                                  FormIVStatusTab.disposal;
-                                            });
-                                          },
-                                          onEdit: () => _openForm(
-                                            record.subCategory?.isNotEmpty ==
-                                                    true
-                                                ? record.subCategory!
-                                                : record.title,
-                                            existingRecord: record,
-                                          ),
-                                          onView: () =>
-                                              CaseReportPdfHelper.view(
-                                                  context, record),
-                                        ),
+                                            : null,
+                                      );
+                                    },
+                                  );
+                                  if (!isActiveTab) return card;
+                                  final rowNode =
+                                      _listKeyboard.focusNodeFor(index);
+                                  return Focus(
+                                    focusNode: rowNode,
+                                    child: ListenableBuilder(
+                                      listenable: rowNode,
+                                      builder: (_, child) => Container(
+                                        decoration: rowNode.hasFocus
+                                            ? BoxDecoration(
+                                                borderRadius:
+                                                    BorderRadius.circular(14),
+                                                border: Border.all(
+                                                  color: AppColors.navyMid,
+                                                  width: 1.5,
+                                                ),
+                                              )
+                                            : null,
+                                        child: child,
                                       ),
-                                    );
-                                  },
-                                ),
-                              );
-                            }),
-                          ),
+                                      child: card,
+                                    ),
+                                  );
+                                },
+                              ),
+                            );
+                          }),
                         ),
+                      );
+                    },
+                  ),
                 ),
               ],
             ],
