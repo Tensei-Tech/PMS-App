@@ -12,6 +12,7 @@ import '../services/firestore_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/app_constants.dart';
 import '../utils/translation_helper.dart';
+import '../widgets/keyboard_grid_navigator.dart';
 import '../widgets/module_hub_screen_app_bar.dart';
 import '../widgets/dynamic_form/dynamic_form_screen.dart';
 
@@ -26,6 +27,15 @@ class _NotificationScreenState extends State<NotificationScreen> {
   Stream<List<Map<String, dynamic>>>? _remindersStream;
   String? _lastStreamKey;
   bool _openingCase = false;
+  final ScrollController _listScroll = ScrollController();
+  final GridKeyboardController _listKeyboard = GridKeyboardController();
+
+  @override
+  void dispose() {
+    _listScroll.dispose();
+    _listKeyboard.dispose();
+    super.dispose();
+  }
 
   /// Open the case a reminder is about, so the officer can act on it.
   Future<void> _openReminderCase(Map<String, dynamic> r) async {
@@ -643,17 +653,48 @@ class _NotificationScreenState extends State<NotificationScreen> {
   }
 
   Widget _buildList(List<NotificationItem> items) {
-    return ListView.separated(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.md,
-      ),
+    _listKeyboard.updateMetrics(
       itemCount: items.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 10),
-      itemBuilder: (context, index) {
-        final item = items[index];
-        return _NotificationCard(item: item);
-      },
+      crossAxisCount: 1,
+      scrollController: _listScroll,
+    );
+    return Focus(
+      skipTraversal: true,
+      canRequestFocus: false,
+      onKeyEvent: (_, event) => _listKeyboard.handleKeyEvent(
+        event,
+        onActivate: (_) {},
+      ),
+      child: ListView.separated(
+        controller: _listScroll,
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.md,
+        ),
+        itemCount: items.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 10),
+        itemBuilder: (context, index) {
+          final item = items[index];
+          final node = _listKeyboard.focusNodeFor(index);
+          return Focus(
+            focusNode: node,
+            child: ListenableBuilder(
+              listenable: node,
+              builder: (_, child) => Container(
+                decoration: node.hasFocus
+                    ? BoxDecoration(
+                        borderRadius: BorderRadius.circular(AppRadius.lg),
+                        border:
+                            Border.all(color: AppColors.navyMid, width: 1.5),
+                      )
+                    : null,
+                child: child,
+              ),
+              child: _NotificationCard(item: item),
+            ),
+          );
+        },
+      ),
     );
   }
 }

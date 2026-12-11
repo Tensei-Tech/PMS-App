@@ -84,17 +84,44 @@ class CategoryNavigationHelper {
     final target = categoryId ?? category;
     final key = target.toString().trim().toLowerCase();
     if (!forceRefresh && _childrenCache.containsKey(key)) {
+      if (_staleKeys.remove(key)) {
+        // Shown at once; the fresh list replaces it for the next tap.
+        unawaited(_load(category, target, key, forceRefresh: true)
+            .catchError((_) => <Map<String, dynamic>>[]));
+      }
       return _childrenCache[key]!;
     }
+    return _load(category, target, key, forceRefresh: forceRefresh);
+  }
+
+  static Future<List<Map<String, dynamic>>> _load(
+    dynamic category,
+    dynamic target,
+    String key, {
+    required bool forceRefresh,
+  }) async {
     final children = await CaseService().fetchCategoryChildren(
       target,
       forceRefresh: forceRefresh,
     );
     _childrenCache[key] = children;
+    _staleKeys.remove(key);
     if (category != null) {
-      _childrenCache[category.toString().trim().toLowerCase()] = children;
+      final nameKey = category.toString().trim().toLowerCase();
+      _childrenCache[nameKey] = children;
+      _staleKeys.remove(nameKey);
     }
     return children;
+  }
+
+  /// Children lists kept from before; refreshed in the background on use.
+  static final Set<String> _staleKeys = {};
+
+  /// Same user, lists getting old: keep them, refresh each one when used.
+  static void markAllStale() {
+    _staleKeys
+      ..clear()
+      ..addAll(_childrenCache.keys);
   }
 
   /// Synchronously get cached children if available.
@@ -111,6 +138,7 @@ class CategoryNavigationHelper {
   /// Clear in-memory children cache.
   static void clearCache() {
     _childrenCache.clear();
+    _staleKeys.clear();
   }
 
   static int? _groupIdOf(Map<String, dynamic> cat) {

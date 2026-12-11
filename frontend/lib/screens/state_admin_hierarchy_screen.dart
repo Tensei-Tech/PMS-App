@@ -8,6 +8,7 @@ import '../constants/app_constants.dart';
 import '../services/api_config.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/keyboard_grid_navigator.dart';
 import '../widgets/officer_details_dialog.dart';
 
 class StateAdminHierarchyScreen extends StatefulWidget {
@@ -32,6 +33,9 @@ class _StateAdminHierarchyScreenState extends State<StateAdminHierarchyScreen>
   List<Map<String, dynamic>> _stations = [];
   String _stationSearchQuery = '';
   final TextEditingController _searchController = TextEditingController();
+  final FocusNode _stationSearchFocus = FocusNode();
+  final ScrollController _stationScroll = ScrollController();
+  final GridKeyboardController _stationKeyboard = GridKeyboardController();
 
   @override
   void initState() {
@@ -44,6 +48,9 @@ class _StateAdminHierarchyScreenState extends State<StateAdminHierarchyScreen>
   void dispose() {
     _tabController.dispose();
     _searchController.dispose();
+    _stationSearchFocus.dispose();
+    _stationScroll.dispose();
+    _stationKeyboard.dispose();
     super.dispose();
   }
 
@@ -659,6 +666,16 @@ class _StateAdminHierarchyScreenState extends State<StateAdminHierarchyScreen>
       return name.contains(query) || dist.contains(query);
     }).toList();
 
+    final cols = isWide ? 2 : 1;
+    _stationKeyboard.updateMetrics(
+      itemCount: filtered.length,
+      crossAxisCount: cols,
+      scrollController: _stationScroll,
+      itemExtent: isWide ? 86 : null,
+      mainAxisSpacing: 10,
+      topPadding: 4,
+    );
+
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 1120),
@@ -698,29 +715,36 @@ class _StateAdminHierarchyScreenState extends State<StateAdminHierarchyScreen>
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: TextField(
-                        controller: _searchController,
-                        textAlignVertical: TextAlignVertical.center,
-                        onChanged: (val) =>
-                            setState(() => _stationSearchQuery = val),
-                        style: GoogleFonts.poppins(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                          color: AppColors.navyDark,
-                        ),
-                        decoration: InputDecoration(
-                          hintText: 'Search police stations or districts...',
-                          hintStyle: GoogleFonts.poppins(
+                      child: Focus(
+                        skipTraversal: true,
+                        canRequestFocus: false,
+                        onKeyEvent: (_, event) =>
+                            _stationKeyboard.handleSearchKeyEvent(event),
+                        child: TextField(
+                          controller: _searchController,
+                          focusNode: _stationSearchFocus,
+                          textAlignVertical: TextAlignVertical.center,
+                          onChanged: (val) =>
+                              setState(() => _stationSearchQuery = val),
+                          style: GoogleFonts.poppins(
                             fontSize: 13,
-                            color: const Color(0xFF94A3B8),
+                            fontWeight: FontWeight.w500,
+                            color: AppColors.navyDark,
                           ),
-                          filled: false,
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          disabledBorder: InputBorder.none,
-                          isDense: true,
-                          contentPadding: EdgeInsets.zero,
+                          decoration: InputDecoration(
+                            hintText: 'Search police stations or districts...',
+                            hintStyle: GoogleFonts.poppins(
+                              fontSize: 13,
+                              color: const Color(0xFF94A3B8),
+                            ),
+                            filled: false,
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            disabledBorder: InputBorder.none,
+                            isDense: true,
+                            contentPadding: EdgeInsets.zero,
+                          ),
                         ),
                       ),
                     ),
@@ -756,28 +780,53 @@ class _StateAdminHierarchyScreenState extends State<StateAdminHierarchyScreen>
                           ? 'No Police Stations found.'
                           : 'No stations match "$_stationSearchQuery".',
                     )
-                  : isWide
-                      ? GridView.builder(
-                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                          gridDelegate:
-                              const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 2,
-                            mainAxisExtent: 86,
-                            mainAxisSpacing: 10,
-                            crossAxisSpacing: 12,
-                          ),
-                          itemCount: filtered.length,
-                          itemBuilder: (context, index) =>
-                              _buildStationCard(filtered[index]),
-                        )
-                      : ListView.builder(
-                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                          itemCount: filtered.length,
-                          itemBuilder: (context, index) => Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: _buildStationCard(filtered[index]),
-                          ),
-                        ),
+                  : Focus(
+                      skipTraversal: true,
+                      canRequestFocus: false,
+                      onKeyEvent: (_, event) => _stationKeyboard.handleKeyEvent(
+                        event,
+                        exitTopFocus: _stationSearchFocus,
+                        allowEntryFromOutside: true,
+                        onActivate: (i) {
+                          if (i >= 0 && i < filtered.length) {
+                            final head =
+                                filtered[i]['head'] as Map<String, dynamic>?;
+                            if (head != null) _showOfficer(head);
+                          }
+                        },
+                      ),
+                      child: isWide
+                          ? GridView.builder(
+                              controller: _stationScroll,
+                              padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                              gridDelegate:
+                                  const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 2,
+                                mainAxisExtent: 86,
+                                mainAxisSpacing: 10,
+                                crossAxisSpacing: 12,
+                              ),
+                              itemCount: filtered.length,
+                              itemBuilder: (context, index) =>
+                                  _buildStationCard(
+                                filtered[index],
+                                focusNode: _stationKeyboard.focusNodeFor(index),
+                              ),
+                            )
+                          : ListView.builder(
+                              controller: _stationScroll,
+                              padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                              itemCount: filtered.length,
+                              itemBuilder: (context, index) => Padding(
+                                padding: const EdgeInsets.only(bottom: 10),
+                                child: _buildStationCard(
+                                  filtered[index],
+                                  focusNode:
+                                      _stationKeyboard.focusNodeFor(index),
+                                ),
+                              ),
+                            ),
+                    ),
             ),
           ],
         ),
@@ -785,7 +834,10 @@ class _StateAdminHierarchyScreenState extends State<StateAdminHierarchyScreen>
     );
   }
 
-  Widget _buildStationCard(Map<String, dynamic> st) {
+  Widget _buildStationCard(
+    Map<String, dynamic> st, {
+    FocusNode? focusNode,
+  }) {
     final name = (st['name'] ?? 'Police Station').toString();
     final dist = (st['district'] ?? '').toString();
     final head = st['head'] as Map<String, dynamic>?;
@@ -795,112 +847,126 @@ class _StateAdminHierarchyScreenState extends State<StateAdminHierarchyScreen>
     final statusBg =
         isAssigned ? const Color(0xFFECFDF5) : const Color(0xFFF1F5F9);
 
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF0F172A).withValues(alpha: 0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(14),
-        child: InkWell(
+    Widget buildCard(bool focused) {
+      return Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
           borderRadius: BorderRadius.circular(14),
-          onTap: head == null ? null : () => _showOfficer(head),
-          hoverColor: head == null ? null : const Color(0xFFF8FAFC),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Row(
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF0F766E).withValues(alpha: 0.10),
-                    borderRadius: BorderRadius.circular(11),
+          border: Border.all(
+            color: focused ? AppColors.navyMid : const Color(0xFFE2E8F0),
+            width: focused ? 1.5 : 1.0,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: focused
+                  ? AppColors.navyMid.withValues(alpha: 0.12)
+                  : const Color(0xFF0F172A).withValues(alpha: 0.04),
+              blurRadius: focused ? 10 : 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(14),
+          child: InkWell(
+            focusNode: focusNode,
+            borderRadius: BorderRadius.circular(14),
+            onTap: head == null ? null : () => _showOfficer(head),
+            hoverColor: head == null ? null : const Color(0xFFF8FAFC),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0F766E).withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                    child: const Icon(
+                      Icons.local_police_rounded,
+                      color: Color(0xFF0F766E),
+                      size: 20,
+                    ),
                   ),
-                  child: const Icon(
-                    Icons.local_police_rounded,
-                    color: Color(0xFF0F766E),
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.poppins(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.navyDark,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.poppins(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.navyDark,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        [
-                          if (dist.isNotEmpty) dist,
-                          if (head != null)
-                            '${head['name']} (${head['designation']})',
-                        ].join(' • '),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.poppins(
-                          fontSize: 11.5,
-                          color: const Color(0xFF64748B),
+                        const SizedBox(height: 2),
+                        Text(
+                          [
+                            if (dist.isNotEmpty) dist,
+                            if (head != null)
+                              '${head['name']} (${head['designation']})',
+                          ].join(' • '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.poppins(
+                            fontSize: 11.5,
+                            color: const Color(0xFF64748B),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: statusBg,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 6,
-                        height: 6,
-                        decoration: BoxDecoration(
-                          color: statusColor,
-                          shape: BoxShape.circle,
+                  const SizedBox(width: 8),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: statusBg,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 6,
+                          height: 6,
+                          decoration: BoxDecoration(
+                            color: statusColor,
+                            shape: BoxShape.circle,
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        isAssigned ? 'Assigned' : 'Unassigned',
-                        style: GoogleFonts.poppins(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w600,
-                          color: statusColor,
+                        const SizedBox(width: 5),
+                        Text(
+                          isAssigned ? 'Assigned' : 'Unassigned',
+                          style: GoogleFonts.poppins(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w600,
+                            color: statusColor,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
-      ),
+      );
+    }
+
+    if (focusNode == null) return buildCard(false);
+    return ListenableBuilder(
+      listenable: focusNode,
+      builder: (_, __) => buildCard(focusNode.hasFocus),
     );
   }
 

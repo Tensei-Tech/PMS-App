@@ -17,11 +17,13 @@ import 'module_hub_screen_app_bar.dart';
 class PdfDocumentViewScreen extends StatefulWidget {
   final Uint8List pdfBytes;
   final String moduleName;
+  final VoidCallback? onEdit;
 
   const PdfDocumentViewScreen({
     super.key,
     required this.pdfBytes,
     required this.moduleName,
+    this.onEdit,
   });
 
   /// Opens the view page for [pdfBytes] under the module's name.
@@ -29,11 +31,16 @@ class PdfDocumentViewScreen extends StatefulWidget {
     BuildContext context, {
     required Uint8List pdfBytes,
     required String moduleName,
+    VoidCallback? onEdit,
   }) {
     return Navigator.push(
       context,
       AppTheme.fadeSlideRoute(
-        page: PdfDocumentViewScreen(pdfBytes: pdfBytes, moduleName: moduleName),
+        page: PdfDocumentViewScreen(
+          pdfBytes: pdfBytes,
+          moduleName: moduleName,
+          onEdit: onEdit,
+        ),
       ),
     );
   }
@@ -164,32 +171,72 @@ class _PdfDocumentViewScreenState extends State<PdfDocumentViewScreen>
       appBar: ModuleHubScreenAppBar(
         title: '${TranslationHelper.translate(context, 'View')} $name',
         subtitle: name,
-        actionWidget: MouseRegion(
-          cursor: SystemMouseCursors.click,
-          child: ElevatedButton.icon(
-            onPressed: _downloadPdf,
-            icon: const Icon(
-              Icons.download_rounded,
-              color: Colors.white,
-              size: 16,
-            ),
-            label: Text(
-              'PDF',
-              style: GoogleFonts.poppins(
-                fontWeight: FontWeight.w600,
-                fontSize: 12.5,
-                color: Colors.white,
+        actionWidget: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (widget.onEdit != null) ...[
+              MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    final edit = widget.onEdit!;
+                    Navigator.pop(context);
+                    edit();
+                  },
+                  icon: const Icon(
+                    Icons.edit_outlined,
+                    color: AppColors.navyMid,
+                    size: 15,
+                  ),
+                  label: Text(
+                    TranslationHelper.translate(context, 'Edit'),
+                    style: GoogleFonts.poppins(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 12.5,
+                      color: AppColors.navyMid,
+                    ),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: AppColors.navyMid),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+            ],
+            MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: ElevatedButton.icon(
+                onPressed: _downloadPdf,
+                icon: const Icon(
+                  Icons.download_rounded,
+                  color: Colors.white,
+                  size: 16,
+                ),
+                label: Text(
+                  'PDF',
+                  style: GoogleFonts.poppins(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 12.5,
+                    color: Colors.white,
+                  ),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.navyMid,
+                  elevation: 0,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
               ),
             ),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.navyMid,
-              elevation: 0,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
-          ),
+          ],
         ),
       ),
       body: LayoutBuilder(

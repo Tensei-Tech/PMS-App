@@ -216,8 +216,8 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
       body: SingleChildScrollView(
         physics: const BouncingScrollPhysics(),
         padding: EdgeInsets.symmetric(
-          horizontal: isWide ? 24 : 14,
-          vertical: isWide ? 22 : 14,
+          horizontal: isWide ? 24 : 12,
+          vertical: isWide ? 22 : 10,
         ),
         child: Center(
           child: ConstrainedBox(
@@ -226,7 +226,7 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _buildHeroHeaderBanner(isWide: isWide),
-                const SizedBox(height: 20),
+                SizedBox(height: isWide ? 20 : 10),
                 if (isWide)
                   IntrinsicHeight(
                     child: Row(
@@ -234,20 +234,22 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
                       children: [
                         Expanded(
                           flex: 3,
-                          child: _buildChangePasswordSection(auth),
+                          child:
+                              _buildChangePasswordSection(auth, isWide: true),
                         ),
                         const SizedBox(width: 16),
                         Expanded(
                           flex: 2,
-                          child: _buildSecurityOverviewSection(auth),
+                          child:
+                              _buildSecurityOverviewSection(auth, isWide: true),
                         ),
                       ],
                     ),
                   )
                 else ...[
-                  _buildChangePasswordSection(auth),
-                  const SizedBox(height: 18),
-                  _buildSecurityOverviewSection(auth),
+                  _buildChangePasswordSection(auth, isWide: false),
+                  const SizedBox(height: 10),
+                  _buildSecurityOverviewSection(auth, isWide: false),
                 ],
               ],
             ),
@@ -260,8 +262,8 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
   Widget _buildHeroHeaderBanner({required bool isWide}) {
     return Container(
       padding: EdgeInsets.symmetric(
-        horizontal: isWide ? 20 : 14,
-        vertical: isWide ? 18 : 14,
+        horizontal: isWide ? 20 : 12,
+        vertical: isWide ? 18 : 10,
       ),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
@@ -281,23 +283,23 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
       child: Row(
         children: [
           Container(
-            width: 44,
-            height: 44,
+            width: isWide ? 44 : 36,
+            height: isWide ? 44 : 36,
             decoration: BoxDecoration(
               color: AppColors.goldPrimary.withValues(alpha: 0.18),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(isWide ? 12 : 10),
               border: Border.all(
                 color: AppColors.goldPrimary.withValues(alpha: 0.4),
                 width: 1.2,
               ),
             ),
-            child: const Icon(
+            child: Icon(
               Icons.security_rounded,
               color: AppColors.goldLight,
-              size: 22,
+              size: isWide ? 22 : 18,
             ),
           ),
-          const SizedBox(width: 14),
+          SizedBox(width: isWide ? 14 : 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -305,18 +307,18 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
                 Text(
                   'Account Security & Credentials',
                   style: GoogleFonts.poppins(
-                    fontSize: isWide ? 15.5 : 13.5,
+                    fontSize: isWide ? 15.5 : 13,
                     fontWeight: FontWeight.w700,
                     color: Colors.white,
                   ),
                 ),
-                const SizedBox(height: 2),
+                SizedBox(height: isWide ? 2 : 1),
                 Text(
                   'Manage your password and biometric authentication settings',
                   style: GoogleFonts.poppins(
-                    fontSize: 12,
+                    fontSize: isWide ? 12 : 11,
                     color: Colors.white.withValues(alpha: 0.85),
-                    height: 1.35,
+                    height: 1.25,
                   ),
                 ),
               ],
@@ -327,17 +329,25 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
     );
   }
 
-  Widget _buildChangePasswordSection(AuthProvider auth) {
+  Widget _buildChangePasswordSection(AuthProvider auth,
+      {required bool isWide}) {
+    final dividerPad = EdgeInsets.symmetric(vertical: isWide ? 14 : 8);
+    final fieldGap = SizedBox(height: isWide ? AppSpacing.md : 8);
+
     return Container(
       decoration: _cardDecoration(),
-      padding: const EdgeInsets.all(20),
+      padding: EdgeInsets.all(isWide ? 20 : 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildSectionTitle('Change Password', Icons.lock_reset_rounded),
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 14),
-            child: Divider(height: 1, color: Color(0xFFF1F5F9)),
+          _buildSectionTitle(
+            'Change Password',
+            Icons.lock_reset_rounded,
+            isWide: isWide,
+          ),
+          Padding(
+            padding: dividerPad,
+            child: const Divider(height: 1, color: Color(0xFFF1F5F9)),
           ),
           _buildPasswordInputField(
             label: 'CURRENT PASSWORD',
@@ -347,8 +357,9 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
             onToggleVisibility: () =>
                 setState(() => _showOldPassword = !_showOldPassword),
             disableAutofill: true,
+            compact: !isWide,
           ),
-          const SizedBox(height: AppSpacing.md),
+          fieldGap,
           _buildPasswordInputField(
             label: 'NEW PASSWORD',
             hintText: 'Minimum 6 characters',
@@ -356,8 +367,9 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
             isObscured: !_showNewPassword,
             onToggleVisibility: () =>
                 setState(() => _showNewPassword = !_showNewPassword),
+            compact: !isWide,
           ),
-          const SizedBox(height: AppSpacing.md),
+          fieldGap,
           _buildPasswordInputField(
             label: 'CONFIRM NEW PASSWORD',
             hintText: 'Re-enter new password',
@@ -366,8 +378,9 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
             onToggleVisibility: () => setState(
               () => _showConfirmPassword = !_showConfirmPassword,
             ),
+            compact: !isWide,
           ),
-          const SizedBox(height: AppSpacing.lg),
+          SizedBox(height: isWide ? AppSpacing.lg : 12),
           SizedBox(
             width: double.infinity,
             child: ElevatedButton.icon(
@@ -382,9 +395,9 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
                         color: Colors.white,
                       ),
                     )
-                  : const Icon(
+                  : Icon(
                       Icons.check_circle_outline_rounded,
-                      size: 20,
+                      size: isWide ? 20 : 18,
                     ),
               label: Text(
                 _isChangingPassword
@@ -392,13 +405,13 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
                     : 'Update Password',
                 style: GoogleFonts.poppins(
                   fontWeight: FontWeight.w700,
-                  fontSize: 15,
+                  fontSize: isWide ? 15 : 13.5,
                 ),
               ),
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.navyMid,
                 foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 14),
+                padding: EdgeInsets.symmetric(vertical: isWide ? 14 : 10),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(AppRadius.md),
                 ),
@@ -418,6 +431,7 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
     required bool isObscured,
     required VoidCallback onToggleVisibility,
     bool disableAutofill = false,
+    bool compact = false,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -425,13 +439,13 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
         Text(
           label,
           style: GoogleFonts.poppins(
-            fontSize: 11,
+            fontSize: compact ? 10 : 11,
             fontWeight: FontWeight.w600,
             color: AppColors.lightSubText,
             letterSpacing: 0.6,
           ),
         ),
-        const SizedBox(height: 6),
+        SizedBox(height: compact ? 3 : 6),
         TextField(
           controller: controller,
           obscureText: isObscured,
@@ -442,35 +456,46 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
               disableAutofill ? null : const [AutofillHints.newPassword],
           style: GoogleFonts.poppins(
             color: AppColors.navyDark,
-            fontSize: 14,
+            fontSize: compact ? 13 : 14,
             fontWeight: FontWeight.w500,
           ),
           decoration: InputDecoration(
+            isDense: compact,
             hintText: hintText,
             hintStyle: GoogleFonts.poppins(
               color: Colors.grey.shade400,
-              fontSize: 13,
+              fontSize: compact ? 12 : 13,
             ),
-            prefixIcon: const Icon(
+            prefixIcon: Icon(
               Icons.lock_outline_rounded,
               color: AppColors.navyMid,
-              size: 20,
+              size: compact ? 18 : 20,
             ),
+            prefixIconConstraints: compact
+                ? const BoxConstraints(minWidth: 38, minHeight: 36)
+                : null,
             suffixIcon: IconButton(
+              padding: compact ? EdgeInsets.zero : null,
+              constraints: compact
+                  ? const BoxConstraints(minWidth: 38, minHeight: 36)
+                  : null,
               icon: Icon(
                 isObscured
                     ? Icons.visibility_off_outlined
                     : Icons.visibility_outlined,
                 color: AppColors.lightSubText,
-                size: 20,
+                size: compact ? 18 : 20,
               ),
               onPressed: onToggleVisibility,
             ),
+            suffixIconConstraints: compact
+                ? const BoxConstraints(minWidth: 38, minHeight: 36)
+                : null,
             filled: true,
             fillColor: const Color(0xFFF8FAFC),
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: 12,
+            contentPadding: EdgeInsets.symmetric(
+              horizontal: compact ? 12 : 14,
+              vertical: compact ? 9 : 12,
             ),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
@@ -491,44 +516,52 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
     );
   }
 
-  Widget _buildSecurityOverviewSection(AuthProvider auth) {
+  Widget _buildSecurityOverviewSection(
+    AuthProvider auth, {
+    required bool isWide,
+  }) {
     final officerName =
         auth.fullName.isNotEmpty ? auth.fullName : 'Logged-in Officer';
     final roleLine = [
       if (auth.designation.isNotEmpty) auth.designation,
       if (auth.stationName.isNotEmpty) auth.stationName,
     ].join(' • ');
+    final iconBox = isWide ? 36.0 : 30.0;
+    final iconSize = isWide ? 19.0 : 16.0;
+    final gap = isWide ? 14.0 : 10.0;
+    final dividerPad = EdgeInsets.symmetric(vertical: isWide ? 14 : 8);
 
     final card = Container(
       decoration: _cardDecoration(),
-      padding: const EdgeInsets.all(20),
+      padding: EdgeInsets.all(isWide ? 20 : 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _buildSectionTitle(
             'Security & Biometrics',
             Icons.fingerprint_rounded,
+            isWide: isWide,
           ),
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 14),
-            child: Divider(height: 1, color: Color(0xFFF1F5F9)),
+          Padding(
+            padding: dividerPad,
+            child: const Divider(height: 1, color: Color(0xFFF1F5F9)),
           ),
           Row(
             children: [
               Container(
-                width: 36,
-                height: 36,
+                width: iconBox,
+                height: iconBox,
                 decoration: BoxDecoration(
                   color: const Color(0xFFEEF2FF),
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(isWide ? 10 : 8),
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.verified_user_outlined,
                   color: AppColors.navyMid,
-                  size: 19,
+                  size: iconSize,
                 ),
               ),
-              const SizedBox(width: 14),
+              SizedBox(width: gap),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -538,7 +571,7 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: GoogleFonts.poppins(
-                        fontSize: 13.5,
+                        fontSize: isWide ? 13.5 : 12.5,
                         fontWeight: FontWeight.w600,
                         color: AppColors.navyDark,
                       ),
@@ -549,7 +582,7 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: GoogleFonts.poppins(
-                          fontSize: 11.5,
+                          fontSize: isWide ? 11.5 : 10.5,
                           color: const Color(0xFF64748B),
                         ),
                       ),
@@ -558,9 +591,9 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
               ),
             ],
           ),
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 14),
-            child: Divider(height: 1, color: Color(0xFFF1F5F9)),
+          Padding(
+            padding: dividerPad,
+            child: const Divider(height: 1, color: Color(0xFFF1F5F9)),
           ),
           Consumer<SettingsProvider>(
             builder: (context, settings, _) {
@@ -574,27 +607,28 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
                       : () => _toggleBiometric(!isEnabled, settings),
                   borderRadius: BorderRadius.circular(10),
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    padding: EdgeInsets.symmetric(vertical: isWide ? 4 : 0),
                     child: Row(
                       children: [
                         Container(
-                          width: 36,
-                          height: 36,
+                          width: iconBox,
+                          height: iconBox,
                           decoration: BoxDecoration(
                             color: isEnabled
                                 ? const Color(0xFFECFDF5)
                                 : const Color(0xFFEEF2FF),
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius:
+                                BorderRadius.circular(isWide ? 10 : 8),
                           ),
                           child: Icon(
                             Icons.fingerprint_rounded,
                             color: isEnabled
                                 ? const Color(0xFF15803D)
                                 : AppColors.navyMid,
-                            size: 19,
+                            size: iconSize,
                           ),
                         ),
-                        const SizedBox(width: 14),
+                        SizedBox(width: gap),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -602,7 +636,7 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
                               Text(
                                 'Fingerprint Login',
                                 style: GoogleFonts.poppins(
-                                  fontSize: 13,
+                                  fontSize: isWide ? 13 : 12.5,
                                   fontWeight: FontWeight.w600,
                                   color: AppColors.navyDark,
                                 ),
@@ -612,7 +646,7 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
                                     ? 'Active for instant unlock'
                                     : 'Use device biometrics',
                                 style: GoogleFonts.poppins(
-                                  fontSize: 11,
+                                  fontSize: isWide ? 11 : 10.5,
                                   color: isEnabled
                                       ? const Color(0xFF15803D)
                                       : const Color(0xFF64748B),
@@ -624,6 +658,8 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
                         Switch.adaptive(
                           value: isEnabled,
                           activeTrackColor: const Color(0xFF16A34A),
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
                           onChanged: _isProcessingBiometric
                               ? null
                               : (val) => _toggleBiometric(val, settings),
@@ -635,25 +671,28 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
               );
             },
           ),
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 14),
-            child: Divider(height: 1, color: Color(0xFFF1F5F9)),
+          Padding(
+            padding: dividerPad,
+            child: const Divider(height: 1, color: Color(0xFFF1F5F9)),
           ),
           Text(
             'PASSWORD GUIDELINES',
             style: GoogleFonts.poppins(
-              fontSize: 10.5,
+              fontSize: isWide ? 10.5 : 10,
               fontWeight: FontWeight.w600,
               color: const Color(0xFF64748B),
               letterSpacing: 0.7,
             ),
           ),
-          const SizedBox(height: 8),
-          _guidelineRow('Use at least 6 characters'),
-          const SizedBox(height: 6),
-          _guidelineRow('Avoid reusing previous passwords'),
-          const SizedBox(height: 6),
-          _guidelineRow('Keep station credentials confidential'),
+          SizedBox(height: isWide ? 8 : 5),
+          _guidelineRow('Use at least 6 characters', isWide: isWide),
+          SizedBox(height: isWide ? 6 : 3),
+          _guidelineRow('Avoid reusing previous passwords', isWide: isWide),
+          SizedBox(height: isWide ? 6 : 3),
+          _guidelineRow(
+            'Keep station credentials confidential',
+            isWide: isWide,
+          ),
         ],
       ),
     );
@@ -661,25 +700,25 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
     return card;
   }
 
-  Widget _guidelineRow(String text) {
+  Widget _guidelineRow(String text, {required bool isWide}) {
     return Row(
       children: [
-        const SizedBox(
-          width: 36,
+        SizedBox(
+          width: isWide ? 36 : 30,
           child: Center(
             child: Icon(
               Icons.check_circle_outline_rounded,
-              size: 15,
+              size: isWide ? 15 : 14,
               color: AppColors.navyMid,
             ),
           ),
         ),
-        const SizedBox(width: 14),
+        SizedBox(width: isWide ? 14 : 10),
         Expanded(
           child: Text(
             text,
             style: GoogleFonts.poppins(
-              fontSize: 12,
+              fontSize: isWide ? 12 : 11,
               color: const Color(0xFF475569),
             ),
           ),
@@ -688,24 +727,28 @@ class _LoginSecurityScreenState extends State<LoginSecurityScreen> {
     );
   }
 
-  Widget _buildSectionTitle(String title, IconData icon) {
+  Widget _buildSectionTitle(
+    String title,
+    IconData icon, {
+    required bool isWide,
+  }) {
     return Row(
       children: [
         Container(
-          width: 36,
-          height: 36,
+          width: isWide ? 36 : 30,
+          height: isWide ? 36 : 30,
           decoration: BoxDecoration(
             color: AppColors.navyMid.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(isWide ? 10 : 8),
           ),
-          child: Icon(icon, size: 19, color: AppColors.navyMid),
+          child: Icon(icon, size: isWide ? 19 : 16, color: AppColors.navyMid),
         ),
-        const SizedBox(width: 14),
+        SizedBox(width: isWide ? 14 : 10),
         Expanded(
           child: Text(
             title,
             style: GoogleFonts.poppins(
-              fontSize: 16,
+              fontSize: isWide ? 16 : 14.5,
               fontWeight: FontWeight.w700,
               color: AppColors.navyDark,
               letterSpacing: 0.2,

@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:khakhi_diary/theme/app_theme.dart';
 import 'package:khakhi_diary/utils/translation_helper.dart';
+import 'package:khakhi_diary/widgets/keyboard_grid_navigator.dart';
 
 /// Available date selection modes for the modern date filter.
 enum ModernDateFilterMode {
@@ -358,6 +359,13 @@ class _ModernCalendarPopoverCardState
   DateTime? _rangeEnd;
   bool _isSelectingSecondDate = false;
   late Set<DateTime> _activeDates;
+  final GridKeyboardController _dayKeyboard = GridKeyboardController();
+
+  @override
+  void dispose() {
+    _dayKeyboard.dispose();
+    super.dispose();
+  }
 
   static Set<DateTime> _normalizeDates(Set<DateTime>? dates) {
     if (dates == null || dates.isEmpty) return const {};
@@ -850,6 +858,7 @@ class _ModernCalendarPopoverCardState
     final totalCells = ((leadingDays + daysInMonth + 6) ~/ 7) * 7;
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
+    int enabledDays = 0;
 
     final dayWidgets = <Widget>[];
 
@@ -876,6 +885,7 @@ class _ModernCalendarPopoverCardState
             cellDate.month == today.month &&
             cellDate.day == today.day;
         final isFuture = cellDate.isAfter(today);
+        if (!isFuture) enabledDays = d;
 
         dayWidgets.add(_buildDayCell(cellDate, isToday, isFuture));
       } else {
@@ -895,14 +905,30 @@ class _ModernCalendarPopoverCardState
       }
     }
 
-    return GridView.count(
-      crossAxisCount: 7,
-      childAspectRatio: 1.05,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      mainAxisSpacing: 3,
-      crossAxisSpacing: 0,
-      children: dayWidgets,
+    _dayKeyboard.updateMetrics(itemCount: enabledDays, crossAxisCount: 7);
+
+    return Focus(
+      skipTraversal: true,
+      canRequestFocus: false,
+      onKeyEvent: (_, event) => _dayKeyboard.handleKeyEvent(
+        event,
+        allowEntryFromOutside: true,
+        onActivate: (i) {
+          final targetDate = DateTime(_viewMonth.year, _viewMonth.month, i + 1);
+          if (!targetDate.isAfter(today)) {
+            _onDayTapped(targetDate);
+          }
+        },
+      ),
+      child: GridView.count(
+        crossAxisCount: 7,
+        childAspectRatio: 1.05,
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        mainAxisSpacing: 3,
+        crossAxisSpacing: 0,
+        children: dayWidgets,
+      ),
     );
   }
 
@@ -1001,48 +1027,67 @@ class _ModernCalendarPopoverCardState
     final hasCases = _activeDates.contains(date);
     final isStrongSelected =
         isSingleSelected || isSelectedStart || isSelectedEnd;
+    final dayFocusNode = _dayKeyboard.focusNodeFor(date.day - 1);
 
-    return InkWell(
-      onTap: () => _onDayTapped(date),
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        alignment: Alignment.center,
-        decoration: containerDec,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              '${date.day}',
-              style: GoogleFonts.poppins(
-                fontSize: 12,
-                height: 1.05,
-                fontWeight: fontWeight,
-                color: textColor,
-              ),
+    return ListenableBuilder(
+      listenable: dayFocusNode,
+      builder: (_, __) {
+        final focused = dayFocusNode.hasFocus;
+        final effectiveDec = focused
+            ? (containerDec ?? const BoxDecoration()).copyWith(
+                borderRadius:
+                    containerDec?.borderRadius ?? BorderRadius.circular(8),
+                border: Border.all(
+                  color: isStrongSelected ? Colors.white : AppColors.navyMid,
+                  width: 1.5,
+                ),
+              )
+            : containerDec;
+
+        return InkWell(
+          focusNode: dayFocusNode,
+          onTap: () => _onDayTapped(date),
+          borderRadius: BorderRadius.circular(8),
+          child: Container(
+            alignment: Alignment.center,
+            decoration: effectiveDec,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  '${date.day}',
+                  style: GoogleFonts.poppins(
+                    fontSize: 12,
+                    height: 1.05,
+                    fontWeight: fontWeight,
+                    color: textColor,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                SizedBox(
+                  height: 5,
+                  child: hasCases
+                      ? Center(
+                          child: Container(
+                            key: const Key('date-case-dot'),
+                            width: 5,
+                            height: 5,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: isStrongSelected
+                                  ? Colors.white
+                                  : const Color(0xFF1976D2),
+                            ),
+                          ),
+                        )
+                      : null,
+                ),
+              ],
             ),
-            const SizedBox(height: 3),
-            SizedBox(
-              height: 5,
-              child: hasCases
-                  ? Center(
-                      child: Container(
-                        key: const Key('date-case-dot'),
-                        width: 5,
-                        height: 5,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: isStrongSelected
-                              ? Colors.white
-                              : const Color(0xFF1976D2),
-                        ),
-                      ),
-                    )
-                  : null,
-            ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 

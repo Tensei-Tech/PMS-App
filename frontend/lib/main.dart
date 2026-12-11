@@ -40,6 +40,7 @@ import 'screens/app_settings_screen.dart';
 import 'screens/classification_list_screen.dart';
 import 'screens/standalone_selection_screen.dart';
 import 'services/api_config.dart';
+import 'services/app_preloader.dart';
 import 'services/backend_case_service.dart';
 import 'widgets/app_update_gate.dart';
 import 'widgets/connectivity_banner.dart';
@@ -232,6 +233,7 @@ class _PoliceMgmtAppState extends State<PoliceMgmtApp>
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsProvider>();
     final auth = context.watch<AuthProvider>();
+    _preloadDashboardData(auth);
 
     return MaterialApp(
       title: 'Police Management System',
@@ -328,6 +330,21 @@ class _PoliceMgmtAppState extends State<PoliceMgmtApp>
           ),
         );
       },
+    );
+  }
+
+  /// Signed in (at app start, while the splash plays, or right after login):
+  /// load the dashboard's data now, so it is there when the dashboard opens.
+  void _preloadDashboardData(AuthProvider auth) {
+    if (!auth.isInitialized || !auth.isSessionActive || auth.uid.isEmpty) {
+      return;
+    }
+    AppPreloader.start(
+      PreloadTarget(
+        uid: auth.uid,
+        stateCode: auth.stateCode,
+        station: auth.activeStation,
+      ),
     );
   }
 
