@@ -140,7 +140,17 @@ class MuddemalBackendTests(TestCase):
         super().tearDown()
 
     def ensure_seed_data(self):
-        # 1. Configs
+        # 1. Configs. connected_modules as the real database (and CI) has it,
+        # so module lookups behave here as there
+        MuddemalConfig.objects.get_or_create(
+            config_key='connected_modules',
+            defaults={'config_value': [
+                {'code': code, 'display_name': name, 'is_active': True} for code, name in [
+                    ('all', 'All PMS Modules'), ('crime', 'Crime (Form I to V)'), ('prohibition', 'Prohibition'),
+                    ('gambling', 'Gambling'), ('ndps', 'NDPS (Narcotics)'), ('theft', 'Theft / Burglary'),
+                    ('two_four_wheeler', 'Two / Four Wheeler'), ('weapons', 'Arms Act / Weapons'),
+                    ('form_6', 'Form VI (Special Acts)'), ('manual', 'Direct Muddemal Entry')]]}
+        )
         MuddemalConfig.objects.get_or_create(
             config_key='fsl_alert_thresholds',
             defaults={'config_value': {'threshold_1_days': 7, 'threshold_2_days': 15, 'threshold_3_days': 30}}
@@ -1152,6 +1162,8 @@ class MuddemalBackendTests(TestCase):
         self.assertEqual(self.client.patch(url, {'property_status': 'Lost'}, format='json').status_code, 400)
         MuddemalConfig.objects.update_or_create(config_key='source_modules', defaults={'config_value': {
             'rules': [{'code': 'mines', 'display': 'Mines Act', 'words': ['sand']}]}})
+        # A module key connected_modules does not list (it is checked first)
+        self.case.module_key = 'mines_act'
         self.case.sub_category = 'Sand mining'
         self.assertEqual(resolve_source_module_info(self.case), ('mines', 'Mines Act'))
 
