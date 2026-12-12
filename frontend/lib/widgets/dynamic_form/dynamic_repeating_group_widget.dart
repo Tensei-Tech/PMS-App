@@ -7,6 +7,7 @@ import '../../services/dynamic_options_service.dart';
 import '../../theme/app_theme.dart';
 import 'dynamic_control_factory.dart';
 import 'dynamic_field_model.dart';
+import 'victim_abc_name_field.dart';
 
 /// Renders repeating group rows dynamically driven by child fields where
 /// [DynamicFieldDef.parentFieldKey] == [fieldDef.fieldKey].
@@ -82,6 +83,11 @@ class _DynamicRepeatingGroupWidgetState
   final Set<String> _foldedTypes = {};
   int? _openItem;
   final GlobalKey _openItemKey = GlobalKey();
+
+  // field_config fold_on_add (POCSO / CAW victims): the one person card that
+  // is open; the others show a one-line summary. Null: none open (one card
+  // alone is always open).
+  int? _openCard;
 
   // With the filled Add button (Cheating: Victims) the user may delete the
   // last card; it then stays deleted instead of a blank one coming back
@@ -167,8 +173,15 @@ class _DynamicRepeatingGroupWidgetState
 
   /// The form values with this row's answers on top, so a row control that
   /// follows another column (e.g. Section after the row's Act) reads the row.
-  Map<String, dynamic> _rowScoped(Map<String, dynamic> row) =>
-      {...?widget.formValues, ...row};
+  Map<String, dynamic> _rowScoped(Map<String, dynamic> row) => {
+        ...?widget.formValues,
+        ...row,
+        // The list's other rows (the victim name picker keeps names unique)
+        siblingRowsKey: [
+          for (final r in _rows)
+            if (!identical(r, row)) r,
+        ],
+      };
 
   /// A group limited to one row always shows that row, with no Add / Remove
   bool get _isSingleRow => widget.maxItems == 1;
@@ -181,10 +194,13 @@ class _DynamicRepeatingGroupWidgetState
     if (initialValues != null) {
       newRow.addAll(initialValues);
     }
+    _fillNextVictimName(newRow);
     _fillSwitchDefault(newRow);
     setState(() {
       _rows.add(newRow);
       _openItem = _rows.length - 1;
+      // A new victim opens; the ones before it fold
+      _openCard = _rows.length - 1;
       final t = _typeFieldKey;
       if (t != null) _foldedTypes.remove(newRow[t]?.toString().trim() ?? '');
     });
@@ -198,12 +214,31 @@ class _DynamicRepeatingGroupWidgetState
     });
   }
 
+  /// A new victim card starts with the next free "ABC <n>" name (its title
+  /// field is a victim name picker); the officer can change it.
+  void _fillNextVictimName(Map<String, dynamic> row) {
+    final k = _titleKey;
+    if (k == null || (row[k]?.toString().trim() ?? '').isNotEmpty) return;
+    final f = widget.childFields.where((c) => c.fieldKey == k).firstOrNull;
+    if (f == null || !isVictimAbcSource(f.optionsSource)) return;
+    final used = {for (final r in _rows) abcVictimName(r[k]?.toString())};
+    var n = 1;
+    while (used.contains('ABC $n')) {
+      n++;
+    }
+    row[k] = 'ABC $n';
+  }
+
   void _removeRow(int index) {
     if (index >= 0 && index < _rows.length) {
       setState(() {
         _rows.removeAt(index);
         _clearedByUser = _rows.isEmpty;
         _openItem = null;
+        final open = _openCard;
+        if (open != null) {
+          _openCard = open == index ? null : (open > index ? open - 1 : open);
+        }
         for (final c in _rowControllers.values) {
           c.dispose();
         }
@@ -1181,6 +1216,61 @@ class _DynamicRepeatingGroupWidgetState
       !widget.readOnly &&
       (widget.maxItems == null || _rows.length < widget.maxItems!);
 
+  /// field_config fold_on_add: one card open at a time, a new card opens and
+  /// the others fold; Add sits under the cards, on the right
+  bool get _foldOnAdd =>
+      widget.fieldDef.fieldConfig?['fold_on_add'] == true && !widget.partOnly;
+
+  bool _isCardOpen(int index) =>
+      !_foldOnAdd || _rows.length == 1 || _openCard == index;
+
+  /// The child whose value names the card (field_config title_field)
+  String? get _titleKey {
+    if (widget.titleFieldKey != null) return widget.titleFieldKey;
+    final k = widget.fieldDef.fieldConfig?['title_field']?.toString().trim();
+    return (k == null || k.isEmpty) ? null : k;
+  }
+
+  /// A folded card's summary: its first few short answers ("24 · Female")
+  String _cardSummary(Map<String, dynamic> row, List<DynamicFieldDef> shown) {
+    final parts = <String>[];
+    for (final c in shown) {
+      if (c.fieldKey == _titleKey || c.fieldType == 'checkbox') continue;
+      final v = row[c.fieldKey]?.toString().trim() ?? '';
+      if (v.isEmpty || v.length > 24) continue;
+      parts.add(v);
+      if (parts.length == 3) break;
+    }
+    return parts.isEmpty ? 'Not filled yet' : parts.join(' · ');
+  }
+
+  /// Blue "+ Add victim" under the cards, on the right (fold_on_add)
+  Widget _foldAddButton() {
+    final label =
+        widget.fieldDef.fieldConfig?['add_label']?.toString().trim() ?? '';
+    return Align(
+      alignment: Alignment.centerRight,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: FilledButton.icon(
+          key: const ValueKey('cards_add_bottom'),
+          onPressed: () => _addRow(),
+          style: FilledButton.styleFrom(
+            backgroundColor: AppColors.navyAccent,
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          ),
+          icon: const Icon(Icons.add, size: 18),
+          label: Text(label.isEmpty ? 'Add ${_singular.toLowerCase()}' : label,
+              style: GoogleFonts.poppins(
+                  fontSize: 13, fontWeight: FontWeight.w600)),
+        ),
+      ),
+    );
+  }
+
   Widget _buildPersonCards() {
     // No heading of its own (the tab names the list); Add is in the last
     // card's heading
@@ -1204,6 +1294,7 @@ class _DynamicRepeatingGroupWidgetState
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (var i = 0; i < _rows.length; i++) _personCard(i),
+        if (_foldOnAdd && _cardsCanAdd) _foldAddButton(),
       ],
     );
   }
@@ -1258,10 +1349,15 @@ class _DynamicRepeatingGroupWidgetState
         .toList();
     final canRemove = !widget.readOnly && !_isSingleRow && !widget.partOnly;
     // partOnly: "Deceased Person · Ramesh Patil", so each card is known
-    final named = widget.titleFieldKey == null
-        ? ''
-        : row[widget.titleFieldKey]?.toString().trim() ?? '';
-    final title = named.isEmpty ? _singular : '$_singular · $named';
+    final titleKey = _titleKey;
+    final named =
+        titleKey == null ? '' : row[titleKey]?.toString().trim() ?? '';
+    final open = _isCardOpen(index);
+    // Fold mode: the card is named by its victim ("ABC 2")
+    final title = named.isEmpty
+        ? _singular
+        : (_foldOnAdd ? named : '$_singular · $named');
+    final summary = _foldOnAdd && !open ? _cardSummary(row, visible) : '';
 
     final header = IntrinsicHeight(
       child: Row(
@@ -1305,12 +1401,24 @@ class _DynamicRepeatingGroupWidgetState
                     const SizedBox(width: 12),
                     _headerTick(index, row),
                   ],
-                  if (hasHeaderExtra) const Spacer(),
-                  if (index == _rows.length - 1 && _cardsCanAdd) ...[
+                  if (summary.isNotEmpty) ...[
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(summary,
+                          key: ValueKey('card_summary_$index'),
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.poppins(
+                              fontSize: 12, color: AppColors.lightSubText)),
+                    ),
+                  ] else if (hasHeaderExtra || _foldOnAdd)
+                    const Spacer(),
+                  if (index == _rows.length - 1 &&
+                      _cardsCanAdd &&
+                      !_foldOnAdd) ...[
                     _cardsAddButton(),
                     const SizedBox(width: 4),
                   ],
-                  if (canRemove)
+                  if (canRemove && (!_foldOnAdd || _rows.length > 1))
                     Tooltip(
                       message: 'Remove',
                       child: InkWell(
@@ -1326,6 +1434,16 @@ class _DynamicRepeatingGroupWidgetState
                         ),
                       ),
                     ),
+                  if (_foldOnAdd && _rows.length > 1)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 2, right: 4),
+                      child: Icon(
+                          open
+                              ? Icons.keyboard_arrow_up_rounded
+                              : Icons.keyboard_arrow_down_rounded,
+                          size: 20,
+                          color: AppColors.navyMid),
+                    ),
                 ],
               ),
             ),
@@ -1333,6 +1451,15 @@ class _DynamicRepeatingGroupWidgetState
         ],
       ),
     );
+    // Fold mode: tapping the heading opens this card and folds the others
+    // (tapping the open one folds it)
+    final headerTap = _foldOnAdd && _rows.length > 1
+        ? InkWell(
+            key: ValueKey('card_toggle_$index'),
+            onTap: () => setState(() => _openCard = open ? null : index),
+            child: header,
+          )
+        : header;
 
     return Container(
       key: ValueKey('card_$index'),
@@ -1346,113 +1473,116 @@ class _DynamicRepeatingGroupWidgetState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          header,
-          const Divider(height: 1, thickness: 1, color: AppColors.lightBorder),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-            child: LayoutBuilder(builder: (context, constraints) {
-              const gap = 12.0;
-              final w = constraints.maxWidth;
-              final cols = w >= 640 ? _cardColumns! : 2;
-              final colW = (w - gap * (cols - 1)) / cols;
-              final widths = <double>[];
-              final cells = <Widget?>[];
-              final ticks = <DynamicFieldDef?>[];
-              for (final c in visible) {
-                // field_config heading: a heading line above the field, so
-                // a long card reads in parts (Post Mortem, FSL / CA); none
-                // when the field's own label already says it
-                // (none in a tab of its own: the tab names it)
-                final h = widget.partOnly
-                    ? ''
-                    : c.fieldConfig?['heading']?.toString().trim() ?? '';
-                if (h.isNotEmpty &&
-                    h.toLowerCase() != c.fieldLabel.trim().toLowerCase()) {
-                  widths.add(w);
-                  cells.add(Padding(
-                    key: ValueKey('card_heading_${index}_${c.fieldKey}'),
-                    padding: EdgeInsets.only(top: cells.isEmpty ? 0 : 4),
-                    child: Text(h,
-                        style: GoogleFonts.poppins(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.navyMid)),
-                  ));
-                  ticks.add(null);
+          headerTap,
+          if (open)
+            const Divider(
+                height: 1, thickness: 1, color: AppColors.lightBorder),
+          if (open)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+              child: LayoutBuilder(builder: (context, constraints) {
+                const gap = 12.0;
+                final w = constraints.maxWidth;
+                final cols = w >= 640 ? _cardColumns! : 2;
+                final colW = (w - gap * (cols - 1)) / cols;
+                final widths = <double>[];
+                final cells = <Widget?>[];
+                final ticks = <DynamicFieldDef?>[];
+                for (final c in visible) {
+                  // field_config heading: a heading line above the field, so
+                  // a long card reads in parts (Post Mortem, FSL / CA); none
+                  // when the field's own label already says it
+                  // (none in a tab of its own: the tab names it)
+                  final h = widget.partOnly
+                      ? ''
+                      : c.fieldConfig?['heading']?.toString().trim() ?? '';
+                  if (h.isNotEmpty &&
+                      h.toLowerCase() != c.fieldLabel.trim().toLowerCase()) {
+                    widths.add(w);
+                    cells.add(Padding(
+                      key: ValueKey('card_heading_${index}_${c.fieldKey}'),
+                      padding: EdgeInsets.only(top: cells.isEmpty ? 0 : 4),
+                      child: Text(h,
+                          style: GoogleFonts.poppins(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.navyMid)),
+                    ));
+                    ticks.add(null);
+                  }
+                  double width;
+                  Widget? child;
+                  final pair = _pairedField(c);
+                  final span = c.fieldConfig?['card_span'];
+                  if (pair != null) {
+                    // Tick and its date & time: one column
+                    width = colW;
+                    child = _tickWithDate(index, row, c, pair);
+                  } else if (span is num && span >= 1) {
+                    // field_config card_span: the columns it takes (1 keeps an
+                    // address to one column, beside the fields of its line)
+                    final n = span.toInt().clamp(1, cols);
+                    width = colW * n + gap * (n - 1);
+                    child = _cardControl(index, row, c);
+                  } else if (c.fieldType == 'checkbox') {
+                    // One column on a wide card, so four ticks share a line (a
+                    // long label shrinks to fit); the whole line on a phone
+                    width = cols < 4 ? w : colW;
+                    child = null; // drawn below, once its line is known
+                  } else {
+                    // An address takes two columns on a wide card (one line,
+                    // growing as it is typed); a list the whole line
+                    width = c.fieldType == 'repeating_group'
+                        ? w
+                        : c.fieldType == 'textarea'
+                            ? (cols >= 4 ? colW * 2 + gap : w)
+                            : colW;
+                    child = _cardControl(index, row, c);
+                  }
+                  widths.add(width);
+                  cells.add(child);
+                  ticks.add(child == null ? c : null);
                 }
-                double width;
-                Widget? child;
-                final pair = _pairedField(c);
-                final span = c.fieldConfig?['card_span'];
-                if (pair != null) {
-                  // Tick and its date & time: one column
-                  width = colW;
-                  child = _tickWithDate(index, row, c, pair);
-                } else if (span is num && span >= 1) {
-                  // field_config card_span: the columns it takes (1 keeps an
-                  // address to one column, beside the fields of its line)
-                  final n = span.toInt().clamp(1, cols);
-                  width = colW * n + gap * (n - 1);
-                  child = _cardControl(index, row, c);
-                } else if (c.fieldType == 'checkbox') {
-                  // One column on a wide card, so four ticks share a line (a
-                  // long label shrinks to fit); the whole line on a phone
-                  width = cols < 4 ? w : colW;
-                  child = null; // drawn below, once its line is known
-                } else {
-                  // An address takes two columns on a wide card (one line,
-                  // growing as it is typed); a list the whole line
-                  width = c.fieldType == 'repeating_group'
-                      ? w
-                      : c.fieldType == 'textarea'
-                          ? (cols >= 4 ? colW * 2 + gap : w)
-                          : colW;
-                  child = _cardControl(index, row, c);
+                // The line each cell falls on (as the Wrap lays them out), and
+                // whether that line has a labelled box
+                final lineOf = <int>[];
+                var line = 0;
+                var used = 0.0;
+                for (final width in widths) {
+                  final next = used == 0 ? width : used + gap + width;
+                  if (used > 0 && next > w + 0.5) {
+                    line++;
+                    used = width;
+                  } else {
+                    used = next;
+                  }
+                  lineOf.add(line);
                 }
-                widths.add(width);
-                cells.add(child);
-                ticks.add(child == null ? c : null);
-              }
-              // The line each cell falls on (as the Wrap lays them out), and
-              // whether that line has a labelled box
-              final lineOf = <int>[];
-              var line = 0;
-              var used = 0.0;
-              for (final width in widths) {
-                final next = used == 0 ? width : used + gap + width;
-                if (used > 0 && next > w + 0.5) {
-                  line++;
-                  used = width;
-                } else {
-                  used = next;
-                }
-                lineOf.add(line);
-              }
-              final withBox = {
-                for (var i = 0; i < cells.length; i++)
-                  if (ticks[i] == null) lineOf[i],
-              };
-              final items = <Widget>[
-                for (var i = 0; i < cells.length; i++)
-                  SizedBox(
-                    width: widths[i],
-                    child: cells[i] ??
-                        Padding(
-                          // Level with the boxes beside it (below their
-                          // labels); a line of ticks only has none
-                          padding: EdgeInsets.only(
-                              top: withBox.contains(lineOf[i]) ? 19 : 0),
-                          // The tick fills its column, so the ticks line up
-                          child: SizedBox(
-                            width: double.infinity,
-                            child: _checkTile(index, ticks[i]!),
+                final withBox = {
+                  for (var i = 0; i < cells.length; i++)
+                    if (ticks[i] == null) lineOf[i],
+                };
+                final items = <Widget>[
+                  for (var i = 0; i < cells.length; i++)
+                    SizedBox(
+                      width: widths[i],
+                      child: cells[i] ??
+                          Padding(
+                            // Level with the boxes beside it (below their
+                            // labels); a line of ticks only has none
+                            padding: EdgeInsets.only(
+                                top: withBox.contains(lineOf[i]) ? 19 : 0),
+                            // The tick fills its column, so the ticks line up
+                            child: SizedBox(
+                              width: double.infinity,
+                              child: _checkTile(index, ticks[i]!),
+                            ),
                           ),
-                        ),
-                  ),
-              ];
-              return Wrap(spacing: gap, runSpacing: 8, children: items);
-            }),
-          ),
+                    ),
+                ];
+                return Wrap(spacing: gap, runSpacing: 8, children: items);
+              }),
+            ),
         ],
       ),
     );

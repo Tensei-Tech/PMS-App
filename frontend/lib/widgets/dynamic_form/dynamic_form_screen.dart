@@ -322,6 +322,16 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
   // Accused whose arrest & custody are shown; null = the first one
   String? _focusedAccused;
 
+  // Prohibition's Seizure tab: true = Object seizure, false = Liquor seizure
+  bool _objectSeizureShown = false;
+
+  // Gambling's Crime Spot tab: the open shutter (Crime Spot or one of the
+  // Gambling sections), and the sections ticked / unticked by hand (a
+  // section with answers counts as ticked until unticked)
+  String _gamblingOpen = '';
+  final Set<String> _gamblingTicked = {};
+  final Set<String> _gamblingUnticked = {};
+
   /// Step layout shows one section at a time, so its sections are always
   /// open (closing one would only leave a blank page)
   bool get _sectionsAlwaysOpen =>
@@ -539,6 +549,20 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     super.dispose();
   }
 
+  /// Preventive Action choices. On a Prohibition case (its form has the
+  /// proh_ liquor fields) "93 Prohibition Act" comes first; other case
+  /// types keep the server's order.
+  List<String> get _preventiveChoices {
+    final items = _formDef?.preventiveItems ?? const <String>[];
+    final prohibition = widget.moduleLabel
+            .toLowerCase()
+            .contains('prohibition') ||
+        (_formDef?.fields.any((f) => f.fieldKey.startsWith('proh_')) ?? false);
+    if (!prohibition) return items;
+    bool isProh(String i) => i.toLowerCase().contains('prohibition');
+    return [...items.where(isProh), ...items.where((i) => !isProh(i))];
+  }
+
   String get _targetCategoryParam {
     if (widget.categoryId != null &&
         widget.categoryId.toString().trim().isNotEmpty) {
@@ -572,9 +596,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
           _isLoading = false;
           _errorMessage = null;
 
-          if (def.preventiveItems.isNotEmpty &&
-              !def.preventiveItems.contains(_selectedPreventiveType)) {
-            _selectedPreventiveType = def.preventiveItems.first;
+          if (_preventiveChoices.isNotEmpty &&
+              !_preventiveChoices.contains(_selectedPreventiveType)) {
+            _selectedPreventiveType = _preventiveChoices.first;
           }
 
           // Initialize controllers and values for any new fields
@@ -3531,6 +3555,26 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     }
   }
 
+  /// "Same as" ticks (field_config same_as_source / same_as_target, e.g.
+  /// Gambling owner address = Crime Spot address): ticked, the target takes
+  /// the source's text, and follows it while the tick stays on.
+  void _applySameAs(String changed) {
+    for (final f in _formDef?.fields ?? const <DynamicFieldDef>[]) {
+      final src = f.fieldConfig?['same_as_source']?.toString();
+      final tgt = f.fieldConfig?['same_as_target']?.toString();
+      if (src == null || tgt == null) continue;
+      if (changed != f.fieldKey && changed != src) continue;
+      final t = _values[f.fieldKey];
+      if (!(t == true || t == 'true' || t == 1 || t == '1' || t == 'Yes')) {
+        continue;
+      }
+      final text = _controllers[src]?.text ?? _values[src]?.toString() ?? '';
+      _values[tgt] = text;
+      final ctrl = _controllers.putIfAbsent(tgt, () => TextEditingController());
+      if (ctrl.text != text) ctrl.text = text;
+    }
+  }
+
   void _onDynamicFieldValueChanged(String k, dynamic v) {
     setState(() {
       final oldVal = _previousValues[k];
@@ -3542,6 +3586,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       }
       _applySumTotals(k);
       _applyDateOffsets(k, v);
+      _applySameAs(k);
       _pruneHiddenFields();
 
       final wasTicked = (oldVal == true ||
@@ -3895,6 +3940,25 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       }
       groupedBySection.putIfAbsent(sec, () => []).add(f);
     }
+    // IO / Registered By sits inside Registration Info (after CR Number and
+    // date, two per line, no heading) instead of having a tab of its own.
+    final officerFields = groupedBySection['Officer'];
+    final registrationFields = groupedBySection['Crime Registration Info'];
+    final officerInRegistration = !widget.sectionsInDisplayOrder &&
+        officerFields != null &&
+        officerFields.isNotEmpty &&
+        registrationFields != null &&
+        registrationFields.isNotEmpty;
+    if (officerInRegistration) {
+      groupedBySection.remove('Officer');
+      // Sections set here only start the officers on a new line; the card
+      // shows no heading for them (hiddenSectionHeadings).
+      groupedBySection['Crime Registration Info'] = [
+        for (final f in registrationFields)
+          f.copyWith(section: 'Crime Registration Info'),
+        for (final f in officerFields) f.copyWith(section: 'Officer'),
+      ];
+    }
     final customFields =
         groupedBySection['Special Section / Template Details'] ??
             const <DynamicFieldDef>[];
@@ -3902,7 +3966,6 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     final orderedSectionKeys = [
       'Crime Registration Info',
       'Acts & Sections Filed',
-      'Crime Spot',
       'Special Section / Template Details',
       'Complainant',
       'Accused',
@@ -3912,12 +3975,13 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       'Officer',
       'Arrest',
       'Remand & Custody',
+      'Crime Spot',
       'Absconding Accused',
-      'CCTV and CDR Investigation',
+      'Seizure Records',
       'All Panchnama',
+      'CCTV and CDR Investigation',
       'Vehicle Log Book',
       'Evidence',
-      'Seizure Records',
       'Preventive Action',
       'Discharge Accused',
       'Scrutiny',
@@ -3993,7 +4057,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             accusedOptions: accusedOptions,
             hideEmptyFields: _hideEmptyInViewMode,
             designationOptions: _designationOptions,
-            preventiveOptions: _formDef?.preventiveItems,
+            preventiveOptions: _preventiveChoices,
             stationId: currentStation,
             copyOnTickRules: _copyOnTickRules,
             fieldMaxLengths: widget.fieldMaxLengths,
@@ -4051,7 +4115,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                 accusedOptions: accusedOptions,
                 hideEmptyFields: _hideEmptyInViewMode,
                 designationOptions: _designationOptions,
-                preventiveOptions: _formDef?.preventiveItems,
+                preventiveOptions: _preventiveChoices,
                 stationId: currentStation,
                 copyOnTickRules: _copyOnTickRules,
                 fieldMaxLengths: widget.fieldMaxLengths,
@@ -4133,17 +4197,41 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                   accusedOptions: accusedOptions,
                   hideEmptyFields: _hideEmptyInViewMode,
                   designationOptions: _designationOptions,
-                  preventiveOptions: _formDef?.preventiveItems,
+                  preventiveOptions: _preventiveChoices,
                   stationId: currentStation,
                   copyOnTickRules: _copyOnTickRules,
                   fieldMaxLengths: widget.fieldMaxLengths,
                   allFormFields: fields,
+                  // Seizure: compact boxes, so Object Name, Description
+                  // (with its end icon) and the Seizure From Whom picker on
+                  // its line are one height
+                  dense: secKey == 'Seizure Records',
+                  // Crime Spot: its four fields on one line
+                  singleRow: secKey == 'Crime Spot',
+                  // Registration Info with the officers: IO and Registered
+                  // By each start a new line, with no heading
+                  showSectionHeadings: officerInRegistration &&
+                      secKey == 'Crime Registration Info',
+                  hiddenSectionHeadings: const {
+                    'Crime Registration Info',
+                    'Officer',
+                  },
                   // PC: three fields per line (Panchnama, Complainant four;
-                  // IO / Registered By and Evidence two: IO on one line,
-                  // Registered By below it; NAFIS below E-Shakshya)
-                  columns: secKey == 'All Panchnama' || secKey == 'Complainant'
+                  // Seizure four, so Object Name, the two-slot Description
+                  // and Seizure From Whom share one line; IO / Registered
+                  // By and Evidence two: IO on one line, Registered By
+                  // below it; NAFIS below E-Shakshya)
+                  columns: secKey == 'All Panchnama' ||
+                          secKey == 'Complainant' ||
+                          secKey == 'Seizure Records' ||
+                          secKey == 'Crime Spot'
                       ? 4
-                      : (secKey == 'Officer' || secKey == 'Evidence' ? 2 : 3),
+                      : (secKey == 'Officer' ||
+                              secKey == 'Evidence' ||
+                              (officerInRegistration &&
+                                  secKey == 'Crime Registration Info')
+                          ? 2
+                          : 3),
                 );
           }
         }
@@ -4185,7 +4273,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             accusedOptions: accusedOptions,
             hideEmptyFields: _hideEmptyInViewMode,
             designationOptions: _designationOptions,
-            preventiveOptions: _formDef?.preventiveItems,
+            preventiveOptions: _preventiveChoices,
             stationId: currentStation,
             copyOnTickRules: _copyOnTickRules,
             fieldMaxLengths: widget.fieldMaxLengths,
@@ -4505,19 +4593,19 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       [
         'Crime Registration Info',
         'Acts & Sections Filed',
-        'Crime Spot',
         'Complainant',
         'Accused',
         'Officer',
         'Arrest',
+        'Crime Spot',
         'Absconding Accused',
       ],
       [
+        'Seizure Records',
+        'All Panchnama',
         'CCTV and CDR Investigation',
         'Vehicle Log Book',
         'Evidence',
-        'All Panchnama',
-        'Seizure Records',
         'Preventive Action',
         'Discharge Accused',
         'Special Section / Template Details',
@@ -4551,9 +4639,27 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       for (final name in afterAccused)
         ...extraCards.where((e) => e.key == name),
     ];
+    // Prohibition: its Seized Liquor section goes inside the Seizure tab,
+    // next to the object seizure, instead of being a tab of its own. Only
+    // Prohibition's template has that section, so other forms keep their
+    // Seizure tab as it is.
+    final liquor = byKey.containsKey('Seizure Records')
+        ? extraCards.where((e) => e.key == _seizedLiquorSection).firstOrNull
+        : null;
+    // Gambling: its three sections go inside the Crime Spot tab, as
+    // shutters under the spot's fields, instead of being tabs of their own
+    final gambling = byKey.containsKey('Crime Spot')
+        ? [
+            for (final name in _gamblingSections)
+              ...extraCards.where((e) => e.key == name),
+          ]
+        : const <MapEntry<String, Widget Function(Object? idx)>>[];
     final late = [
       for (final e in extraCards)
-        if (!afterComplainant.contains(e.key) && !afterAccused.contains(e.key))
+        if (!afterComplainant.contains(e.key) &&
+            !afterAccused.contains(e.key) &&
+            e != liquor &&
+            !gambling.contains(e))
           e,
     ];
 
@@ -4585,10 +4691,45 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
           continue;
         }
         final build = byKey[key];
+        if (build != null && key == 'Crime Spot' && gambling.isNotEmpty) {
+          final l = label();
+          subs.add(_SubStep(
+            title: _subStepNames[key] ?? key,
+            keys: ['Crime Spot', for (final e in gambling) e.key],
+            card: _buildGamblingSpot(
+              spot: build(l),
+              sections: [
+                for (final e in gambling) MapEntry(e.key, e.value(l)),
+              ],
+            ),
+          ));
+          continue;
+        }
+        if (build != null && key == 'Seizure Records' && liquor != null) {
+          final l = label();
+          subs.add(_SubStep(
+            title: _subStepNames[key]!,
+            keys: const ['Seizure Records', _seizedLiquorSection],
+            card:
+                _buildSeizureChoice(objects: build(l), liquor: liquor.value(l)),
+          ));
+          continue;
+        }
         if (build != null) {
           subs.add(_SubStep(
             title: _subStepNames[key] ?? key,
-            keys: key == 'Accused' ? _accusedTypeKeys : [key],
+            keys: key == 'Accused'
+                ? _accusedTypeKeys
+                : key == 'Crime Registration Info' &&
+                        !byKey.containsKey('Officer')
+                    // The IO / Registered By fields are shown in it
+                    ? const [
+                        'Crime Registration Info',
+                        'Officer',
+                        'Case Responsibility',
+                        'Responsibility',
+                      ]
+                    : [key],
             card: build(label()),
           ));
         }
@@ -4608,6 +4749,302 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       steps.add(subs);
     }
     return steps;
+  }
+
+  /// Prohibition's liquor section (template "Prohibition Extra Fields").
+  static const _seizedLiquorSection = 'Seized Liquor';
+
+  /// Gambling's sections (template "Gambling Extra Fields"), shown inside
+  /// its Crime Spot tab
+  static const _gamblingSections = [
+    'Search Warrant',
+    'House / Property Owner Details',
+    'Search / Property Details',
+  ];
+
+  /// Gambling's Crime Spot tab: Crime Spot's fields (no header), then the
+  /// three Gambling sections as tick-box shutters, one open at a time:
+  /// ticking opens one and folds the others, Crime Spot into one line that
+  /// opens it again; unticking closes it and keeps its answers.
+  Widget _buildGamblingSpot({
+    required Widget spot,
+    required List<MapEntry<String, Widget>> sections,
+  }) {
+    bool answered(String k) {
+      final v = _values[k];
+      if (v == null || v == false) return false;
+      final t = v.toString().trim();
+      return t.isNotEmpty && t != 'false';
+    }
+
+    bool filled(String name) =>
+        (_formDef?.fields ?? const <DynamicFieldDef>[]).any((f) =>
+            f.section == name &&
+            f.fieldType != 'checkbox' &&
+            answered(f.fieldKey));
+    bool ticked(String name) =>
+        !_gamblingUnticked.contains(name) &&
+        (_gamblingTicked.contains(name) || filled(name));
+    void setTick(String name, bool on) => setState(() {
+          if (on) {
+            _gamblingUnticked.remove(name);
+            _gamblingTicked.add(name);
+            _gamblingOpen = name;
+          } else {
+            _gamblingTicked.remove(name);
+            _gamblingUnticked.add(name);
+            if (_gamblingOpen == name) _gamblingOpen = '';
+          }
+        });
+
+    Widget shutter({
+      required String title,
+      required bool open,
+      required Widget lead,
+      required VoidCallback onHead,
+      String summary = '',
+      required Widget body,
+    }) {
+      return Container(
+        margin: const EdgeInsets.only(top: 10),
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+              color: open ? AppColors.navyMid : AppColors.lightBorder),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Material(
+              color: open ? const Color(0xFFEEF0FA) : AppColors.lightBg,
+              child: InkWell(
+                onTap: onHead,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
+                  child: Row(
+                    children: [
+                      lead,
+                      const SizedBox(width: 10),
+                      Text(title,
+                          style: GoogleFonts.poppins(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.navyDark)),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(summary,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.poppins(
+                                fontSize: 12, color: AppColors.lightSubText)),
+                      ),
+                      Icon(
+                          open
+                              ? Icons.keyboard_arrow_up
+                              : Icons.keyboard_arrow_down,
+                          size: 20,
+                          color: AppColors.lightSubText),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            if (open) body,
+          ],
+        ),
+      );
+    }
+
+    String spotText(String k) =>
+        (_controllers[k]?.text ?? _values[k]?.toString() ?? '').trim();
+    final inset = MediaQuery.sizeOf(context).width < 600 ? 12.0 : 16.0;
+    return Container(
+      color: Colors.white,
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Crime Spot's own fields (no header); while a Gambling section
+          // is open, one thin line that opens them again
+          if (_gamblingOpen.isEmpty)
+            spot
+          else
+            Padding(
+              padding: EdgeInsets.fromLTRB(inset, 14, inset, 0),
+              child: Material(
+                color: AppColors.lightBg,
+                borderRadius: BorderRadius.circular(10),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => setState(() => _gamblingOpen = ''),
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppColors.lightBorder),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.place_outlined,
+                            size: 18, color: AppColors.navyMid),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            [
+                              'Crime Spot',
+                              for (final k in const [
+                                'village_town',
+                                'area_name',
+                                'full_address',
+                                'occurrence_datetime',
+                              ])
+                                if (spotText(k).isNotEmpty) spotText(k),
+                            ].join('  ·  '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.poppins(
+                                fontSize: 12.5, color: AppColors.lightSubText),
+                          ),
+                        ),
+                        const Icon(Icons.keyboard_arrow_down,
+                            size: 20, color: AppColors.lightSubText),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          const SizedBox(height: 4),
+          for (final e in sections)
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: inset),
+              child: Builder(builder: (context) {
+                final on = ticked(e.key);
+                final open = _gamblingOpen == e.key;
+                return shutter(
+                  title: e.key,
+                  open: open,
+                  lead: SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: Checkbox(
+                      value: on,
+                      activeColor: AppColors.navyMid,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.compact,
+                      onChanged: widget.readOnly
+                          ? null
+                          : (v) => setTick(e.key, v == true),
+                    ),
+                  ),
+                  summary: on && !open ? 'Tap to open' : '',
+                  onHead: () {
+                    if (!on && !widget.readOnly) {
+                      setTick(e.key, true);
+                      return;
+                    }
+                    setState(() => _gamblingOpen = open ? '' : e.key);
+                  },
+                  body: e.value,
+                );
+              }),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// Prohibition's Seizure tab: a "Seizure type" switch of two parts, Liquor
+  /// seizure and Object seizure, inside the white panel and in line with the
+  /// fields; the picked part (filled navy) shows its fields under it. Values
+  /// of the other stay in the form and are saved with it.
+  Widget _buildSeizureChoice(
+      {required Widget objects, required Widget liquor}) {
+    Widget part(bool object, IconData icon, String title) {
+      final on = _objectSeizureShown == object;
+      return Material(
+        color: on ? AppColors.navyMid : Colors.transparent,
+        borderRadius: BorderRadius.circular(7),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(7),
+          onTap: () => setState(() => _objectSeizureShown = object),
+          child: SizedBox(
+            height: 34,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon,
+                      size: 17,
+                      color: on ? Colors.white : AppColors.lightSubText),
+                  const SizedBox(width: 7),
+                  Flexible(
+                    child: Text(title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.poppins(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                            color: on ? Colors.white : AppColors.lightSubText)),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    // As far in as the fields of the card below (16, 12 on a phone)
+    final inset = MediaQuery.sizeOf(context).width < 600 ? 12.0 : 16.0;
+    return Container(
+      color: Colors.white,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(inset, 14, inset, 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Seizure type',
+                    style: GoogleFonts.poppins(
+                        fontSize: 12, color: AppColors.lightSubText)),
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: AppColors.lightBg,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppColors.lightBorder),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                          child: part(false, Icons.local_drink_outlined,
+                              'Liquor seizure')),
+                      const SizedBox(width: 4),
+                      Flexible(
+                          child: part(true, Icons.inventory_2_outlined,
+                              'Object seizure')),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(inset, 14, inset, 0),
+            child: const Divider(height: 1, color: AppColors.lightBorder),
+          ),
+          _objectSeizureShown ? objects : liquor,
+        ],
+      ),
+    );
   }
 
   /// 1.7 Arrest & Custody: the accused on the left, and the picked one's
@@ -9444,7 +9881,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
           }).toList()
         : rawPeople;
 
-    final choices = _formDef?.preventiveItems ?? const <String>[];
+    final choices = _preventiveChoices;
 
     return Container(
       key: const ValueKey('sec_Preventive Action'),

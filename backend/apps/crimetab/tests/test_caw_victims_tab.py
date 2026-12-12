@@ -7,13 +7,16 @@ from apps.crimetab.models import FieldTemplateField
 
 CAW = importlib.import_module('apps.crimetab.migrations.0115_crime_against_women_extra_fields')
 MIG = importlib.import_module('apps.crimetab.migrations.0258_caw_victims_tab')
+# 0281 puts the victim fields in a "caw_victims" list; these tests check them before that
+VICTIMS = importlib.import_module('apps.crimetab.migrations.0281_multiple_victims')
 
 
 class CawVictimsTabTests(TestCase):
     """0258: "Victims" tab, no "Victim" in its labels, no Aadhaar / PAN."""
 
     def setUp(self):
-        # Start as 0115 left it (on a migrated database 0258 already ran)
+        # Start as 0115 left it (on a migrated database 0258 and 0281 already ran)
+        VICTIMS.backwards(django_apps, None)
         MIG.backwards(django_apps, None)
         CAW.forwards(django_apps, None)
 
@@ -52,6 +55,7 @@ class CawNoAgeProofTests(TestCase):
     """0259: the Victims tab has no Age Proof (nor its Other box)."""
 
     def setUp(self):
+        VICTIMS.backwards(django_apps, None)
         NO_PROOF.backwards(django_apps, None)
         MIG.backwards(django_apps, None)
         CAW.forwards(django_apps, None)

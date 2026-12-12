@@ -15,6 +15,7 @@ class PersonSelectOrCustomField extends StatefulWidget {
     this.otherLabel = 'Type New Name',
     this.onChanged,
     this.isRequired = false,
+    this.contentPadding,
   });
 
   final String label;
@@ -25,6 +26,9 @@ class PersonSelectOrCustomField extends StatefulWidget {
   final String otherLabel;
   final void Function(String)? onChanged;
   final bool isRequired;
+
+  /// Padding inside the dropdown box; null keeps the default (10, 8)
+  final EdgeInsetsGeometry? contentPadding;
 
   @override
   State<PersonSelectOrCustomField> createState() =>
@@ -94,7 +98,7 @@ class _PersonSelectOrCustomFieldState extends State<PersonSelectOrCustomField> {
           menuMaxHeight: 300,
           isExpanded: true,
           decoration: widget.decoration.copyWith(
-            contentPadding:
+            contentPadding: widget.contentPadding ??
                 const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           ),
           style: widget.style,

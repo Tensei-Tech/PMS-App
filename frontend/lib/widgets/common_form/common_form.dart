@@ -3213,51 +3213,46 @@ class CommonFormState extends State<CommonForm> {
                           ),
                           _card(
                             9,
-                            'Officer',
-                            _s8(),
-                          ),
-                          _card(
-                            10,
                             'Arrest',
                             _s9(),
                           ),
                           _card(
-                            11,
+                            10,
                             'Custody & Remand',
                             _s10(),
                           ),
                           _card(
-                            12,
+                            11,
                             'CCTV & CDR Investigation',
                             _s11(),
                           ),
                           _card(
-                            13,
+                            12,
                             'All Panchanama',
                             _s12(),
                           ),
                           _card(
-                            14,
+                            13,
                             'Evidence & Seizure',
                             _s13(),
                           ),
                           _card(
-                            15,
+                            14,
                             'Preventive Action & Bonds',
                             _s14(),
                           ),
                           _card(
-                            16,
+                            15,
                             'Discharge Accused',
                             _s15(),
                           ),
                           _card(
-                            17,
+                            16,
                             'Scrutiny',
                             _s16(),
                           ),
                           _card(
-                            18,
+                            17,
                             'Court Filing & Final Summary',
                             _s17(),
                             isCollapsible: true,
@@ -3399,6 +3394,8 @@ class CommonFormState extends State<CommonForm> {
             _tf('Cr. No.', _crNo),
             _dateField('Registered Date (dd/mm/yyyy)', _regDate),
           ]),
+          // IO / Registered By, shown here instead of in a card of its own
+          _s8(),
         ],
       );
 
@@ -4187,6 +4184,7 @@ class CommonFormState extends State<CommonForm> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _row([
+            _tf('IO Name', _ioName),
             DropdownButtonFormField<String>(
               initialValue: PoliceDesignations.ioDesignations.contains(_ioDesig)
                   ? _ioDesig
@@ -4209,7 +4207,9 @@ class CommonFormState extends State<CommonForm> {
                 if (v != null) setState(() => _ioDesig = v);
               },
             ),
-            _tf('Name', _ioName),
+          ]),
+          _row([
+            _tf('Registered By Name', _regName),
             DropdownButtonFormField<String>(
               initialValue: PoliceDesignations.formIoAndReg.contains(_regDesig)
                   ? _regDesig
@@ -4232,7 +4232,6 @@ class CommonFormState extends State<CommonForm> {
                 if (v != null) setState(() => _regDesig = v);
               },
             ),
-            _tf('Name', _regName),
           ]),
         ],
       );
