@@ -106,6 +106,10 @@ class GamblingExtraFieldTests(TestCase):
         self.assertEqual(options('gambling_spot_types'), ['Close', 'Open'])
 
     def test_choice_lists(self):
+        # The lists as 0149 made them: on a migrated database 0286 already changed them
+        importlib.import_module('apps.crimetab.migrations.0286_gambling_search_warrant_line').backwards(
+            django_apps, None)
+
         def options(group):
             return list(OptionValue.objects.filter(option_group=group).order_by('display_order')
                         .values_list('option_value', flat=True))

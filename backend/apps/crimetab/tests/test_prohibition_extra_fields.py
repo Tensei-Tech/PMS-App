@@ -27,6 +27,10 @@ class ProhibitionExtraFieldTests(TestCase):
     def setUp(self):
         self.prohibition = CaseCategory.objects.filter(category_code='602').first() or \
             CaseCategory.objects.create(category_name='Prohibition', category_code='602')
+        # On a migrated database 0283 / 0284 already ran: undo them first, or 0148
+        # puts the retired fields back and 0283 moves a second copy to the old template
+        for name in ('0284_prohibition_no_preventive', '0283_prohibition_liquor_row'):
+            importlib.import_module(f'apps.crimetab.migrations.{name}').backwards(django_apps, None)
         for name in ('0148_prohibition_extra_fields', '0282_prohibition_liquor_other',
                      '0283_prohibition_liquor_row', '0284_prohibition_no_preventive'):
             _migrate(name)
