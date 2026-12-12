@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../theme/app_theme.dart';
 import '../utils/category_icon_helper.dart';
 import '../utils/translation_helper.dart';
+import 'keyboard_grid_navigator.dart';
 
 /// One sub-tab of a dashboard tile (e.g. "NAFIS" inside "NAFIS/Fingerprint").
 class SubTab {
@@ -65,6 +67,13 @@ class _SubTabHostState extends State<SubTabHost> {
   // Tabs are built the first time they are opened and then kept, so
   // switching back keeps their scroll position and loaded data.
   final Set<int> _built = {0};
+  final GridKeyboardController _stripKeyboard = GridKeyboardController();
+
+  @override
+  void dispose() {
+    _stripKeyboard.dispose();
+    super.dispose();
+  }
 
   void _select(int index) {
     if (index == _index) return;
@@ -76,6 +85,10 @@ class _SubTabHostState extends State<SubTabHost> {
 
   @override
   Widget build(BuildContext context) {
+    _stripKeyboard.updateMetrics(
+      itemCount: widget.tabs.length,
+      crossAxisCount: widget.tabs.length,
+    );
     return IndexedStack(
       index: _index,
       children: [
@@ -88,6 +101,7 @@ class _SubTabHostState extends State<SubTabHost> {
                     tabs: widget.tabs,
                     selected: _index,
                     onSelect: _select,
+                    stripKeyboard: _stripKeyboard,
                     child: Builder(builder: widget.tabs[i].builder),
                   ),
                 )
@@ -101,11 +115,13 @@ class _SubTabScope extends InheritedWidget {
   final List<SubTab> tabs;
   final int selected;
   final ValueChanged<int> onSelect;
+  final GridKeyboardController stripKeyboard;
 
   const _SubTabScope({
     required this.tabs,
     required this.selected,
     required this.onSelect,
+    required this.stripKeyboard,
     required super.child,
   });
 
@@ -188,11 +204,29 @@ class _SubTabStrip extends StatelessWidget implements PreferredSizeWidget {
                     ),
                   ),
                 ),
-                Row(
-                  children: [
-                    for (var i = 0; i < count; i++)
-                      Expanded(child: _segment(context, i)),
-                  ],
+                Focus(
+                  skipTraversal: true,
+                  canRequestFocus: false,
+                  onKeyEvent: (_, event) {
+                    final res = scope.stripKeyboard.handleKeyEvent(
+                      event,
+                      onActivate: scope.onSelect,
+                    );
+                    if (res == KeyEventResult.handled &&
+                        (event.logicalKey == LogicalKeyboardKey.arrowLeft ||
+                            event.logicalKey == LogicalKeyboardKey.arrowRight ||
+                            event.logicalKey == LogicalKeyboardKey.home ||
+                            event.logicalKey == LogicalKeyboardKey.end)) {
+                      scope.onSelect(scope.stripKeyboard.activeIndex);
+                    }
+                    return res;
+                  },
+                  child: Row(
+                    children: [
+                      for (var i = 0; i < count; i++)
+                        Expanded(child: _segment(context, i)),
+                    ],
+                  ),
                 ),
               ],
             );
@@ -206,43 +240,61 @@ class _SubTabStrip extends StatelessWidget implements PreferredSizeWidget {
     final tab = scope.tabs[i];
     final selected = i == scope.selected;
     final fg = selected ? Colors.white : AppColors.navyMid;
-    return Semantics(
-      selected: selected,
-      button: true,
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(8),
-        child: InkWell(
+    final node = scope.stripKeyboard.focusNodeFor(i);
+    return ListenableBuilder(
+      listenable: node,
+      builder: (_, __) => Semantics(
+        selected: selected,
+        button: true,
+        child: Material(
+          color: Colors.transparent,
           borderRadius: BorderRadius.circular(8),
-          onTap: () => scope.onSelect(i),
-          child: SizedBox.expand(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  _buildIcon(
-                    tab,
-                    fg.withValues(alpha: selected ? 1.0 : 0.75),
-                  ),
-                  const SizedBox(width: 7),
-                  Flexible(
-                    child: AnimatedDefaultTextStyle(
-                      duration: _slide,
-                      style: GoogleFonts.poppins(
-                        fontSize: 12.5,
-                        fontWeight:
-                            selected ? FontWeight.w600 : FontWeight.w500,
-                        color: fg.withValues(alpha: selected ? 1.0 : 0.85),
+          child: InkWell(
+            focusNode: node,
+            borderRadius: BorderRadius.circular(8),
+            onTap: () => scope.onSelect(i),
+            child: Container(
+              decoration: node.hasFocus
+                  ? BoxDecoration(
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: selected
+                            ? AppColors.goldPrimary
+                            : AppColors.navyMid,
+                        width: 1.5,
                       ),
-                      child: Text(
-                        TranslationHelper.translate(context, tab.label),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                    )
+                  : null,
+              child: SizedBox.expand(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      _buildIcon(
+                        tab,
+                        fg.withValues(alpha: selected ? 1.0 : 0.75),
                       ),
-                    ),
+                      const SizedBox(width: 7),
+                      Flexible(
+                        child: AnimatedDefaultTextStyle(
+                          duration: _slide,
+                          style: GoogleFonts.poppins(
+                            fontSize: 12.5,
+                            fontWeight:
+                                selected ? FontWeight.w600 : FontWeight.w500,
+                            color: fg.withValues(alpha: selected ? 1.0 : 0.85),
+                          ),
+                          child: Text(
+                            TranslationHelper.translate(context, tab.label),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
           ),

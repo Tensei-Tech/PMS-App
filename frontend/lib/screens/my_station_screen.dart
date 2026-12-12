@@ -23,7 +23,7 @@ class MyStationScreen extends StatefulWidget {
   /// Staff ranks, highest first; unknown ranks go last.
   static const staffRanks = ['ASI', 'HC', 'PN', 'NPC', 'PC'];
 
-  /// The rank chips, in order.
+  /// The rank tabs, in order.
   static const filterRanks = ['PI', 'API', 'PSI', 'ASI', 'HC', 'NPC', 'PC'];
 
   static String rankOf(Map<String, dynamic> p) =>
@@ -194,133 +194,192 @@ class _MyStationScreenState extends State<MyStationScreen> {
     final shownStaff = MyStationScreen.sorted(staff.where(matches), head);
     final filtering = query.isNotEmpty || _rank.isNotEmpty;
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1100),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildHeader(station, head, officers.length, staff.length),
-              const SizedBox(height: 12),
-              _buildFilters(),
-              const SizedBox(height: 12),
-              if (filtering && shownOfficers.isEmpty && shownStaff.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 32),
-                  child: Text('No one matches that search.',
-                      textAlign: TextAlign.center,
-                      style: _font(13, color: _muted)),
-                )
-              else
-                LayoutBuilder(builder: (context, constraints) {
-                  final officerCol = _buildColumn('Officers', 'PI to PSI',
-                      shownOfficers, head, 'No officers yet.');
-                  final staffCol = _buildColumn(
-                      'Staff', 'ASI to PC', shownStaff, head, 'No staff yet.');
-                  if (constraints.maxWidth < 720) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        officerCol,
-                        const SizedBox(height: 12),
-                        staffCol
-                      ],
-                    );
-                  }
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(child: officerCol),
-                      const SizedBox(width: 12),
-                      Expanded(child: staffCol),
-                    ],
-                  );
-                }),
-            ],
+    final contentWidth =
+        (MediaQuery.of(context).size.width - 32).clamp(0.0, 1100.0);
+    final filterExtent = contentWidth < 760 ? 122.0 : 68.0;
+
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+          sliver: SliverToBoxAdapter(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1100),
+                child:
+                    _buildHeader(station, head, officers.length, staff.length),
+              ),
+            ),
           ),
         ),
-      ),
+        SliverPersistentHeader(
+          pinned: true,
+          delegate: _PinnedFilterDelegate(
+            extent: filterExtent,
+            child: _buildFilters(),
+          ),
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+          sliver: SliverToBoxAdapter(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1100),
+                child: filtering && shownOfficers.isEmpty && shownStaff.isEmpty
+                    ? Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 32),
+                        child: Text('No one matches that search.',
+                            textAlign: TextAlign.center,
+                            style: _font(13, color: _muted)),
+                      )
+                    : LayoutBuilder(builder: (context, constraints) {
+                        final officerCol = _buildColumn('Officers', 'PI to PSI',
+                            shownOfficers, head, 'No officers yet.');
+                        final staffCol = _buildColumn('Staff', 'ASI to PC',
+                            shownStaff, head, 'No staff yet.');
+                        if (constraints.maxWidth < 720) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              officerCol,
+                              const SizedBox(height: 12),
+                              staffCol
+                            ],
+                          );
+                        }
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(child: officerCol),
+                            const SizedBox(width: 12),
+                            Expanded(child: staffCol),
+                          ],
+                        );
+                      }),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
   Widget _buildHeader(
       String station, Map<String, dynamic>? head, int officers, int staff) {
-    final title = Row(
-      children: [
-        Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(10)),
-          child: const Icon(Icons.shield_outlined, color: _gold, size: 23),
-        ),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(station.isNotEmpty ? station : 'Your station',
+    return LayoutBuilder(builder: (context, constraints) {
+      // Phones: a shorter card, smaller type, counts on one line.
+      final compact = constraints.maxWidth < 520;
+      final title = Row(
+        children: [
+          Container(
+            width: compact ? 36 : 44,
+            height: compact ? 36 : 44,
+            decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(compact ? 9 : 10)),
+            child: Icon(Icons.shield_outlined,
+                color: _gold, size: compact ? 19 : 23),
+          ),
+          SizedBox(width: compact ? 10 : 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(station.isNotEmpty ? station : 'Your station',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: _font(compact ? 15 : 17,
+                        weight: FontWeight.w600, color: Colors.white)),
+                Text.rich(
+                  TextSpan(children: [
+                    const TextSpan(text: 'Station head: '),
+                    TextSpan(
+                        text: head == null
+                            ? 'Not set yet'
+                            : MyStationScreen.nameOf(head),
+                        style: _font(compact ? 11.5 : 12,
+                            weight: FontWeight.w500,
+                            color: head == null ? _navyText : _gold)),
+                  ]),
+                  key: const ValueKey('my-station-head'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style:
-                      _font(17, weight: FontWeight.w600, color: Colors.white)),
-              Text.rich(
-                TextSpan(children: [
-                  const TextSpan(text: 'Station head: '),
-                  TextSpan(
-                      text: head == null
-                          ? 'Not set yet'
-                          : MyStationScreen.nameOf(head),
-                      style: _font(12,
-                          weight: FontWeight.w500,
-                          color: head == null ? _navyText : _gold)),
-                ]),
-                key: const ValueKey('my-station-head'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: _font(12, color: _navyText),
-              ),
-            ],
+                  style: _font(compact ? 11.5 : 12, color: _navyText),
+                ),
+              ],
+            ),
           ),
-        ),
-      ],
-    );
-    final counts = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _count('Total', officers + staff, _gold, first: true),
-        _count('Officers', officers, Colors.white),
-        _count('Staff', staff, Colors.white),
-      ],
-    );
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-      decoration:
-          BoxDecoration(color: _navy, borderRadius: BorderRadius.circular(12)),
-      child: LayoutBuilder(builder: (context, constraints) {
-        if (constraints.maxWidth < 520) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [title, const SizedBox(height: 12), counts],
-          );
-        }
-        return Row(children: [Expanded(child: title), counts]);
-      }),
-    );
+        ],
+      );
+      final counts = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _count('Total', officers + staff, _gold,
+              first: true, compact: compact),
+          _count('Officers', officers, Colors.white, compact: compact),
+          _count('Staff', staff, Colors.white, compact: compact),
+        ],
+      );
+      return Container(
+        padding: compact
+            ? const EdgeInsets.fromLTRB(14, 12, 14, 12)
+            : const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+        decoration: BoxDecoration(
+            color: _navy, borderRadius: BorderRadius.circular(12)),
+        child: compact
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  title,
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.only(top: 10),
+                    decoration: BoxDecoration(
+                      border: Border(
+                          top: BorderSide(
+                              color: Colors.white.withValues(alpha: 0.12))),
+                    ),
+                    // Shrinks rather than overflow on very narrow phones.
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: counts,
+                    ),
+                  ),
+                ],
+              )
+            : Row(children: [Expanded(child: title), counts]),
+      );
+    });
   }
 
-  Widget _count(String label, int value, Color color, {bool first = false}) {
+  Widget _count(String label, int value, Color color,
+      {bool first = false, bool compact = false}) {
+    final divider = first
+        ? null
+        : Border(left: BorderSide(color: Colors.white.withValues(alpha: 0.15)));
+    if (compact) {
+      // "17 Total" on one line
+      return Container(
+        padding: EdgeInsets.only(left: first ? 0 : 12, right: 12),
+        decoration: BoxDecoration(border: divider),
+        child: Row(
+          key: ValueKey('my-station-count-$label'),
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            Text('$value',
+                style: _font(15, weight: FontWeight.w600, color: color)),
+            const SizedBox(width: 5),
+            Text(label, style: _font(11, color: _navyText)),
+          ],
+        ),
+      );
+    }
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14),
-      decoration: BoxDecoration(
-        border: first
-            ? null
-            : Border(
-                left: BorderSide(color: Colors.white.withValues(alpha: 0.15))),
-      ),
+      decoration: BoxDecoration(border: divider),
       child: Column(
         key: ValueKey('my-station-count-$label'),
         children: [
@@ -332,61 +391,118 @@ class _MyStationScreenState extends State<MyStationScreen> {
     );
   }
 
+  /// Rank tabs and search in one white bar, styled like the app's case
+  /// status tabs (FormIVStatusTabBar): underline on the selected tab and a
+  /// count badge beside each label.
   Widget _buildFilters() {
-    Widget chip(String label, String rank) {
+    const accent = Color(0xFF1976D2);
+    int countOf(String rank) => rank.isEmpty
+        ? _people.length
+        : _people.where((p) => MyStationScreen.rankOf(p) == rank).length;
+
+    Widget tab(String label, String rank) {
       final on = _rank == rank;
-      return ChoiceChip(
+      return InkWell(
         key: ValueKey('my-station-rank-${rank.isEmpty ? 'All' : rank}'),
-        label: Text(label),
-        selected: on,
-        showCheckmark: false,
-        onSelected: (_) => setState(() => _rank = rank),
-        labelStyle:
-            _font(12, weight: FontWeight.w500, color: on ? Colors.white : _ink),
-        selectedColor: _navy,
-        backgroundColor: Colors.white,
-        side: BorderSide(color: on ? _navy : _border),
-        shape: const StadiumBorder(),
-        visualDensity: VisualDensity.compact,
+        onTap: () => setState(() => _rank = rank),
+        hoverColor: Colors.transparent,
+        splashColor: _navy.withValues(alpha: 0.08),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                  color: on ? accent : Colors.transparent, width: 2.5),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(label,
+                  style: _font(13,
+                      weight: on ? FontWeight.w700 : FontWeight.w500,
+                      color: on ? _ink : AppColors.lightSubText)),
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+                decoration: BoxDecoration(
+                  color: on ? const Color(0xFFE8F1FC) : const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(AppRadius.full),
+                ),
+                child: Text('${countOf(rank)}',
+                    style: _font(10.5,
+                        weight: FontWeight.w700, color: on ? accent : _muted)),
+              ),
+            ],
+          ),
+        ),
       );
     }
+
+    final tabs = SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          tab('All', ''),
+          for (final r in MyStationScreen.filterRanks) tab(r, r),
+        ],
+      ),
+    );
 
     final border = OutlineInputBorder(
         borderRadius: BorderRadius.circular(10),
         borderSide: const BorderSide(color: _border));
-    return Wrap(
-      spacing: 10,
-      runSpacing: 10,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        SizedBox(
-          width: 280,
-          height: 40,
-          child: TextField(
-            controller: _search,
-            onChanged: (_) => setState(() {}),
-            style: _font(13),
-            decoration: InputDecoration(
-              hintText: 'Search by name',
-              hintStyle: _font(13, color: _muted),
-              prefixIcon: const Icon(Icons.search_rounded, size: 19),
-              filled: true,
-              fillColor: Colors.white,
-              contentPadding: EdgeInsets.zero,
-              border: border,
-              enabledBorder: border,
-            ),
-          ),
+    final search = SizedBox(
+      height: 38,
+      child: TextField(
+        controller: _search,
+        onChanged: (_) => setState(() {}),
+        style: _font(13),
+        decoration: InputDecoration(
+          hintText: 'Search by name',
+          hintStyle: _font(13, color: _muted),
+          prefixIcon: const Icon(Icons.search_rounded, size: 19, color: _muted),
+          filled: true,
+          fillColor: const Color(0xFFF8FAFC),
+          contentPadding: EdgeInsets.zero,
+          border: border,
+          enabledBorder: border,
+          focusedBorder: border.copyWith(
+              borderSide: const BorderSide(color: _navy, width: 1.2)),
         ),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
+      ),
+    );
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: LayoutBuilder(builder: (context, constraints) {
+        if (constraints.maxWidth < 760) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+                  child: search),
+              tabs,
+            ],
+          );
+        }
+        return Row(
           children: [
-            chip('All', ''),
-            for (final r in MyStationScreen.filterRanks) chip(r, r),
+            const SizedBox(width: 4),
+            Expanded(child: tabs),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: SizedBox(width: 260, child: search),
+            ),
           ],
-        ),
-      ],
+        );
+      }),
     );
   }
 
@@ -488,4 +604,37 @@ class _MyStationScreenState extends State<MyStationScreen> {
       ),
     );
   }
+}
+
+class _PinnedFilterDelegate extends SliverPersistentHeaderDelegate {
+  final double extent;
+  final Widget child;
+
+  const _PinnedFilterDelegate({
+    required this.extent,
+    required this.child,
+  });
+
+  @override
+  double get minExtent => extent;
+
+  @override
+  double get maxExtent => extent;
+
+  @override
+  Widget build(
+      BuildContext context, double shrinkOffset, bool overlapsContent) {
+    return Container(
+      color: const Color(0xFFF8FAFC),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      alignment: Alignment.center,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1100),
+        child: child,
+      ),
+    );
+  }
+
+  @override
+  bool shouldRebuild(covariant _PinnedFilterDelegate oldDelegate) => true;
 }

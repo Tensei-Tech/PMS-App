@@ -122,7 +122,7 @@ void main() {
     expect(find.text('103'), findsOneWidget); // Total
     expect(find.text('62'), findsOneWidget); // Pending
     expect(find.text('41'), findsOneWidget); // Disposed (40 + Closed)
-    expect(find.text('41 of 103 cases resolved'), findsOneWidget);
+    expect(find.text('103 (100%)'), findsOneWidget);
     expect(find.text('PSI Shinde'), findsOneWidget);
     expect(find.text('60 Pending'), findsOneWidget);
     expect(find.text('Unassigned IO'), findsOneWidget);
@@ -134,6 +134,37 @@ void main() {
     expect(find.text('Retry'), findsOneWidget);
     expect(find.text('Total Crime'), findsNothing);
   });
+
+  for (final width in const [1366.0, 360.0]) {
+    testWidgets('Month + Year period filter (width $width)', (tester) async {
+      await pump(tester);
+      tester.view.physicalSize = Size(width, 2400);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('All time'), findsOneWidget);
+
+      // Last year: none of the cases (all created now) are left
+      final now = DateTime.now();
+      await tester.tap(find.byKey(const Key('analytics-year')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('${now.year - 1}').last);
+      await tester.pumpAndSettle();
+      expect(find.text('0 (100%)'), findsOneWidget);
+
+      // A month on its own picks that month of this year (January: the
+      // first entry, so it is on screen when the menu opens)
+      await tester.tap(find.byTooltip('Show all time'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('analytics-month')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('January').last);
+      await tester.pumpAndSettle();
+      expect(find.text('January ${now.year}'), findsOneWidget);
+      expect(find.text(now.month == 1 ? '103 (100%)' : '0 (100%)'),
+          findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   group('Station staff see only their own cases', () {
     final records = [
@@ -156,5 +187,72 @@ void main() {
           .toList();
       expect(ids, ['mine', 'my-io', 'head', 'other']);
     });
+  });
+
+  testWidgets(
+      'KPI donut chart supports clicking, tooltip readout, and small screens',
+      (tester) async {
+    await pump(tester);
+    expect(find.byKey(const Key('analytics-kpi-donut-card')), findsOneWidget);
+    expect(
+        find.byKey(const Key('analytics-category-bar-card')), findsOneWidget);
+    expect(
+        find.byKey(const Key('analytics-category-bar-card')), findsOneWidget);
+    expect(find.text('103'), findsOneWidget);
+    expect(find.text('103 (100%)'), findsOneWidget);
+    expect(find.text('62'), findsOneWidget);
+    expect(find.text('41'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('kpi-row-pending')));
+    await tester.pumpAndSettle();
+    expect(find.text('Pending: 62 cases (60.2%)'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('kpi-row-disposed')));
+    await tester.pumpAndSettle();
+    expect(find.text('Disposed: 41 cases (39.8%)'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('kpi-row-total')));
+    await tester.pumpAndSettle();
+    expect(find.text('Total Crime: 103 cases (100%)'), findsOneWidget);
+
+    // Small phone width (360x640) renders without overflow.
+    tester.view.physicalSize = const Size(360, 640);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('analytics-kpi-donut-card')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Time Wise calendar filter opens and filters cases',
+      (tester) async {
+    await pump(tester);
+    expect(find.byKey(const Key('analytics-calendar-filter')), findsOneWidget);
+    expect(find.text('Time Wise'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('analytics-calendar-filter')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Range').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Under 1 month').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Under 1 month'), findsWidgets);
+    expect(find.text('103 (100%)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('IO pendency card expands and collapses cases on tap',
+      (tester) async {
+    await pump(tester);
+    expect(find.text('PSI Shinde'), findsOneWidget);
+    expect(find.text('Case 40'), findsNothing);
+
+    await tester.tap(find.text('PSI Shinde'));
+    await tester.pumpAndSettle();
+    expect(find.text('Case 40'), findsOneWidget);
+
+    await tester.tap(find.text('PSI Shinde'));
+    await tester.pumpAndSettle();
+    expect(find.text('Case 40'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 }

@@ -199,9 +199,11 @@ class ModuleHubScreenAppBar extends StatelessWidget
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.poppins(
-                    fontSize: 9,
+                    fontSize: 10,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.goldPrimary,
+                    color: isDarkHeader
+                        ? AppColors.goldPrimary
+                        : AppColors.navyDark,
                   ),
                 ),
               ),

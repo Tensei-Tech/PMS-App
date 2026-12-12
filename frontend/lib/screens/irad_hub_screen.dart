@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import '../widgets/module_hub_screen_app_bar.dart';
 import '../widgets/modern_date_filter_calendar.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -2103,7 +2102,7 @@ class _IradHubScreenState extends State<IradHubScreen>
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              'IRAD (Integrated Road Accident Database)',
+              'IRAD',
               style: GoogleFonts.poppins(
                 color: AppColors.navyDark,
                 fontWeight: FontWeight.w700,
@@ -2111,7 +2110,7 @@ class _IradHubScreenState extends State<IradHubScreen>
               ),
             ),
             Text(
-              'National Database Collision Records',
+              'Integrated Road Accident Database',
               style: GoogleFonts.poppins(
                 color: AppColors.lightSubText,
                 fontSize: 11,
@@ -2120,29 +2119,22 @@ class _IradHubScreenState extends State<IradHubScreen>
           ],
         ),
         actions: [
-          ModuleHubScreenAppBar.buildAddCaseButton(
-            context: context,
-            onPressed: _openNewCaseForm,
-          ),
-          const SizedBox(width: 8),
-
-          // Summary Button (like Victim tab)
           ElevatedButton.icon(
             onPressed: () {
               _openDetailScreen(
                 title: _selectedFilterKeys.contains('all')
-                    ? 'IRAD Cases — Summary'
-                    : 'IRAD Summary — ${_getActiveFilterLabels()}',
+                    ? 'IRAD Cases — PDF'
+                    : 'IRAD PDF — ${_getActiveFilterLabels()}',
                 cases: _getActiveFilteredCases(),
               );
             },
             icon: const Icon(
-              Icons.assessment_outlined,
+              Icons.picture_as_pdf_rounded,
               color: Colors.white,
               size: 16,
             ),
             label: Text(
-              'Summary',
+              'PDF',
               style: GoogleFonts.poppins(
                 fontWeight: FontWeight.w600,
                 fontSize: 13,
@@ -2157,14 +2149,6 @@ class _IradHubScreenState extends State<IradHubScreen>
               ),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             ),
-          ),
-          const SizedBox(width: 6),
-
-          IconButton(
-            icon: const Icon(Icons.refresh_rounded,
-                color: AppColors.navyMid, size: 20),
-            tooltip: 'Refresh',
-            onPressed: _fetchIradData,
           ),
           const SizedBox(width: 12),
         ],
@@ -2549,57 +2533,7 @@ class _IradCasesDetailScreenState extends State<IradCasesDetailScreen> {
             fontSize: 16,
           ),
         ),
-        actions: [
-          if (widget.onOpenNewCaseForm != null)
-            ElevatedButton.icon(
-              onPressed: widget.onOpenNewCaseForm,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.navyMid,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-              ),
-              icon: const Icon(Icons.add_rounded, size: 16),
-              label: Text(
-                'Add Case',
-                style: GoogleFonts.poppins(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          const SizedBox(width: 8),
-          IconButton(
-            icon: const Icon(Icons.refresh_rounded, color: AppColors.navyMid),
-            tooltip: 'Refresh',
-            onPressed: () async {
-              await widget.onRefreshData();
-              _applySearch();
-            },
-          ),
-          const SizedBox(width: 8),
-        ],
       ),
-      floatingActionButton: widget.onOpenNewCaseForm != null
-          ? FloatingActionButton.extended(
-              onPressed: widget.onOpenNewCaseForm,
-              backgroundColor: AppColors.navyMid,
-              foregroundColor: Colors.white,
-              elevation: 4,
-              icon: const Icon(Icons.add_rounded, size: 20),
-              label: Text(
-                'Add Case',
-                style: GoogleFonts.poppins(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            )
-          : null,
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(16.0),

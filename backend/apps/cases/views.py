@@ -2093,12 +2093,25 @@ class TimeWiseArrestedView(TimeWisePendingView):
             months_6 = now - timedelta(days=180)
             year_1 = now - timedelta(days=365)
 
-            under_1_month = queryset.filter(created_at__gte=month_1).count()
-            months_1_to_3 = queryset.filter(created_at__gte=months_3, created_at__lt=month_1).count()
-            months_3_to_6 = queryset.filter(created_at__gte=months_6, created_at__lt=months_3).count()
-            months_6_to_12 = queryset.filter(created_at__gte=year_1, created_at__lt=months_6).count()
-            more_than_1_year = queryset.filter(created_at__lt=year_1).count()
-            
+            # One query for the creation dates (the "arrested" filter is
+            # heavy; five separate counts ran it five times).
+            under_1_month = months_1_to_3 = months_3_to_6 = months_6_to_12 = more_than_1_year = 0
+            # 'id' too: the queryset is .distinct(), so dates alone would merge
+            # two cases saved at the same moment.
+            for _case_id, created in queryset.values_list('id', 'created_at'):
+                if created is None:
+                    continue
+                if created >= month_1:
+                    under_1_month += 1
+                elif created >= months_3:
+                    months_1_to_3 += 1
+                elif created >= months_6:
+                    months_3_to_6 += 1
+                elif created >= year_1:
+                    months_6_to_12 += 1
+                else:
+                    more_than_1_year += 1
+
             results = [
                 {'period': 'Under 1 month', 'count': under_1_month},
                 {'period': '1 to 3 months', 'count': months_1_to_3},

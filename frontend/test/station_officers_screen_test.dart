@@ -12,6 +12,7 @@ import 'package:khakhi_diary/providers/auth_provider.dart';
 import 'package:khakhi_diary/screens/station_admin_panel_screen.dart';
 import 'package:khakhi_diary/screens/station_officers_screen.dart';
 import 'package:khakhi_diary/services/api_service.dart';
+import 'package:khakhi_diary/utils/app_data_cache.dart';
 import 'package:provider/provider.dart';
 
 class _Head extends AuthProvider {
@@ -27,6 +28,15 @@ class _Head extends AuthProvider {
 
 void main() {
   setUpAll(() => GoogleFonts.config.allowRuntimeFetching = false);
+
+  setUp(() {
+    StationOfficersScreen.clearSaved();
+    AppDataCache.resetForTest();
+    AppDataCache.clearCaches = () {};
+    AppDataCache.ensureFresh(AppDataCache.scopeFor(
+        uid: 'head1', stateCode: 'MH', station: 'Kamptee Police Station'));
+  });
+  tearDown(AppDataCache.resetForTest);
 
   Future<List<http.Request>> pump(WidgetTester tester, Widget home,
       {List<Map<String, dynamic>>? officers}) async {
@@ -81,19 +91,21 @@ void main() {
       (tester) async {
     await pump(tester, const StationOfficersScreen());
     expect(find.text('Kamptee Police Station'), findsOneWidget);
-    expect(find.text('Officers (2)'), findsOneWidget);
+    expect(find.text('Officers & staff'), findsOneWidget);
+    expect(find.text('Showing all 2 people'), findsOneWidget);
     expect(find.text('Ramesh Patil'), findsOneWidget);
-    expect(find.text('ASI · Buckle 4521'), findsOneWidget);
-    expect(find.text('Active'), findsOneWidget);
+    expect(find.text('ASI'), findsOneWidget);
+    expect(find.text('Buckle 4521'), findsOneWidget);
+    expect(find.text('Active'), findsNWidgets(2)); // filter + status pill
     expect(find.text('Pending approval'), findsOneWidget);
     expect(find.text('Approve'), findsOneWidget);
 
-    await tester.tap(find.text('Pending 1'));
+    await tester.tap(find.byKey(const Key('officer-filter-pending')));
     await tester.pumpAndSettle();
     expect(find.text('Ramesh Patil'), findsNothing);
     expect(find.text('Sunita Kale'), findsOneWidget);
 
-    await tester.tap(find.text('Active 1'));
+    await tester.tap(find.byKey(const Key('officer-filter-active')));
     await tester.pumpAndSettle();
     expect(find.text('Ramesh Patil'), findsOneWidget);
     expect(find.text('Sunita Kale'), findsNothing);
@@ -108,8 +120,62 @@ void main() {
     expect(approve.single.url.path, contains('u2'));
     expect(find.text('Approve'), findsNothing);
     expect(find.text('Pending approval'), findsNothing);
-    expect(find.text('Active'), findsNWidgets(2));
-    expect(find.text('Active 2'), findsOneWidget);
+    expect(find.text('Active'), findsNWidgets(3)); // filter + 2 pills
+    expect(
+        find.descendant(
+            of: find.byKey(const Key('officer-filter-active')),
+            matching: find.text('2')),
+        findsOneWidget);
+  });
+
+  testWidgets('reopening shows the last list at once, then refreshes it',
+      (tester) async {
+    await pump(tester, const StationOfficersScreen());
+    expect(find.text('Ramesh Patil'), findsOneWidget);
+
+    // Leave the page; next time the server is slow.
+    await tester.pumpWidget(const SizedBox());
+    var calls = 0;
+    ApiService.clientForTesting = MockClient((request) async {
+      calls++;
+      await Future<void>.delayed(const Duration(seconds: 3));
+      return http.Response(
+          jsonEncode([
+            {
+              'uid': 'u3',
+              'name': 'New Officer',
+              'designation': 'PC',
+              'account_status': 'active',
+            }
+          ]),
+          200,
+          headers: {'content-type': 'application/json'});
+    });
+    await tester.pumpWidget(ChangeNotifierProvider<AuthProvider>.value(
+      value: _Head(),
+      child: const MaterialApp(home: StationOfficersScreen()),
+    ));
+    await tester.pump();
+    // No spinner: the saved list is on screen while the refresh runs.
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text('Ramesh Patil'), findsOneWidget);
+    expect(calls, 1);
+
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(find.text('New Officer'), findsOneWidget);
+    expect(find.text('Ramesh Patil'), findsNothing);
+  });
+
+  testWidgets('another login does not see the saved list', (tester) async {
+    await pump(tester, const StationOfficersScreen());
+    await tester.pumpWidget(const SizedBox());
+    AppDataCache.ensureFresh(AppDataCache.scopeFor(
+        uid: 'head2', stateCode: 'MH', station: 'Kamptee Police Station'));
+    await pump(tester, const StationOfficersScreen(), officers: []);
+    expect(find.text('Ramesh Patil'), findsNothing);
+    expect(find.textContaining("You haven't created any officers yet"),
+        findsOneWidget);
   });
 
   testWidgets('no officers yet shows an empty state', (tester) async {
@@ -127,7 +193,7 @@ void main() {
     await tester.tap(find.text('All officers and staff'));
     await tester.pumpAndSettle();
     expect(find.byType(StationOfficersScreen), findsOneWidget);
-    expect(find.text('Officers (2)'), findsOneWidget);
+    expect(find.text('Showing all 2 people'), findsOneWidget);
   });
 
   testWidgets('panel cards: create, approvals, officers and staff, audit',
@@ -163,5 +229,38 @@ void main() {
         findsOneWidget);
     expect(find.text('Station Officers'), findsNothing);
     expect(find.text('Station Staff Approvals (Pending)'), findsNothing);
+  });
+
+  testWidgets('switches between grid and list view on desktop and phone',
+      (tester) async {
+    await pump(tester, const StationOfficersScreen());
+
+    // Default is grid view: two cards side-by-side at same Y.
+    expect(tester.getTopLeft(find.text('Ramesh Patil')).dy,
+        equals(tester.getTopLeft(find.text('Sunita Kale')).dy));
+
+    // Switch to list view.
+    await tester.tap(find.byKey(const Key('officers-view-list')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ListView), findsOneWidget);
+    expect(tester.getTopLeft(find.text('Sunita Kale')).dy,
+        greaterThan(tester.getTopLeft(find.text('Ramesh Patil')).dy));
+    expect(find.text('ASI  •  Buckle 4521  •  9822011234'), findsOneWidget);
+    expect(find.text('View details'), findsOneWidget);
+    expect(find.text('Approve'), findsOneWidget);
+
+    // Resize to phone width (360x780) and verify list view fits cleanly.
+    tester.view.physicalSize = const Size(360, 780);
+    await tester.pumpAndSettle();
+    expect(find.text('Ramesh Patil'), findsOneWidget);
+    expect(find.text('Sunita Kale'), findsOneWidget);
+    expect(find.text('Approve'), findsOneWidget);
+    expect(find.text('View details'), findsNothing);
+
+    // Switch back to grid view.
+    await tester.tap(find.byKey(const Key('officers-view-grid')));
+    await tester.pumpAndSettle();
+    expect(find.byType(ListView), findsNothing);
   });
 }

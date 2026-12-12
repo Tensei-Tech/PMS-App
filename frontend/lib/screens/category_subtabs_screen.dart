@@ -11,6 +11,7 @@ import '../services/case_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/app_constants.dart';
 import '../utils/translation_helper.dart';
+import '../widgets/keyboard_grid_navigator.dart';
 import '../widgets/module_hub_screen_app_bar.dart';
 import '../widgets/sub_tab_host.dart';
 import 'dar_hub_screen.dart';
@@ -251,6 +252,9 @@ class CategorySubtabsScreen extends StatefulWidget {
 }
 
 class _CategorySubtabsScreenState extends State<CategorySubtabsScreen> {
+  final GridKeyboardController _gridKeyboard = GridKeyboardController();
+  final ScrollController _gridScroll = ScrollController();
+
   @override
   void initState() {
     super.initState();
@@ -258,6 +262,13 @@ class _CategorySubtabsScreenState extends State<CategorySubtabsScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) context.read<FormIVProvider>().ensureInitialized();
     });
+  }
+
+  @override
+  void dispose() {
+    _gridScroll.dispose();
+    _gridKeyboard.dispose();
+    super.dispose();
   }
 
   String _label(String category) => widget.labels[category] ?? category;
@@ -290,42 +301,66 @@ class _CategorySubtabsScreenState extends State<CategorySubtabsScreen> {
     final records = context.watch<FormIVProvider>().records;
     final width = MediaQuery.of(context).size.width;
     final cols = subtabColumns(width);
+    final itemExtent =
+        (cols >= 3 && width < 550) ? 76.0 : subtabCardHeight(width);
+    _gridKeyboard.updateMetrics(
+      itemCount: widget.subtabs.length,
+      crossAxisCount: cols,
+      scrollController: _gridScroll,
+      itemExtent: itemExtent,
+      mainAxisSpacing: 12,
+      topPadding: 16,
+    );
 
-    return Scaffold(
-      backgroundColor: AppColors.lightBg,
-      appBar: ModuleHubScreenAppBar(
-        title: TranslationHelper.translate(context, widget.title),
-        subtitle:
-            '${TranslationHelper.translate(context, 'I to V')} · ${widget.subtabs.length} types',
-      ),
-      body: GridView.builder(
-        padding: (cols >= 3 && width < 550)
-            ? EdgeInsets.fromLTRB(
-                width < 380 ? 6 : 8, 16, width < 380 ? 6 : 8, 24)
-            : const EdgeInsets.fromLTRB(16, 16, 16, 24),
-        itemCount: widget.subtabs.length,
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: cols,
-          crossAxisSpacing:
-              (cols >= 3 && width < 550) ? (width < 380 ? 4.0 : 6.0) : 12.0,
-          mainAxisSpacing: 12,
-          mainAxisExtent:
-              (cols >= 3 && width < 550) ? 76.0 : subtabCardHeight(width),
-        ),
-        itemBuilder: (context, i) {
-          final (name, icon) = widget.subtabs[i];
-          return CategoryGridCard(
-            category: TranslationHelper.translate(context, _label(name)),
-            rawCategory: name,
-            icon: icon,
-            count: records
-                .where(
-                    (r) => FormIVSelectionScreen.recordMatchesCategory(r, name))
-                .length,
-            isAll: false,
-            onTap: () => _open(name),
-          );
+    return Focus(
+      skipTraversal: true,
+      canRequestFocus: false,
+      onKeyEvent: (_, event) => _gridKeyboard.handleKeyEvent(
+        event,
+        allowEntryFromOutside: true,
+        onActivate: (i) {
+          if (i >= 0 && i < widget.subtabs.length) {
+            _open(widget.subtabs[i].$1);
+          }
         },
+      ),
+      child: Scaffold(
+        backgroundColor: AppColors.lightBg,
+        appBar: ModuleHubScreenAppBar(
+          title: TranslationHelper.translate(context, widget.title),
+          subtitle:
+              '${TranslationHelper.translate(context, 'I to V')} · ${widget.subtabs.length} types',
+        ),
+        body: GridView.builder(
+          controller: _gridScroll,
+          padding: (cols >= 3 && width < 550)
+              ? EdgeInsets.fromLTRB(
+                  width < 380 ? 6 : 8, 16, width < 380 ? 6 : 8, 24)
+              : const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          itemCount: widget.subtabs.length,
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: cols,
+            crossAxisSpacing:
+                (cols >= 3 && width < 550) ? (width < 380 ? 4.0 : 6.0) : 12.0,
+            mainAxisSpacing: 12,
+            mainAxisExtent: itemExtent,
+          ),
+          itemBuilder: (context, i) {
+            final (name, icon) = widget.subtabs[i];
+            return CategoryGridCard(
+              category: TranslationHelper.translate(context, _label(name)),
+              rawCategory: name,
+              icon: icon,
+              count: records
+                  .where((r) =>
+                      FormIVSelectionScreen.recordMatchesCategory(r, name))
+                  .length,
+              isAll: false,
+              focusNode: _gridKeyboard.focusNodeFor(i),
+              onTap: () => _open(name),
+            );
+          },
+        ),
       ),
     );
   }
@@ -335,7 +370,7 @@ class _CategorySubtabsScreenState extends State<CategorySubtabsScreen> {
 /// categories). With two sub-tabs the first opens right away, with a switch to
 /// the other; with more, they are laid out like the Murder tile's sub-tabs and
 /// each card opens its own module's screen (no case counts shown here).
-class ModuleTabsScreen extends StatelessWidget {
+class ModuleTabsScreen extends StatefulWidget {
   final String title;
 
   /// (label, icon, page)
@@ -356,51 +391,98 @@ class ModuleTabsScreen extends StatelessWidget {
   });
 
   @override
+  State<ModuleTabsScreen> createState() => _ModuleTabsScreenState();
+}
+
+class _ModuleTabsScreenState extends State<ModuleTabsScreen> {
+  final GridKeyboardController _gridKeyboard = GridKeyboardController();
+  final ScrollController _gridScroll = ScrollController();
+
+  @override
+  void dispose() {
+    _gridScroll.dispose();
+    _gridKeyboard.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    if (openFirstTab || tabs.length == 2) {
+    if (widget.openFirstTab || widget.tabs.length == 2) {
       return SubTabHost(
         tabs: [
-          for (final (name, icon, page) in tabs) SubTab(name, icon, page),
+          for (final (name, icon, page) in widget.tabs)
+            SubTab(name, icon, page),
         ],
       );
     }
 
     final width = MediaQuery.of(context).size.width;
-    final cols = columnsOverride ??
-        (tabs.length >= 3 && width < 550 ? tabs.length : subtabColumns(width));
+    final cols = widget.columnsOverride ??
+        (widget.tabs.length >= 3 && width < 550
+            ? widget.tabs.length
+            : subtabColumns(width));
     final isCompactRow = cols >= 3 && width < 550;
-    return Scaffold(
-      backgroundColor: AppColors.lightBg,
-      appBar: ModuleHubScreenAppBar(
-        title: TranslationHelper.translate(context, title),
-        subtitle: '${tabs.length} types',
-      ),
-      body: GridView.builder(
-        padding: isCompactRow
-            ? const EdgeInsets.fromLTRB(10, 16, 10, 24)
-            : const EdgeInsets.fromLTRB(16, 16, 16, 24),
-        itemCount: tabs.length,
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: cols,
-          crossAxisSpacing: isCompactRow ? 8.0 : 12.0,
-          mainAxisSpacing: 12.0,
-          mainAxisExtent: isCompactRow ? 92.0 : subtabCardHeight(width),
-        ),
-        itemBuilder: (context, i) {
-          final (name, icon, page) = tabs[i];
-          return CategoryGridCard(
-            category: TranslationHelper.translate(context, name),
-            rawCategory: name,
-            icon: icon,
-            count: 0,
-            showCount: false,
-            isAll: false,
-            onTap: () => Navigator.push(
+    final itemExtent = isCompactRow ? 92.0 : subtabCardHeight(width);
+    _gridKeyboard.updateMetrics(
+      itemCount: widget.tabs.length,
+      crossAxisCount: cols,
+      scrollController: _gridScroll,
+      itemExtent: itemExtent,
+      mainAxisSpacing: 12.0,
+      topPadding: 16.0,
+    );
+
+    return Focus(
+      skipTraversal: true,
+      canRequestFocus: false,
+      onKeyEvent: (_, event) => _gridKeyboard.handleKeyEvent(
+        event,
+        allowEntryFromOutside: true,
+        onActivate: (i) {
+          if (i >= 0 && i < widget.tabs.length) {
+            final (_, _, page) = widget.tabs[i];
+            Navigator.push(
               context,
               AppTheme.fadeSlideRoute(page: Builder(builder: page)),
-            ),
-          );
+            );
+          }
         },
+      ),
+      child: Scaffold(
+        backgroundColor: AppColors.lightBg,
+        appBar: ModuleHubScreenAppBar(
+          title: TranslationHelper.translate(context, widget.title),
+          subtitle: '${widget.tabs.length} types',
+        ),
+        body: GridView.builder(
+          controller: _gridScroll,
+          padding: isCompactRow
+              ? const EdgeInsets.fromLTRB(10, 16, 10, 24)
+              : const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          itemCount: widget.tabs.length,
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: cols,
+            crossAxisSpacing: isCompactRow ? 8.0 : 12.0,
+            mainAxisSpacing: 12.0,
+            mainAxisExtent: itemExtent,
+          ),
+          itemBuilder: (context, i) {
+            final (name, icon, page) = widget.tabs[i];
+            return CategoryGridCard(
+              category: TranslationHelper.translate(context, name),
+              rawCategory: name,
+              icon: icon,
+              count: 0,
+              showCount: false,
+              isAll: false,
+              focusNode: _gridKeyboard.focusNodeFor(i),
+              onTap: () => Navigator.push(
+                context,
+                AppTheme.fadeSlideRoute(page: Builder(builder: page)),
+              ),
+            );
+          },
+        ),
       ),
     );
   }

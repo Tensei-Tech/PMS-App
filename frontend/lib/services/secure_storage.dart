@@ -77,14 +77,22 @@ class SecureStorage {
     }
   }
 
+  /// Removes [key] everywhere it is kept. [write] keeps two copies in
+  /// SharedPreferences ('sec_<key>' and '<key>'); both are removed, else
+  /// [read] would find the old value again (e.g. a token after logout).
   Future<void> delete({required String key}) async {
     _memoryCache.remove(key);
     try {
       if (!kIsWeb) {
         await _storage.delete(key: key);
       }
+    } catch (e) {
+      if (kDebugMode) debugPrint('[SecureStorage] delete error for $key: $e');
+    }
+    try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove('sec_$key');
+      await prefs.remove(key);
     } catch (e) {
       if (kDebugMode) debugPrint('[SecureStorage] delete error for $key: $e');
     }
@@ -96,10 +104,16 @@ class SecureStorage {
       if (!kIsWeb) {
         await _storage.deleteAll();
       }
+    } catch (e) {
+      if (kDebugMode) debugPrint('[SecureStorage] deleteAll error: $e');
+    }
+    try {
       final prefs = await SharedPreferences.getInstance();
       final keys = prefs.getKeys().where((k) => k.startsWith('sec_')).toList();
       for (final k in keys) {
         await prefs.remove(k);
+        // The plain copy written next to it.
+        await prefs.remove(k.substring('sec_'.length));
       }
     } catch (e) {
       if (kDebugMode) debugPrint('[SecureStorage] deleteAll error: $e');

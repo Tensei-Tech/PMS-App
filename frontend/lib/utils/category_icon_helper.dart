@@ -300,7 +300,7 @@ class CategoryIconHelper {
       case 'molestation':
         return Icons.front_hand_rounded;
       case 'extortion':
-        return Icons.request_quote_rounded;
+        return Icons.currency_rupee_rounded;
       case 'other ipc':
       case 'ipc':
         return Icons.balance_rounded;
@@ -353,6 +353,33 @@ class CategoryIconHelper {
         getIcon(category),
         size: size,
         color: color,
+      ),
+    );
+  }
+
+  /// Builds an icon badge sized to fill a category card's available slot.
+  static Widget buildCardBadge(
+    String category, {
+    required double maxHeight,
+    required Color iconColor,
+    required Color backgroundColor,
+    double verticalPadding = 24,
+    double minBoxSize = 40,
+    double maxBoxSize = 50,
+    double borderRadius = 11,
+  }) {
+    final boxSize = (maxHeight - verticalPadding).clamp(minBoxSize, maxBoxSize);
+    return Container(
+      width: boxSize,
+      height: boxSize,
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        borderRadius: BorderRadius.circular(borderRadius),
+      ),
+      child: buildWidget(
+        category,
+        size: boxSize * 0.68,
+        color: iconColor,
       ),
     );
   }

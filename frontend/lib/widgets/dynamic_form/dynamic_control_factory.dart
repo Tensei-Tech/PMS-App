@@ -936,21 +936,24 @@ class DynamicControlFactory extends StatelessWidget {
     }
 
     final items = <DropdownMenuItem<String>>[];
+    final selectedLabels = <String>[];
     final itemValuesSeen = <String>{};
     for (final opt in uniqueOpts) {
       if (itemValuesSeen.add(opt)) {
-        items.add(
-          DropdownMenuItem<String>(
-            value: opt,
-            child: Text(
-              opt,
-              overflow: TextOverflow.ellipsis,
-              style:
-                  GoogleFonts.poppins(fontSize: 13, color: AppColors.navyDark),
-            ),
-          ),
-        );
+        selectedLabels.add(opt);
       }
+    }
+    for (var i = 0; i < selectedLabels.length; i++) {
+      final opt = selectedLabels[i];
+      items.add(
+        DropdownMenuItem<String>(
+          value: opt,
+          child: AppTheme.dropdownItemChild(
+            opt,
+            showDivider: i < selectedLabels.length - 1,
+          ),
+        ),
+      );
     }
 
     final safeValue =
@@ -964,6 +967,23 @@ class DynamicControlFactory extends StatelessWidget {
         key: ValueKey('desig_${fieldDef.fieldKey}_${safeValue ?? 'none'}'),
         initialValue: safeValue,
         isExpanded: true,
+        dropdownColor: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        menuMaxHeight: AppTheme.dropdownMaxHeight(context),
+        icon: const Icon(Icons.keyboard_arrow_down_rounded,
+            size: 20, color: AppColors.lightSubText),
+        selectedItemBuilder: (_) => [
+          for (final opt in selectedLabels)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                opt,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.poppins(
+                    fontSize: 13, color: AppColors.navyDark),
+              ),
+            ),
+        ],
         style: GoogleFonts.poppins(fontSize: 13, color: AppColors.navyDark),
         decoration: InputDecoration(
           hintText: 'Select Designation...',
@@ -2434,7 +2454,12 @@ class _DynamicDropdownWidgetState extends State<_DynamicDropdownWidget> {
     final dropdownControl = DropdownButtonFormField<String>(
       isExpanded: true,
       isDense: true,
-      iconSize: widget.dense ? 18 : 24,
+      dropdownColor: Colors.white,
+      borderRadius: BorderRadius.circular(12),
+      menuMaxHeight: AppTheme.dropdownMaxHeight(context),
+      icon: const Icon(Icons.keyboard_arrow_down_rounded,
+          size: 20, color: AppColors.lightSubText),
+      iconSize: widget.dense ? 18 : 20,
       initialValue: validVal,
       style: GoogleFonts.poppins(fontSize: 13, color: AppColors.lightText),
       hint: hintText == null
@@ -2444,17 +2469,28 @@ class _DynamicDropdownWidgetState extends State<_DynamicDropdownWidget> {
               style: widget.decoration.hintStyle ??
                   GoogleFonts.poppins(
                       fontSize: 12, color: AppColors.lightSubText)),
-      items: _options.map((opt) {
-        return DropdownMenuItem<String>(
-          value: opt,
-          child: Text(
-            opt,
-            overflow: TextOverflow.ellipsis,
-            style:
-                GoogleFonts.poppins(fontSize: 13, color: AppColors.lightText),
+      selectedItemBuilder: (_) => [
+        for (final opt in _options)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              opt,
+              overflow: TextOverflow.ellipsis,
+              style:
+                  GoogleFonts.poppins(fontSize: 13, color: AppColors.lightText),
+            ),
           ),
-        );
-      }).toList(),
+      ],
+      items: [
+        for (var i = 0; i < _options.length; i++)
+          DropdownMenuItem<String>(
+            value: _options[i],
+            child: AppTheme.dropdownItemChild(
+              _options[i],
+              showDivider: i < _options.length - 1,
+            ),
+          ),
+      ],
       onChanged: widget.readOnly
           ? null
           : (newVal) {
