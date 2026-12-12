@@ -131,7 +131,8 @@ void main() {
       expect(provider.fslDispatchReasons, isEmpty);
       expect(provider.fslReportStatuses, isEmpty);
       expect(provider.availableYears, isNotEmpty);
-      expect(provider.dashboardTabs, isNotEmpty);
+      // The tabs come from the server's dashboard_tabs setting too
+      expect(provider.dashboardTabs, isEmpty);
     });
   });
 }

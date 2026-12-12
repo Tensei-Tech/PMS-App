@@ -65,13 +65,53 @@ void main() {
       expect(provider.disposalTypes, isEmpty);
       expect(provider.disposalAuthorities, isEmpty);
 
-      // Verify fallback helpers
+      // No built-in status words: without settings nothing is a disposal
+      expect(provider.isDisposalStatus('Disposed'), isFalse);
+      expect(provider.dashboardTabs, isEmpty);
+
+      // The server's status_categories and dashboard_tabs settings decide
+      provider.setConfigsForTest({
+        'status_categories': {
+          'pending': ['Seized', 'Sent to FSL'],
+          'disposal': [
+            'Disposed',
+            'Returned to Owner',
+            'Released on Supurdnama'
+          ],
+        },
+        'dashboard_tabs': [
+          {
+            'key': 'Everything',
+            'label': 'Total',
+            'status_category': 'all',
+            'display_order': 1
+          },
+          {
+            'key': 'Open',
+            'label': 'Open',
+            'status_category': 'pending',
+            'display_order': 2
+          },
+          {
+            'key': 'Closed',
+            'label': 'Closed',
+            'status_category': 'disposal',
+            'display_order': 3
+          },
+        ],
+      });
       expect(provider.isDisposalStatus('Disposed'), isTrue);
       expect(provider.isDisposalStatus('Returned to Owner'), isTrue);
       expect(provider.isDisposalStatus('Released on Supurdnama'), isTrue);
       expect(provider.isDisposalStatus('Seized'), isFalse);
       expect(provider.isPendingStatus('Seized'), isTrue);
       expect(provider.isPendingStatus('Sent to FSL'), isTrue);
+
+      // Tabs are found by their category, whatever their names
+      expect(provider.allTabKey, 'Everything');
+      expect(provider.tabCategory('Open'), 'pending');
+      expect(provider.isAllTab('Everything'), isTrue);
+      expect(provider.isAllTab('Closed'), isFalse);
     });
   });
 }

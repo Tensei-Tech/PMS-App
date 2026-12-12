@@ -22,6 +22,13 @@ class MuddemalProvider extends BaseModuleProvider {
   Map<String, dynamic> _configs = {};
   Map<String, dynamic> get configs => _configs;
 
+  /// Gives the provider settings without the server (tests)
+  @visibleForTesting
+  void setConfigsForTest(Map<String, dynamic> configs) {
+    _configs = configs;
+    notifyListeners();
+  }
+
   List<Map<String, dynamic>> get sourceModules {
     final raw = _configs['source_modules'];
     if (raw is List) {
