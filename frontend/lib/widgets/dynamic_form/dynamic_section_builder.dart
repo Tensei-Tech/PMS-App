@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../services/dynamic_options_service.dart';
 import '../../theme/app_theme.dart';
 import 'dynamic_control_factory.dart';
 import 'dynamic_field_model.dart';
@@ -61,6 +62,10 @@ class DynamicSectionCard extends StatefulWidget {
   /// instead of stretching its fields across it (N.C.). Default false.
   final bool keepColumnWidth;
 
+  /// All fields side by side on one line (Crime Spot's four), on any card
+  /// at least 560 wide; narrower, they stack
+  final bool singleRow;
+
   const DynamicSectionCard({
     super.key,
     required this.title,
@@ -91,6 +96,7 @@ class DynamicSectionCard extends StatefulWidget {
     this.showToggle = true,
     this.dense = false,
     this.keepColumnWidth = false,
+    this.singleRow = false,
   });
 
   @override
@@ -109,6 +115,38 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
   };
 
   bool _expanded = false;
+
+  // Lists of lines (e.g. seized liquors) showing an empty line from "Add"
+  final Set<String> _blankLine = {};
+
+  // The open line of such a list (its choice); the others are folded
+  final Map<String, String> _openLine = {};
+
+  // A list whose line just turned to Other: its name box takes the cursor
+  String? _focusTyped;
+
+  // Choice lists being fetched for the Search Warrant line
+  final Set<String> _optionFetches = {};
+
+  /// A field's choices: its own, else its source's from the cache; a source
+  /// not yet loaded is fetched and the card rebuilt when it arrives.
+  List<String> _choicesOf(DynamicFieldDef f) {
+    if (f.options.isNotEmpty) return f.options;
+    final src = (f.optionsSource ?? '').trim();
+    if (src.isEmpty) return const [];
+    final svc = DynamicOptionsService();
+    final cached = svc.getCachedOptions(src, stationId: widget.stationId);
+    if (cached != null) return cached;
+    if (_optionFetches.add(src)) {
+      svc.fetchOptions(src, stationId: widget.stationId).then((_) {
+        _optionFetches.remove(src);
+        if (mounted) setState(() {});
+      }).catchError((_) {
+        _optionFetches.remove(src);
+      });
+    }
+    return const [];
+  }
 
   bool get _isExpanded => widget.isExpanded ?? _expanded;
 
@@ -548,6 +586,86 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
                                 f.fieldConfig?['step'] != 1)
                               f.fieldKey,
                         };
+                        // One line of fields (field_config 'row', e.g. a
+                        // seized liquor): drawn where its first field is,
+                        // each field with what it opens underneath
+                        final rowMembers = <String, List<DynamicFieldDef>>{};
+                        for (final f in visibleFields) {
+                          final row = f.fieldConfig?['row']?.toString();
+                          if (row != null && row.isNotEmpty) {
+                            rowMembers.putIfAbsent(row, () => []).add(f);
+                          }
+                        }
+                        // Fields opened by a line field (and what they open)
+                        List<DynamicFieldDef> rowChildren(DynamicFieldDef m) {
+                          final skip = m.fieldConfig?['with_date'] == true
+                              ? '${m.fieldKey}_date'
+                              : null;
+                          final out = <DynamicFieldDef>[];
+                          for (final c in visibleFields) {
+                            if (c.dependsOnFieldKey?.trim() != m.fieldKey ||
+                                c.fieldKey == skip ||
+                                c.fieldConfig?['row'] != null) {
+                              continue;
+                            }
+                            out.add(c);
+                            for (final g in visibleFields) {
+                              if (g.dependsOnFieldKey?.trim() == c.fieldKey) {
+                                out.add(g);
+                              }
+                            }
+                          }
+                          return out;
+                        }
+
+                        // A multi-select whose every choice opens a line of
+                        // its own (Prohibition: Seized Liquor): drawn as those
+                        // lines, each with a dropdown of its choice in front,
+                        // instead of as one multi-select box.
+                        // list key -> choice -> line id, in field order
+                        final lineLists = <String, Map<String, String>>{};
+                        for (final f in widget.fields) {
+                          final row = f.fieldConfig?['row']?.toString() ?? '';
+                          final dep = f.dependsOnFieldKey?.trim() ?? '';
+                          final choice = f.dependsOnValue?.trim() ?? '';
+                          if (row.isEmpty || dep.isEmpty || choice.isEmpty) {
+                            continue;
+                          }
+                          final list = widget.fields
+                              .where((x) => x.fieldKey == dep)
+                              .firstOrNull;
+                          if (list?.fieldType != 'multi_select') continue;
+                          lineLists
+                              .putIfAbsent(dep, () => {})
+                              .putIfAbsent(choice, () => row);
+                        }
+                        // Fields a choice opens outside its line (Specify
+                        // Liquor Type for Other): drawn under its dropdown
+                        List<DynamicFieldDef> choiceExtras(
+                                String listKey, String choice) =>
+                            [
+                              for (final f in visibleFields)
+                                if (f.dependsOnFieldKey?.trim() == listKey &&
+                                    f.dependsOnValue?.trim() == choice &&
+                                    f.fieldConfig?['row'] == null)
+                                  f
+                            ];
+
+                        final rowHiddenKeys = <String>{
+                          for (final members in rowMembers.values) ...[
+                            for (final m in members.skip(1)) m.fieldKey,
+                            for (final m in members)
+                              for (final c in rowChildren(m)) c.fieldKey,
+                          ],
+                          for (final e in lineLists.entries) ...[
+                            for (final row in e.value.values)
+                              for (final m in rowMembers[row] ?? const [])
+                                m.fieldKey,
+                            for (final choice in e.value.keys)
+                              for (final x in choiceExtras(e.key, choice))
+                                x.fieldKey,
+                          ],
+                        };
                         // Court Filing numbers: only one of them can be
                         // entered; once one is filled the empty others lock
                         // (a case saved earlier with several keeps them
@@ -572,7 +690,89 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
                             bool hideLabel = false,
                             bool stepLocked = false,
                             bool stepLine = false,
-                            double? checkboxBoxHeight}) {
+                            double? checkboxBoxHeight,
+                            Widget? checkboxChild,
+                            bool? dense,
+                            bool noSame = false}) {
+                          // A "same as" tick (field_config same_as_target)
+                          // sits at the right of this box's name; ticked,
+                          // the box shows the copied text and is locked
+                          if (!noSame) {
+                            final same = widget.fields
+                                .where((x) =>
+                                    x.fieldConfig?['same_as_target'] ==
+                                    f.fieldKey)
+                                .firstOrNull;
+                            if (same != null) {
+                              final sv = widget.values[same.fieldKey];
+                              final on = sv == true ||
+                                  sv == 'true' ||
+                                  sv == 1 ||
+                                  sv == '1' ||
+                                  sv == 'Yes';
+                              final ro = widget.readOnly || same.isReadOnly;
+                              final control = buildControl(
+                                  on ? f.copyWith(isReadOnly: true) : f,
+                                  oneLine: oneLine,
+                                  hideLabel: hideLabel,
+                                  dense: dense,
+                                  noSame: true);
+                              final tick = InkWell(
+                                borderRadius: BorderRadius.circular(6),
+                                onTap: ro
+                                    ? null
+                                    : () {
+                                        widget.values[same.fieldKey] = !on;
+                                        widget.onValueChanged(
+                                            same.fieldKey, !on);
+                                      },
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 2, vertical: 1),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                          on
+                                              ? Icons.check_box
+                                              : Icons.check_box_outline_blank,
+                                          size: 16,
+                                          color: on
+                                              ? AppColors.navyMid
+                                              : AppColors.lightSubText),
+                                      const SizedBox(width: 5),
+                                      Text(same.fieldLabel,
+                                          style: GoogleFonts.poppins(
+                                              fontSize: 11.5,
+                                              color: on
+                                                  ? AppColors.navyMid
+                                                  : AppColors.lightSubText)),
+                                    ],
+                                  ),
+                                ),
+                              );
+                              if (hideLabel) {
+                                return Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Align(
+                                        alignment: Alignment.centerRight,
+                                        child: tick),
+                                    control,
+                                  ],
+                                );
+                              }
+                              return Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  control,
+                                  Positioned(top: -1, right: 0, child: tick),
+                                ],
+                              );
+                            }
+                          }
                           // A panchanama tick keeps its date & time in
                           // '<key>_date'; when its own date & time is a field
                           // (one datetime field opened by the tick, e.g.
@@ -656,53 +856,54 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
                           final inner = nestedDates[f.fieldKey];
                           return DynamicControlFactory(
                             fieldDef: f,
-                            dense: widget.dense,
+                            dense: dense ?? widget.dense,
                             oneLineTextArea: oneLine,
                             stepLocked: stepLocked,
                             stepLine: stepLine,
                             hideLabel: hideLabel,
                             checkboxBoxHeight: checkboxBoxHeight,
                             lockedHint: groupLockHint(f),
-                            checkboxChild: inner == null
-                                ? null
-                                : LayoutBuilder(
-                                    builder: (context, box) {
-                                      final controls = [
-                                        for (final d in inner)
-                                          buildControl(d, hideLabel: true),
-                                      ];
-                                      if (controls.length > 1 &&
-                                          box.maxWidth >= 420) {
-                                        return Row(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            for (var i = 0;
-                                                i < controls.length;
-                                                i++) ...[
-                                              if (i > 0)
-                                                const SizedBox(width: 10),
-                                              Expanded(child: controls[i]),
+                            checkboxChild: checkboxChild ??
+                                (inner == null
+                                    ? null
+                                    : LayoutBuilder(
+                                        builder: (context, box) {
+                                          final controls = [
+                                            for (final d in inner)
+                                              buildControl(d, hideLabel: true),
+                                          ];
+                                          if (controls.length > 1 &&
+                                              box.maxWidth >= 420) {
+                                            return Row(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                for (var i = 0;
+                                                    i < controls.length;
+                                                    i++) ...[
+                                                  if (i > 0)
+                                                    const SizedBox(width: 10),
+                                                  Expanded(child: controls[i]),
+                                                ],
+                                              ],
+                                            );
+                                          }
+                                          return Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.stretch,
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              for (var i = 0;
+                                                  i < controls.length;
+                                                  i++) ...[
+                                                if (i > 0)
+                                                  const SizedBox(height: 8),
+                                                controls[i],
+                                              ],
                                             ],
-                                          ],
-                                        );
-                                      }
-                                      return Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.stretch,
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          for (var i = 0;
-                                              i < controls.length;
-                                              i++) ...[
-                                            if (i > 0)
-                                              const SizedBox(height: 8),
-                                            controls[i],
-                                          ],
-                                        ],
-                                      );
-                                    },
-                                  ),
+                                          );
+                                        },
+                                      )),
                             controller: fieldCtrl,
                             value: widget.values[f.fieldKey],
                             onChanged: (val) {
@@ -822,9 +1023,1202 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
                           );
                         }
 
+                        // One line of fields (field_config 'row'): side by
+                        // side on a wide card, one under the other on a
+                        // phone; what a field opens sits under it (inside
+                        // the box for a checkbox), and 'locked_until' greys a
+                        // field out until that field has an answer
+                        //
+                        // [names] false: no name above each box (the list of
+                        // lines draws the names once, [namesOnly] gives that
+                        // line of names); [lead] is drawn in front (the
+                        // line's dropdown) and [trail] at the end (remove).
+                        Widget rowLine(DynamicFieldDef first,
+                            {bool names = true,
+                            bool namesOnly = false,
+                            Widget? lead,
+                            String? leadName,
+                            Widget? trail,
+                            bool divider = true}) {
+                          final members =
+                              rowMembers[first.fieldConfig!['row'].toString()]!;
+                          bool answered(String key) {
+                            final v = (widget.values[key] ?? '')
+                                .toString()
+                                .trim()
+                                .toLowerCase();
+                            return v.isNotEmpty && v != 'no' && v != 'false';
+                          }
+
+                          String shortName(DynamicFieldDef f) =>
+                              (f.fieldConfig?['short_label'] ??
+                                      f.fieldConfig?['step_label'] ??
+                                      f.fieldLabel)
+                                  .toString();
+                          // The name line above each box: as high as a
+                          // step's name (22 + 5), so all boxes start level
+                          Widget header(Widget child) => Padding(
+                                padding: const EdgeInsets.only(bottom: 5),
+                                child: SizedBox(
+                                  height: 22,
+                                  child: Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: child,
+                                  ),
+                                ),
+                              );
+                          Widget name(String text) => Text(
+                                text,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.poppins(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.navyDark,
+                                ),
+                              );
+                          Widget greyed(bool on, Widget child) => on
+                              ? IgnorePointer(
+                                  child: ExcludeFocus(
+                                      child:
+                                          Opacity(opacity: 0.45, child: child)))
+                              : child;
+                          Widget box(DynamicFieldDef f) =>
+                              buildControl(f, hideLabel: true, dense: true);
+
+                          // A checkbox: the tick sits on the name line, the
+                          // fields it opens below, greyed out until ticked
+                          Widget tickCell(DynamicFieldDef m) {
+                            final ticked = answered(m.fieldKey);
+                            void toggle() {
+                              final v = !ticked;
+                              widget.values[m.fieldKey] = v;
+                              widget.controllers[m.fieldKey]?.text =
+                                  v.toString();
+                              widget.onValueChanged(m.fieldKey, v);
+                              _pruneHiddenFields();
+                              if (mounted) setState(() {});
+                            }
+
+                            final readOnly = widget.readOnly || m.isReadOnly;
+                            final opened = [
+                              for (final c in widget.fields)
+                                if (c.dependsOnFieldKey?.trim() == m.fieldKey) c
+                            ];
+                            final more = [
+                              for (final c in opened) ...rowChildren(c)
+                            ];
+                            if (!names) {
+                              // The tick in front of the box it opens
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Row(
+                                    children: [
+                                      SizedBox(
+                                        width: 22,
+                                        height: 22,
+                                        child: Checkbox(
+                                          value: ticked,
+                                          activeColor: AppColors.navyMid,
+                                          visualDensity: VisualDensity.compact,
+                                          materialTapTargetSize:
+                                              MaterialTapTargetSize.shrinkWrap,
+                                          onChanged:
+                                              readOnly ? null : (_) => toggle(),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Expanded(
+                                        child: opened.isEmpty
+                                            ? const SizedBox.shrink()
+                                            : greyed(!ticked, box(opened[0])),
+                                      ),
+                                    ],
+                                  ),
+                                  for (final c in [...opened.skip(1), ...more])
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 6),
+                                      child: box(c),
+                                    ),
+                                ],
+                              );
+                            }
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                header(InkWell(
+                                  onTap: readOnly ? null : toggle,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: Checkbox(
+                                          value: ticked,
+                                          activeColor: AppColors.navyMid,
+                                          visualDensity: VisualDensity.compact,
+                                          materialTapTargetSize:
+                                              MaterialTapTargetSize.shrinkWrap,
+                                          onChanged:
+                                              readOnly ? null : (_) => toggle(),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Flexible(child: name(shortName(m))),
+                                    ],
+                                  ),
+                                )),
+                                for (var i = 0; i < opened.length; i++)
+                                  Padding(
+                                    padding:
+                                        EdgeInsets.only(top: i > 0 ? 6 : 0),
+                                    child: greyed(!ticked, box(opened[i])),
+                                  ),
+                                for (final c in more)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 6),
+                                    child: box(c),
+                                  ),
+                              ],
+                            );
+                          }
+
+                          // Each cell with the name of its column
+                          final cells = <Widget>[];
+                          final cellNames = <String>[];
+                          for (final m in members) {
+                            if (m.fieldType == 'checkbox') {
+                              cellNames.add(shortName(m));
+                              cells.add(namesOnly
+                                  ? const SizedBox.shrink()
+                                  : tickCell(m));
+                              continue;
+                            }
+                            if (m.fieldConfig?['step'] != null) {
+                              // A step draws its own name line
+                              final lockKey =
+                                  m.fieldConfig?['locked_until']?.toString();
+                              cellNames.add(shortName(m));
+                              cells.add(namesOnly
+                                  ? const SizedBox.shrink()
+                                  : buildControl(m,
+                                      hideLabel: !names,
+                                      stepLocked: lockKey != null &&
+                                          !answered(lockKey)));
+                              continue;
+                            }
+                            // A dropdown, and beside it, on the same line,
+                            // the field its answer opens (e.g. Disposal, then
+                            // Destroyed date or Other date); the slot stays
+                            // while nothing is chosen
+                            cellNames.add(shortName(m));
+                            cells.add(namesOnly
+                                ? const SizedBox.shrink()
+                                : Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (names) header(name(shortName(m))),
+                                      box(m),
+                                    ],
+                                  ));
+                            final kids = rowChildren(m);
+                            if ((lead != null || leadName != null) &&
+                                !widget.readOnly) {
+                              // In a list of lines being edited (one line
+                              // open) the slot is a column only while it
+                              // shows something (Disposal chosen), named
+                              // after what it shows
+                              if (kids.isEmpty) continue;
+                              cellNames.add(shortName(kids.first));
+                              cells.add(namesOnly
+                                  ? const SizedBox.shrink()
+                                  : Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (names)
+                                          header(name(shortName(kids.first))),
+                                        box(kids.first),
+                                      ],
+                                    ));
+                              continue;
+                            }
+                            // The slot's column name: "Disposal date" when
+                            // every field it can show is a date
+                            final all = [
+                              for (final c in widget.fields)
+                                if (c.dependsOnFieldKey?.trim() == m.fieldKey &&
+                                    c.fieldConfig?['row'] == null)
+                                  c
+                            ];
+                            cellNames.add(all.isNotEmpty &&
+                                    all.every((c) => c.fieldType == 'date')
+                                ? '${shortName(m)} date'
+                                : all.isEmpty
+                                    ? ''
+                                    : shortName(all.first));
+                            cells.add(kids.isEmpty || namesOnly
+                                ? const SizedBox.shrink()
+                                : Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (names)
+                                        header(name(shortName(kids.first))),
+                                      box(kids.first),
+                                    ],
+                                  ));
+                          }
+                          if (namesOnly) {
+                            for (var i = 0; i < cells.length; i++) {
+                              cells[i] = name(cellNames[i]);
+                            }
+                          }
+                          if (lead != null || leadName != null) {
+                            cells.insert(
+                                0,
+                                namesOnly
+                                    ? name(leadName ?? '')
+                                    : Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          if (names)
+                                            header(name(leadName ?? '')),
+                                          if (lead != null) lead,
+                                        ],
+                                      ));
+                          }
+                          final hasLead = lead != null || leadName != null;
+                          final wideLine = constraints.maxWidth >= 560;
+                          final title = hasLead
+                              ? null
+                              : first.fieldConfig?['row_title']?.toString();
+                          if (namesOnly) {
+                            // Only the names line of a wide list
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 6),
+                              child: Row(
+                                children: [
+                                  for (var i = 0; i < cells.length; i++) ...[
+                                    if (i > 0) const SizedBox(width: 12),
+                                    Expanded(
+                                        flex: hasLead && i == 0 ? 3 : 2,
+                                        child: cells[i]),
+                                  ],
+                                  if (trail != null) ...[
+                                    const SizedBox(width: 8),
+                                    trail,
+                                  ],
+                                ],
+                              ),
+                            );
+                          }
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (title != null && title.isNotEmpty) ...[
+                                Text(
+                                  title,
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.navyDark,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                              ],
+                              if (wideLine)
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    for (var i = 0; i < cells.length; i++) ...[
+                                      if (i > 0) const SizedBox(width: 12),
+                                      Expanded(
+                                          flex: hasLead && i == 0 ? 3 : 2,
+                                          child: cells[i]),
+                                    ],
+                                    if (trail != null) ...[
+                                      const SizedBox(width: 8),
+                                      Padding(
+                                        // Level with the boxes
+                                        padding: EdgeInsets.only(
+                                            top: names ? 27 : 0),
+                                        child: trail,
+                                      ),
+                                    ],
+                                  ],
+                                )
+                              else ...[
+                                for (var i = 0; i < cells.length; i++)
+                                  if (cells[i] is! SizedBox)
+                                    Padding(
+                                      padding: EdgeInsets.only(
+                                          top: i > 0 ? rowSpacing : 0),
+                                      child: cells[i],
+                                    ),
+                                if (trail != null)
+                                  Align(
+                                      alignment: Alignment.centerRight,
+                                      child: trail),
+                              ],
+                              if (divider) ...[
+                                const SizedBox(height: 8),
+                                const Divider(
+                                    height: 1, color: AppColors.lightBorder),
+                              ],
+                            ],
+                          );
+                        }
+
+                        // The lines of a multi-select (see lineLists): one
+                        // line per picked choice with a dropdown of it in
+                        // front, the column names once above them on a wide
+                        // card, a remove button per line and an "Add" button
+                        // while choices are left
+                        Widget lineList(DynamicFieldDef list) {
+                          final lines = lineLists[list.fieldKey]!;
+                          final key = list.fieldKey;
+                          final itemName = (list.fieldConfig?['line_label']
+                                      ?.toString() ??
+                                  list.fieldLabel
+                                      .replaceFirst(RegExp(r'^Seized\s+'), ''))
+                              .trim();
+                          final readOnly = widget.readOnly || list.isReadOnly;
+                          final raw = widget.values[key] ??
+                              widget.controllers[key]?.text;
+                          final picked = raw is List
+                              ? raw.map((e) => e.toString().trim()).toList()
+                              : (raw ?? '')
+                                  .toString()
+                                  .replaceAll(RegExp(r'^\[|\]$'), '')
+                                  .split(',')
+                                  .map((s) => s.trim())
+                                  .toList();
+                          final chosen = [
+                            for (final c in picked)
+                              if (lines.containsKey(c) &&
+                                  rowMembers.containsKey(lines[c]))
+                                c
+                          ];
+                          final left = [
+                            for (final c in lines.keys)
+                              if (!chosen.contains(c)) c
+                          ];
+
+                          void setPicked(List<String> v) {
+                            widget.values[key] = v;
+                            widget.controllers[key]?.text = v.join(', ');
+                            widget.onValueChanged(key, v);
+                            _pruneHiddenFields();
+                            if (mounted) setState(() {});
+                          }
+
+                          // Another choice for a line: its answers move to
+                          // the same fields of the new choice
+                          void change(String? from, String to) {
+                            if (from != null) {
+                              final a = lines[from]!, b = lines[to]!;
+                              final known = {
+                                for (final f in widget.fields) f.fieldKey
+                              };
+                              for (final f in widget.fields) {
+                                if (!f.fieldKey.startsWith('${a}_')) continue;
+                                final target =
+                                    '$b${f.fieldKey.substring(a.length)}';
+                                if (!known.contains(target)) continue;
+                                for (final suffix in const ['', '_date']) {
+                                  final v =
+                                      widget.values['${f.fieldKey}$suffix'];
+                                  if (v == null) continue;
+                                  widget.values['$target$suffix'] = v;
+                                  widget.controllers['$target$suffix']?.text =
+                                      v.toString();
+                                  widget.onValueChanged('$target$suffix', v);
+                                }
+                              }
+                            }
+                            _blankLine.remove(key);
+                            _openLine[key] = to;
+                            // Other: the cursor goes into its name box
+                            if (widget.fields.any((f) =>
+                                f.dependsOnFieldKey?.trim() == key &&
+                                f.dependsOnValue?.trim() == to &&
+                                f.fieldType == 'text' &&
+                                f.fieldConfig?['row'] == null)) {
+                              _focusTyped = key;
+                            }
+                            setPicked([
+                              for (final c in chosen) c == from ? to : c,
+                              if (from == null) to,
+                            ]);
+                          }
+
+                          Widget dropdown(String? current) {
+                            final items = [
+                              if (current != null) current,
+                              ...left
+                            ];
+                            return DropdownButtonFormField<String>(
+                              // A new choice is a new box (initialValue is
+                              // read once)
+                              key: ValueKey('line_${key}_${current ?? ''}'),
+                              initialValue: current,
+                              isExpanded: true,
+                              isDense: true,
+                              hint: Text('Select ${itemName.toLowerCase()}',
+                                  style: GoogleFonts.poppins(
+                                      fontSize: 13,
+                                      color: AppColors.lightSubText)),
+                              style: GoogleFonts.poppins(
+                                  fontSize: 13, color: AppColors.lightText),
+                              decoration: InputDecoration(
+                                isDense: true,
+                                filled: true,
+                                fillColor: Colors.white,
+                                contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 10),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                  borderSide: const BorderSide(
+                                      color: AppColors.lightBorder),
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                  borderSide: const BorderSide(
+                                      color: AppColors.lightBorder),
+                                ),
+                              ),
+                              items: [
+                                for (final c in items)
+                                  DropdownMenuItem(
+                                    value: c,
+                                    child: Text(c,
+                                        overflow: TextOverflow.ellipsis),
+                                  ),
+                              ],
+                              onChanged: readOnly
+                                  ? null
+                                  : (v) {
+                                      if (v != null && v != current) {
+                                        change(current, v);
+                                      }
+                                    },
+                            );
+                          }
+
+                          // The one text field a choice opens (Other: Specify
+                          // Liquor Type), if it has exactly one
+                          DynamicFieldDef? typedField(String c) {
+                            final x = choiceExtras(key, c);
+                            return x.length == 1 && x.first.fieldType == 'text'
+                                ? x.first
+                                : null;
+                          }
+
+                          // The line's title: the typed name for Other
+                          String titleOf(String c) {
+                            final t = typedField(c);
+                            final v = t == null
+                                ? ''
+                                : (widget.values[t.fieldKey] ?? '')
+                                    .toString()
+                                    .trim();
+                            return v.isEmpty ? c : v;
+                          }
+
+                          // Other: the Liquor box itself takes the typed
+                          // name (saved in its text field), with the arrow
+                          // still opening the list of liquors
+                          Widget typedBox(String c, DynamicFieldDef t) {
+                            final ctrl = widget.controllers.putIfAbsent(
+                                t.fieldKey,
+                                () => TextEditingController(
+                                    text:
+                                        widget.values[t.fieldKey]?.toString() ??
+                                            ''));
+                            final focus = _focusTyped == key;
+                            if (focus) _focusTyped = null;
+                            final border = OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                              borderSide: const BorderSide(
+                                  color: AppColors.lightBorder),
+                            );
+                            return TextField(
+                              controller: ctrl,
+                              autofocus: focus,
+                              readOnly: readOnly,
+                              style: GoogleFonts.poppins(
+                                  fontSize: 13, color: AppColors.lightText),
+                              onChanged: (v) {
+                                widget.values[t.fieldKey] = v;
+                                widget.onValueChanged(t.fieldKey, v);
+                              },
+                              decoration: InputDecoration(
+                                isDense: true,
+                                filled: true,
+                                fillColor: Colors.white,
+                                hintText: 'Type ${itemName.toLowerCase()} name',
+                                hintStyle: GoogleFonts.poppins(
+                                    fontSize: 13,
+                                    color: AppColors.lightSubText),
+                                contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 10),
+                                border: border,
+                                enabledBorder: border,
+                                focusedBorder: border.copyWith(
+                                    borderSide: const BorderSide(
+                                        color: AppColors.navyMid, width: 1.5)),
+                                suffixIconConstraints: const BoxConstraints(
+                                    minWidth: 36, minHeight: 18),
+                                suffixIcon: readOnly
+                                    ? null
+                                    : PopupMenuButton<String>(
+                                        tooltip:
+                                            'Choose ${itemName.toLowerCase()}',
+                                        padding: EdgeInsets.zero,
+                                        icon: const Icon(
+                                            Icons.keyboard_arrow_down,
+                                            size: 20,
+                                            color: AppColors.lightSubText),
+                                        color: Colors.white,
+                                        itemBuilder: (_) => [
+                                          for (final o in [c, ...left])
+                                            PopupMenuItem(
+                                              value: o,
+                                              child: Text(o,
+                                                  style: GoogleFonts.poppins(
+                                                      fontSize: 13,
+                                                      color: o == c
+                                                          ? AppColors.navyMid
+                                                          : AppColors
+                                                              .lightText)),
+                                            ),
+                                        ],
+                                        onSelected: (v) {
+                                          if (v != c) change(c, v);
+                                        },
+                                      ),
+                              ),
+                            );
+                          }
+
+                          // The Liquor box of a line: the typed name box
+                          // for Other, else the dropdown
+                          Widget leadBox(String c) {
+                            final t = typedField(c);
+                            return t == null ? dropdown(c) : typedBox(c, t);
+                          }
+
+                          // Delete: a red bin, no background
+                          // Both as tall as a box of the line (40, without
+                          // the 48 tap area Flutter adds around buttons)
+                          const buttonHeight = 40.0;
+                          Widget deleteButton(VoidCallback onTap) => SizedBox(
+                                width: buttonHeight,
+                                height: buttonHeight,
+                                child: IconButton(
+                                  tooltip: 'Delete',
+                                  padding: EdgeInsets.zero,
+                                  style: IconButton.styleFrom(
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap),
+                                  iconSize: 22,
+                                  color: AppColors.dangerRed,
+                                  icon: const Icon(Icons.delete_outline),
+                                  onPressed: onTap,
+                                ),
+                              );
+                          // Add: navy, as the picked Liquor seizure pill
+                          Widget addButton() => SizedBox(
+                                height: buttonHeight,
+                                child: FilledButton.icon(
+                                  onPressed: () =>
+                                      setState(() => _blankLine.add(key)),
+                                  style: FilledButton.styleFrom(
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                    minimumSize: const Size(0, buttonHeight),
+                                    backgroundColor: AppColors.navyMid,
+                                    foregroundColor: Colors.white,
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 14),
+                                    shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(8)),
+                                  ),
+                                  icon: const Icon(Icons.add, size: 18),
+                                  label: Text('Add',
+                                      style: GoogleFonts.poppins(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600)),
+                                ),
+                              );
+                          // Under the open line, on the right: the bin (an
+                          // icon only) and Add, so the line's fields get the
+                          // whole width
+                          Widget actions(
+                                  {VoidCallback? onDelete, bool add = false}) =>
+                              readOnly
+                                  ? const SizedBox.shrink()
+                                  : Padding(
+                                      padding: const EdgeInsets.only(top: 8),
+                                      child: Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.end,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.center,
+                                        children: [
+                                          if (onDelete != null)
+                                            deleteButton(onDelete),
+                                          if (add) ...[
+                                            const SizedBox(width: 8),
+                                            addButton(),
+                                          ],
+                                        ],
+                                      ),
+                                    );
+                          void remove(String c) {
+                            if (_openLine[key] == c) _openLine.remove(key);
+                            setPicked([
+                              for (final x in chosen)
+                                if (x != c) x
+                            ]);
+                          }
+
+                          // A folded line: its choice and what is filled in
+                          String nameOf(DynamicFieldDef f) =>
+                              (f.fieldConfig?['short_label'] ??
+                                      f.fieldConfig?['step_label'] ??
+                                      f.fieldLabel)
+                                  .toString();
+                          String text(String k) =>
+                              (widget.values[k] ?? '').toString().trim();
+                          bool filled(String k) {
+                            final v = text(k).toLowerCase();
+                            return v.isNotEmpty && v != 'no' && v != 'false';
+                          }
+
+                          List<String> summary(String c) {
+                            // A typed name is the title; the choice a tag
+                            final out = <String>[if (titleOf(c) != c) c];
+                            for (final m in rowMembers[lines[c]]!) {
+                              if (!filled(m.fieldKey)) continue;
+                              final n = nameOf(m);
+                              final inner = m.fieldConfig?['with_date'] == true
+                                  ? text('${m.fieldKey}_date')
+                                  : rowChildren(m)
+                                      .map((k) => text(k.fieldKey))
+                                      .firstWhere((v) => v.isNotEmpty,
+                                          orElse: () => '');
+                              if (m.fieldType == 'checkbox' ||
+                                  m.fieldConfig?['with_date'] == true) {
+                                out.add(inner.isEmpty ? n : '$n: $inner');
+                              } else {
+                                out.add('$n: ${text(m.fieldKey)}'
+                                    '${inner.isEmpty ? '' : ' $inner'}');
+                              }
+                            }
+                            return out;
+                          }
+
+                          Widget folded(String c) => Padding(
+                                padding: const EdgeInsets.only(top: 8),
+                                child: Material(
+                                  color: AppColors.lightBg,
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(10),
+                                    onTap: () => setState(() {
+                                      _openLine[key] = c;
+                                      _blankLine.remove(key);
+                                    }),
+                                    child: Container(
+                                      padding: const EdgeInsets.fromLTRB(
+                                          12, 6, 4, 6),
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(
+                                            color: AppColors.lightBorder),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          const Icon(Icons.chevron_right,
+                                              size: 20,
+                                              color: AppColors.lightSubText),
+                                          const SizedBox(width: 6),
+                                          Text(titleOf(c),
+                                              style: GoogleFonts.poppins(
+                                                  fontSize: 13.5,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: AppColors.navyDark)),
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            child: Wrap(
+                                              spacing: 6,
+                                              runSpacing: 4,
+                                              children: [
+                                                for (final t in summary(c))
+                                                  Container(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                        horizontal: 10,
+                                                        vertical: 2),
+                                                    decoration: BoxDecoration(
+                                                      color: Colors.white,
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              999),
+                                                      border: Border.all(
+                                                          color: AppColors
+                                                              .lightBorder),
+                                                    ),
+                                                    child: Text(t,
+                                                        style: GoogleFonts.poppins(
+                                                            fontSize: 11.5,
+                                                            color: AppColors
+                                                                .lightSubText)),
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                          if (!readOnly)
+                                            deleteButton(() => remove(c)),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              );
+
+                          final wideLine = constraints.maxWidth >= 560;
+                          final showBlank = !readOnly &&
+                              left.isNotEmpty &&
+                              (chosen.isEmpty || _blankLine.contains(key));
+                          // One line open at a time while editing: the one
+                          // picked last (or clicked), none while a new line
+                          // is being added; all open when only viewing
+                          final open = readOnly
+                              ? null
+                              : showBlank
+                                  ? ''
+                                  : chosen.contains(_openLine[key])
+                                      ? _openLine[key]!
+                                      : (chosen.isEmpty ? '' : chosen.last);
+                          bool isOpen(String c) => open == null || open == c;
+                          // An open liquor: a block of its own, its field
+                          // names above its own boxes (not one table), its
+                          // bin and Add at the bottom right
+                          Widget block(List<Widget> kids) => Container(
+                                margin: const EdgeInsets.only(top: 8),
+                                padding:
+                                    const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                      color: readOnly
+                                          ? AppColors.lightBorder
+                                          : AppColors.navyMid),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: kids,
+                                ),
+                              );
+                          final children = <Widget>[
+                            for (final c in chosen)
+                              if (!isOpen(c))
+                                folded(c)
+                              else
+                                block([
+                                  rowLine(
+                                    rowMembers[lines[c]]!.first,
+                                    names: true,
+                                    divider: false,
+                                    leadName: itemName,
+                                    lead: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        leadBox(c),
+                                        for (final x in choiceExtras(key, c))
+                                          if (x != typedField(c))
+                                            Padding(
+                                              padding:
+                                                  const EdgeInsets.only(top: 6),
+                                              child: buildControl(x,
+                                                  hideLabel: true, dense: true),
+                                            ),
+                                      ],
+                                    ),
+                                  ),
+                                  if (open == c)
+                                    actions(
+                                        onDelete: () => remove(c),
+                                        add: left.isNotEmpty),
+                                ]),
+                            if (showBlank)
+                              // The new line: its Liquor box, and the bin
+                              // that drops it
+                              block([
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: SizedBox(
+                                    width: wideLine
+                                        ? math.min(
+                                            300, constraints.maxWidth * 0.22)
+                                        : double.infinity,
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Padding(
+                                          padding:
+                                              const EdgeInsets.only(bottom: 5),
+                                          child: Text(itemName,
+                                              style: GoogleFonts.poppins(
+                                                  fontSize: 12.5,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: AppColors.navyDark)),
+                                        ),
+                                        dropdown(null),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                if (chosen.isNotEmpty)
+                                  actions(
+                                      onDelete: () => setState(
+                                          () => _blankLine.remove(key))),
+                              ]),
+                          ];
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Text(
+                                list.fieldLabel,
+                                style: GoogleFonts.poppins(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.navyDark,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              ...children,
+                            ],
+                          );
+                        }
+
+                        // Gambling's Search Warrant: one line of the pill,
+                        // Issued By and Spot (the two once the pill is
+                        // ticked). Issued By's Other is typed in its own
+                        // box, saved in the field Other opens.
+                        Widget? warrantLine(List<DynamicFieldDef> all) {
+                          final pill = all
+                              .where((f) => f.fieldKey == 'gmb_warrant_type')
+                              .firstOrNull;
+                          if (pill == null) return null;
+                          final pillChoices = _choicesOf(pill);
+                          if (pillChoices.length > 1) return null;
+                          final ro = widget.readOnly || pill.isReadOnly;
+                          final pillValue = pillChoices.isEmpty
+                              ? 'Search Warrant'
+                              : pillChoices.first;
+                          String text(String k) =>
+                              (widget.values[k] ?? '').toString().trim();
+                          void set(String k, String v) {
+                            widget.values[k] = v;
+                            widget.onValueChanged(k, v);
+                          }
+
+                          final ticked = text(pill.fieldKey) == pillValue;
+                          final boxes = all
+                              .where((f) =>
+                                  f.dependsOnFieldKey?.trim() ==
+                                      pill.fieldKey &&
+                                  f.fieldType == 'dropdown')
+                              .toList();
+                          final textStyle = GoogleFonts.poppins(
+                              fontSize: 13, color: AppColors.lightText);
+                          final hintStyle = GoogleFonts.poppins(
+                              fontSize: 13, color: AppColors.lightSubText);
+                          final border = OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide:
+                                const BorderSide(color: AppColors.lightBorder),
+                          );
+                          InputDecoration deco({String? hint, Widget? end}) =>
+                              InputDecoration(
+                                isDense: true,
+                                filled: true,
+                                fillColor: Colors.white,
+                                hintText: hint,
+                                hintStyle: hintStyle,
+                                contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 10),
+                                border: border,
+                                enabledBorder: border,
+                                disabledBorder: border,
+                                focusedBorder: border.copyWith(
+                                    borderSide: const BorderSide(
+                                        color: AppColors.navyMid, width: 1.5)),
+                                suffixIcon: end,
+                                suffixIconConstraints: const BoxConstraints(
+                                    minWidth: 36, minHeight: 18),
+                              );
+
+                          // One box: a dropdown, or for Other (with a field
+                          // to hold it) a text box with the list on its arrow
+                          Widget box(DynamicFieldDef f) {
+                            final current = text(f.fieldKey);
+                            final choices = _choicesOf(f);
+                            final typed = all
+                                .where((x) =>
+                                    x.dependsOnFieldKey?.trim() == f.fieldKey &&
+                                    x.dependsOnValue?.trim() == current &&
+                                    x.fieldType == 'text')
+                                .firstOrNull;
+                            if (typed != null) {
+                              final ctrl = widget.controllers.putIfAbsent(
+                                  typed.fieldKey,
+                                  () => TextEditingController(
+                                      text: text(typed.fieldKey)));
+                              return TextField(
+                                key: ValueKey('typed_${typed.fieldKey}'),
+                                controller: ctrl,
+                                autofocus: !ro && ctrl.text.isEmpty,
+                                readOnly: ro,
+                                style: textStyle,
+                                onChanged: (v) => set(typed.fieldKey, v),
+                                decoration: deco(
+                                  hint:
+                                      'Type ${f.fieldLabel.toLowerCase().contains('issued') ? 'designation' : f.fieldLabel.toLowerCase()}',
+                                  end: ro
+                                      ? null
+                                      : PopupMenuButton<String>(
+                                          tooltip: f.fieldLabel,
+                                          color: Colors.white,
+                                          onSelected: (v) {
+                                            if (v != current) {
+                                              set(f.fieldKey, v);
+                                            }
+                                          },
+                                          itemBuilder: (_) => [
+                                            for (final o in choices)
+                                              PopupMenuItem(
+                                                value: o,
+                                                child: Text(o,
+                                                    style: textStyle.copyWith(
+                                                        color: o == current
+                                                            ? AppColors.navyMid
+                                                            : null)),
+                                              ),
+                                          ],
+                                          child: const Padding(
+                                            padding: EdgeInsets.symmetric(
+                                                horizontal: 8),
+                                            child: Icon(
+                                                Icons.keyboard_arrow_down,
+                                                size: 20,
+                                                color: AppColors.lightSubText),
+                                          ),
+                                        ),
+                                ),
+                              );
+                            }
+                            return DropdownButtonFormField<String>(
+                              // A new choice is a new box (initialValue is
+                              // read once)
+                              key: ValueKey('warrant_${f.fieldKey}_$current'),
+                              initialValue:
+                                  choices.contains(current) ? current : null,
+                              isExpanded: true,
+                              isDense: true,
+                              hint: Text(
+                                  f.fieldLabel.toLowerCase().contains('issued')
+                                      ? 'Select designation'
+                                      : 'Select',
+                                  style: hintStyle),
+                              style: textStyle,
+                              decoration: deco(),
+                              items: [
+                                for (final o in choices)
+                                  DropdownMenuItem(
+                                    value: o,
+                                    child: Text(o,
+                                        overflow: TextOverflow.ellipsis),
+                                  ),
+                              ],
+                              onChanged: ro
+                                  ? null
+                                  : (v) {
+                                      if (v != null) set(f.fieldKey, v);
+                                    },
+                            );
+                          }
+
+                          Widget named(DynamicFieldDef f) => Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 5),
+                                    child: Text(f.fieldLabel,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: GoogleFonts.poppins(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: AppColors.navyDark)),
+                                  ),
+                                  box(f),
+                                ],
+                              );
+
+                          final pillWidget = Material(
+                            color:
+                                ticked ? const Color(0xFFEEF0FA) : Colors.white,
+                            borderRadius: BorderRadius.circular(10),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(10),
+                              onTap: ro
+                                  ? null
+                                  : () => set(
+                                      pill.fieldKey, ticked ? '' : pillValue),
+                              child: Container(
+                                height: 40,
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 14),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                      color: ticked
+                                          ? AppColors.navyMid
+                                          : AppColors.lightBorder,
+                                      width: ticked ? 1.5 : 1),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                        ticked
+                                            ? Icons.radio_button_checked
+                                            : Icons.radio_button_unchecked,
+                                        size: 20,
+                                        color: ticked
+                                            ? AppColors.navyMid
+                                            : AppColors.lightSubText),
+                                    const SizedBox(width: 10),
+                                    Text(pillValue,
+                                        style: GoogleFonts.poppins(
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: ticked
+                                                ? AppColors.navyMid
+                                                : AppColors.lightText)),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+
+                          return LayoutBuilder(builder: (context, c) {
+                            final shown = ticked ? boxes : <DynamicFieldDef>[];
+                            final cells = [
+                              for (final f in shown)
+                                SizedBox(width: 240, child: named(f)),
+                            ];
+                            // Phones: the pill, then the boxes under it
+                            if (c.maxWidth < 560) {
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  pillWidget,
+                                  for (final f in shown)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 10),
+                                      child: named(f),
+                                    ),
+                                ],
+                              );
+                            }
+                            return Row(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                pillWidget,
+                                for (final cell in cells) ...[
+                                  const SizedBox(width: 12),
+                                  Flexible(child: cell),
+                                ],
+                              ],
+                            );
+                          });
+                        }
+
                         Widget layoutFields(List<DynamicFieldDef> all) {
+                          final warrant = warrantLine(all);
+                          if (warrant != null) return warrant;
+                          if (widget.singleRow) {
+                            final line = all
+                                .where((f) =>
+                                    !nestedKeys.contains(f.fieldKey) &&
+                                    !rowHiddenKeys.contains(f.fieldKey))
+                                .toList();
+                            return LayoutBuilder(builder: (context, c) {
+                              if (c.maxWidth < 560) {
+                                return Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    for (final f in line)
+                                      Padding(
+                                        padding:
+                                            EdgeInsets.only(bottom: rowSpacing),
+                                        child: buildControl(f),
+                                      ),
+                                  ],
+                                );
+                              }
+                              return Padding(
+                                padding: EdgeInsets.only(bottom: rowSpacing),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    for (var i = 0; i < line.length; i++) ...[
+                                      if (i > 0) const SizedBox(width: 12),
+                                      Expanded(
+                                        // the address a little wider
+                                        flex: line[i].fieldType == 'textarea'
+                                            ? 7
+                                            : 5,
+                                        child: buildControl(line[i],
+                                            oneLine: true),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              );
+                            });
+                          }
                           final fields = all
-                              .where((f) => !nestedKeys.contains(f.fieldKey))
+                              .where((f) =>
+                                  !nestedKeys.contains(f.fieldKey) &&
+                                  !rowHiddenKeys.contains(f.fieldKey) &&
+                                  // a "same as" tick sits on its box
+                                  f.fieldConfig?['same_as_target'] == null)
                               .toList();
                           if (!isWide) {
                             return Column(
@@ -832,9 +2226,13 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
                               children: fields.map((f) {
                                 return Padding(
                                   padding: EdgeInsets.only(bottom: rowSpacing),
-                                  child: f.fieldConfig?['step'] == 1
-                                      ? stepsLine(f)
-                                      : buildControl(f),
+                                  child: lineLists.containsKey(f.fieldKey)
+                                      ? lineList(f)
+                                      : f.fieldConfig?['row'] != null
+                                          ? rowLine(f)
+                                          : f.fieldConfig?['step'] == 1
+                                              ? stepsLine(f)
+                                              : buildControl(f),
                                 );
                               }).toList(),
                             );
@@ -926,8 +2324,12 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
                               : 2;
                           // With three or more per line a text box (e.g.
                           // Address) takes two slots instead of a full row
+                          // (Crime Spot's address keeps one slot: its four
+                          // fields share one line)
                           bool wideBox(DynamicFieldDef f) =>
-                              perLine >= 3 && f.fieldType == 'textarea';
+                              perLine >= 3 &&
+                              f.fieldType == 'textarea' &&
+                              f.section != 'Crime Spot';
                           // Yes / No tiles per line
                           final tilesPerLine = constraints.maxWidth >= 640
                               ? 3
@@ -1109,6 +2511,16 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
 
                           for (var fi = 0; fi < fields.length; fi++) {
                             final f = fields[fi];
+                            if (lineLists.containsKey(f.fieldKey)) {
+                              flushPair();
+                              prevSharedCount = null;
+                              prevFull = false;
+                              items.add(Padding(
+                                padding: EdgeInsets.only(bottom: rowSpacing),
+                                child: lineList(f),
+                              ));
+                              continue;
+                            }
                             // PC, two per line: a text box (e.g. Address)
                             // shares its line with the next field when that
                             // field would otherwise sit alone
@@ -1140,6 +2552,18 @@ class _DynamicSectionCardState extends State<DynamicSectionCard> {
                                 ),
                               );
                               fi++;
+                              continue;
+                            }
+                            if (f.fieldConfig?['row'] != null) {
+                              flushPair();
+                              prevSharedCount = null;
+                              prevFull = false;
+                              items.add(
+                                Padding(
+                                  padding: EdgeInsets.only(bottom: rowSpacing),
+                                  child: rowLine(f),
+                                ),
+                              );
                               continue;
                             }
                             if (f.fieldConfig?['step'] == 1) {

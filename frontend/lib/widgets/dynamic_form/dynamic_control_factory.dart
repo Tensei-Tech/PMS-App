@@ -140,6 +140,10 @@ class DynamicControlFactory extends StatelessWidget {
       lockedHint != null;
 
   String get _displayLabel {
+    // field_config 'short_label': the name shown on the form when the full
+    // label repeats what the card already says (e.g. "Homemade Liquor: Seized")
+    final short = fieldDef.fieldConfig?['short_label']?.toString().trim() ?? '';
+    if (short.isNotEmpty) return short;
     final lower = fieldDef.fieldLabel.toLowerCase().trim();
     if (lower == 'crime spot full address' ||
         lower == 'spot full address' ||
@@ -387,6 +391,11 @@ class DynamicControlFactory extends StatelessWidget {
             controller ?? TextEditingController(text: value?.toString() ?? ''),
         isRequired: fieldDef.isRequired,
         decoration: _inputDecoration(hint: 'Select or Type New Name'),
+        // Compact boxes: as high as a text box beside it (the dropdown's
+        // 24 high line is 4.5 taller than a 13 px text line)
+        contentPadding: dense
+            ? const EdgeInsets.symmetric(horizontal: 12, vertical: 6.75)
+            : null,
         style: GoogleFonts.poppins(fontSize: 13, color: AppColors.lightText),
         onChanged: (val) {
           if (controller != null) {
@@ -1234,59 +1243,84 @@ class DynamicControlFactory extends StatelessWidget {
       onChanged?.call(v);
     }
 
-    final header = LayoutBuilder(
-        builder: (context, box) => Row(
-              children: [
-                Container(
-                  width: 22,
-                  height: 22,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: done ? AppColors.navyMid : Colors.white,
-                    border: Border.all(
-                        color:
-                            done ? AppColors.navyMid : const Color(0xFF90A4AE),
-                        width: 1.5),
-                  ),
-                  child: done
-                      ? const Icon(Icons.check, size: 14, color: Colors.white)
-                      : Text('${config['step']}',
-                          style: GoogleFonts.poppins(
-                              fontSize: 11, color: AppColors.lightSubText)),
-                ),
-                const SizedBox(width: 8),
-                ConstrainedBox(
-                  constraints:
-                      BoxConstraints(maxWidth: math.max(0, box.maxWidth - 30)),
-                  child: Text(
-                    config['step_label']?.toString() ?? _displayLabel,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.poppins(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.navyDark),
-                  ),
-                ),
-                // Connects this step to the next one
-                if (stepLine)
-                  Expanded(
-                    child: Container(
-                      height: 2,
-                      margin: const EdgeInsets.only(left: 8),
-                      color: done ? AppColors.navyMid : AppColors.lightBorder,
+    // 'no_number': just the name, no numbered circle or line (Prohibition
+    // seized liquor line)
+    final header = config['no_number'] == true
+        ? SizedBox(
+            height: 22,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                config['step_label']?.toString() ?? _displayLabel,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.poppins(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.navyDark),
+              ),
+            ),
+          )
+        : LayoutBuilder(
+            builder: (context, box) => Row(
+                  children: [
+                    Container(
+                      width: 22,
+                      height: 22,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: done ? AppColors.navyMid : Colors.white,
+                        border: Border.all(
+                            color: done
+                                ? AppColors.navyMid
+                                : const Color(0xFF90A4AE),
+                            width: 1.5),
+                      ),
+                      child: done
+                          ? const Icon(Icons.check,
+                              size: 14, color: Colors.white)
+                          : Text('${config['step']}',
+                              style: GoogleFonts.poppins(
+                                  fontSize: 11, color: AppColors.lightSubText)),
                     ),
-                  ),
-              ],
-            ));
+                    const SizedBox(width: 8),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                          maxWidth: math.max(0, box.maxWidth - 30)),
+                      child: Text(
+                        config['step_label']?.toString() ?? _displayLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.poppins(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w500,
+                            color: AppColors.navyDark),
+                      ),
+                    ),
+                    // Connects this step to the next one
+                    if (stepLine)
+                      Expanded(
+                        child: Container(
+                          height: 2,
+                          margin: const EdgeInsets.only(left: 8),
+                          color:
+                              done ? AppColors.navyMid : AppColors.lightBorder,
+                        ),
+                      ),
+                  ],
+                ));
+    // A seized liquor line under shared column names: no name of its own
+    final named = !(hideLabel && config['no_number'] == true);
     final step = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        dated && !effectiveReadOnly
-            ? InkWell(onTap: toggle, child: header)
-            : header,
-        const SizedBox(height: 5),
+        if (named) ...[
+          dated && !effectiveReadOnly
+              ? InkWell(onTap: toggle, child: header)
+              : header,
+          const SizedBox(height: 5),
+        ],
         if (dated)
           _buildTickDate(context, done, toggle)
         else
@@ -1909,7 +1943,8 @@ class DynamicControlFactory extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  fieldDef.fieldLabel,
+                  fieldDef.fieldConfig?['short_label']?.toString() ??
+                      fieldDef.fieldLabel,
                   style: GoogleFonts.poppins(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
