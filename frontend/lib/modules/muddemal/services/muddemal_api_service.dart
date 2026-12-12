@@ -50,17 +50,22 @@ class MuddemalApiService {
     return [];
   }
 
-  /// 3. Fetch dynamic fields for a specific category
-  Future<List<DynamicFieldDef>> fetchCategoryFields(String categoryCode) async {
+  /// 3. Fetch dynamic fields for a specific category: its own fields, and the
+  /// case form list it borrows (the list first, then the list's fields)
+  Future<({List<DynamicFieldDef> fields, List<DynamicFieldDef> formList})>
+      fetchCategoryFields(String categoryCode) async {
     final res = await _api.get('$_base/categories/$categoryCode/fields/');
-    if (res.isSuccess && res.data is Map && res.data['fields'] is List) {
-      final rawList = res.data['fields'] as List;
-      return rawList
-          .whereType<Map>()
-          .map((m) => DynamicFieldDef.fromJson(Map<String, dynamic>.from(m)))
-          .toList();
+    List<DynamicFieldDef> parse(Object? raw) => (raw is List ? raw : const [])
+        .whereType<Map>()
+        .map((m) => DynamicFieldDef.fromJson(Map<String, dynamic>.from(m)))
+        .toList();
+    if (res.isSuccess && res.data is Map) {
+      return (
+        fields: parse(res.data['fields']),
+        formList: parse(res.data['form_list']),
+      );
     }
-    return [];
+    return (fields: <DynamicFieldDef>[], formList: <DynamicFieldDef>[]);
   }
 
   /// 4. Fetch Muddemal Registers
@@ -327,6 +332,18 @@ class MuddemalApiService {
     return null;
   }
 
+  /// Delete a property added by hand (only its officer may: the server checks)
+  Future<bool> deleteProperty(int propertyId) async {
+    lastError = null;
+    final res = await _api.delete('$_base/properties/$propertyId/');
+    if (res.isSuccess) return true;
+    final data = res.data;
+    lastError = (data is Map ? data['detail']?.toString() : null) ??
+        res.errorMessage ??
+        'Could not delete the property.';
+    return false;
+  }
+
   /// 11. Record chain of custody movement
   Future<bool> recordMovement(int propertyId, Map<String, dynamic> data) async {
     final res =
@@ -458,19 +475,19 @@ class MuddemalApiService {
     return {};
   }
 
-  Future<Map<String, dynamic>> fetchMonthlyYearlyReport(
-      {String? stationName, int? year}) async {
-    final q = <String, String>{};
-    if (stationName != null && stationName != 'ALL') {
-      q['station_name'] = stationName;
-    }
-    if (year != null) q['year'] = year.toString();
+  Future<Map<String, dynamic>> fetchStolenRecoveredStatement(
+      {required String district,
+      required String stationName,
+      required int year,
+      required int month}) async {
+    final q = {
+      'year': '$year',
+      'month': '$month',
+      if (district.isNotEmpty) 'district': district,
+      if (stationName.isNotEmpty) 'station_name': stationName,
+    };
     final qs = Uri(queryParameters: q).query;
-    final url = qs.isNotEmpty
-        ? '$_base/dashboards/monthly-yearly/?$qs'
-        : '$_base/dashboards/monthly-yearly/';
-
-    final res = await _api.get(url);
+    final res = await _api.get('$_base/dashboards/stolen-recovered/?$qs');
     if (res.isSuccess && res.data is Map && res.data['report'] is Map) {
       return Map<String, dynamic>.from(res.data['report'] as Map);
     }

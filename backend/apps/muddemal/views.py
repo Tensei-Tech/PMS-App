@@ -5,7 +5,8 @@ from rest_framework.views import APIView
 logger = logging.getLogger(__name__)
 from rest_framework.response import Response
 from rest_framework.decorators import action
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404
 from django.db import transaction
 from django.db.models import Q
@@ -13,6 +14,7 @@ from django.utils import timezone
 from decimal import Decimal
 
 from apps.cases.models import CaseRecord
+from apps.muddemal.services.settings_service import disposal_status, fsl_report_received, get_setting, status_for
 from apps.muddemal.models import (
     MuddemalRegister,
     MuddemalPropertyCategory,
@@ -48,12 +50,36 @@ from apps.muddemal.services.cross_module_service import (
     link_source_property_to_muddemal,
 )
 from apps.muddemal.services.fsl_alert_service import get_fsl_alerts
+from apps.muddemal.services.form_list_service import status_from_form_lists
+from apps.crimetab.case_access import scope_by_station
+from apps.muddemal.access import (
+    can_access_station, can_delete_property, can_edit_property, can_edit_register, dashboard_station,
+    scope_properties, scope_registers,
+)
+from apps.muddemal.services.stolen_recovered_service import get_stolen_recovered_statement, get_statement_unit
 from apps.muddemal.services.dashboard_service import (
     get_stolen_property_dashboard,
     get_seized_property_dashboard,
     get_pending_muddemal_dashboard,
     get_month_year_reports,
 )
+
+
+def _require_station(user, station_name):
+    if not can_access_station(user, station_name):
+        raise PermissionDenied("This police station's Muddemal is not in your area.")
+
+
+def _require_edit(user, prop):
+    if not can_edit_property(user, prop):
+        raise PermissionDenied("Only the officer who added this property can change it.")
+
+
+def _dashboard_station(request):
+    station = dashboard_station(request.user, request.query_params.get('station_name'))
+    if station is False:
+        raise PermissionDenied("This police station's Muddemal is not in your area.")
+    return station
 
 
 class MuddemalTenantMixin:
@@ -88,13 +114,17 @@ class MuddemalConfigView(MuddemalTenantMixin, APIView):
     alert thresholds, measurement units, property statuses, movement types, disposal types.
     Ensures zero frontend hardcoding.
     """
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request):
         configs = MuddemalConfig.objects.all()
         config_dict = {}
         for c in configs:
             config_dict[c.config_key] = c.config_value
+        # The rule settings, saved value over the built-in default
+        from apps.muddemal.services.settings_service import DEFAULTS
+        for key in DEFAULTS:
+            config_dict[key] = get_setting(key)
 
         # Dynamically compute available years from DB records + current year
         years = set()
@@ -117,9 +147,20 @@ class MuddemalConfigView(MuddemalTenantMixin, APIView):
         config_dict['source_modules'] = get_connected_source_modules_metadata()
 
         # Inject categories summary
-        cats = MuddemalPropertyCategory.objects.filter(is_active=True).order_by('display_order')
+        cats = MuddemalPropertyCategory.objects.filter(
+            is_active=True).prefetch_related('field_definitions').order_by('display_order')
         from apps.muddemal.serializers import MuddemalPropertyCategorySerializer
         config_dict['categories'] = MuddemalPropertyCategorySerializer(cats, many=True).data
+
+        # Case form lists the property form's sections show (section form_list,
+        # e.g. the Theft form's 'theft_stolen_props'): list first, then its fields
+        from apps.muddemal.services.form_list_service import form_list_fields
+        form = config_dict.get('property_form')
+        list_keys = {
+            s.get('form_list') for s in (form.get('sections') or [])
+            if isinstance(s, dict) and s.get('form_list')
+        } if isinstance(form, dict) else set()
+        config_dict['form_lists'] = {k: form_list_fields(k) for k in sorted(list_keys)}
 
         return Response({
             'success': True,
@@ -131,9 +172,10 @@ class MuddemalCategoryViewSet(MuddemalTenantMixin, viewsets.ReadOnlyModelViewSet
     """
     Lists and provides details for 21 backend-driven property categories.
     """
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated]
     pagination_class = None
-    queryset = MuddemalPropertyCategory.objects.filter(is_active=True).order_by('display_order')
+    queryset = MuddemalPropertyCategory.objects.filter(
+        is_active=True).prefetch_related('field_definitions').order_by('display_order')
     serializer_class = MuddemalPropertyCategorySerializer
 
     @action(detail=True, methods=['get'], url_path='fields')
@@ -151,12 +193,16 @@ class MuddemalCategoryViewSet(MuddemalTenantMixin, viewsets.ReadOnlyModelViewSet
         ).order_by('display_order', 'id')
 
         serializer = MuddemalFieldDefinitionSerializer(fields, many=True)
+        rules = category.applicable_property_rules if isinstance(category.applicable_property_rules, dict) else {}
+        from apps.muddemal.services.form_list_service import form_list_fields
         return Response({
             'success': True,
             'category_code': category.category_code,
             'category_name': category.category_name,
             'rules': category.applicable_property_rules,
             'fields': serializer.data,
+            # The case form list this type borrows (rules.form_list): list first, then its fields
+            'form_list': form_list_fields(rules.get('form_list') or ''),
         })
 
 
@@ -165,12 +211,15 @@ class MuddemalRegisterViewSet(MuddemalTenantMixin, viewsets.ModelViewSet):
     Muddemal Register management endpoints.
     A single CR case is linked to one or more registers.
     """
-    permission_classes = [AllowAny]
-    queryset = MuddemalRegister.objects.all().order_by('-registration_date', '-id')
+    permission_classes = [IsAuthenticated]
+    queryset = MuddemalRegister.objects.select_related('cr_case').prefetch_related(
+        'properties__property_category', 'properties__movements', 'properties__fsl_records', 'properties__disposals',
+    ).order_by('-registration_date', '-id')
     serializer_class = MuddemalRegisterSerializer
 
     def get_queryset(self):
-        qs = super().get_queryset()
+        # Only the stations the user may see, by the admin hierarchy
+        qs = scope_registers(super().get_queryset(), self.request.user)
         station = self.request.query_params.get('station_name')
         station_id = self.request.query_params.get('police_station_id')
         cr = self.request.query_params.get('cr_number')
@@ -211,6 +260,8 @@ class MuddemalRegisterViewSet(MuddemalTenantMixin, viewsets.ModelViewSet):
                 if not station_name or station_name == 'Default Station':
                     station_name = case_obj.station_name
 
+        _require_station(request.user, station_name)
+
         # Auto-generate unique Register No
         register_no = data.get('muddemal_register_no')
         if not register_no:
@@ -243,11 +294,23 @@ class MuddemalRegisterViewSet(MuddemalTenantMixin, viewsets.ModelViewSet):
         serializer = self.get_serializer(register)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
+    def perform_update(self, serializer):
+        if not can_edit_register(self.request.user, serializer.instance):
+            raise PermissionDenied("Only the officer who created this register can change it.")
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        if not can_edit_register(self.request.user, instance):
+            raise PermissionDenied("Only the officer who created this register can delete it.")
+        if instance.properties.exists():
+            raise PermissionDenied("Delete the register's properties first.")
+        instance.delete()
+
     @action(detail=True, methods=['get'], url_path='properties')
     def get_register_properties(self, request, pk=None):
         register = self.get_object()
         props = register.properties.all().order_by('property_serial_no', '-created_at')
-        serializer = MuddemalPropertySerializer(props, many=True)
+        serializer = MuddemalPropertySerializer(props, many=True, context={'request': request})
         valuations = calculate_register_valuations(register)
         return Response({
             'success': True,
@@ -265,17 +328,18 @@ class CasePropertiesView(MuddemalTenantMixin, APIView):
     - Discover properties from Crime / Seizure / Theft modules
     - Idempotently link discovered properties
     """
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request, case_id):
         case_obj = get_object_or_404(CaseRecord, pk=case_id)
+        _require_station(request.user, case_obj.station_name)
         registers = MuddemalRegister.objects.filter(cr_case=case_obj).order_by('-registration_date')
 
         props = MuddemalProperty.objects.filter(
             muddemal_record__cr_case=case_obj
         ).order_by('property_serial_no', '-created_at')
 
-        serializer = MuddemalPropertySerializer(props, many=True)
+        serializer = MuddemalPropertySerializer(props, many=True, context={'request': request})
         reg_serializer = MuddemalRegisterSerializer(registers, many=True)
 
         return Response({
@@ -293,10 +357,11 @@ class CaseDiscoverablePropertiesView(MuddemalTenantMixin, APIView):
     Discovers candidate properties from SeizureRecords table and Case JSON extra_fields.
     Flags already linked properties to prevent duplicate linking.
     """
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request, case_id):
         case_obj = get_object_or_404(CaseRecord, pk=case_id)
+        _require_station(request.user, case_obj.station_name)
         discovered = discover_case_source_properties(case_obj)
         return Response({
             'success': True,
@@ -311,11 +376,12 @@ class CaseLinkPropertyView(MuddemalTenantMixin, APIView):
     """
     Links a discovered source-module property into Muddemal idempotently.
     """
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated]
 
     @transaction.atomic
     def post(self, request, case_id):
         case_obj = get_object_or_404(CaseRecord, pk=case_id)
+        _require_station(request.user, case_obj.station_name)
         data = request.data
 
         # Find or create MuddemalRegister for this case
@@ -361,13 +427,13 @@ class CaseLinkPropertyView(MuddemalTenantMixin, APIView):
             seized_from=data.get('seized_from', ''),
             owner_name=data.get('owner_name', ''),
             seizure_date=data.get('seizure_date'),
-            property_status=data.get('property_status', 'Seized'),
+            property_status=data.get('property_status') or None,
             fsl_required=bool(data.get('fsl_required', False)),
             extra_fields=data.get('extra_fields', {}),
             user_uid=user_uid,
         )
 
-        serializer = MuddemalPropertySerializer(prop)
+        serializer = MuddemalPropertySerializer(prop, context={'request': request})
         return Response({
             'success': True,
             'is_newly_linked': created,
@@ -384,7 +450,7 @@ class MuddemalPropertyViewSet(MuddemalTenantMixin, viewsets.ModelViewSet):
     - Prevents duplicates via stable source identifiers.
     - Generates unique property UIDs, calculates valuations, logs audits.
     """
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated]
     queryset = MuddemalProperty.objects.select_related(
         'muddemal_record', 'muddemal_record__cr_case', 'property_category'
     ).prefetch_related('movements', 'fsl_records', 'disposals').all().order_by('-created_at')
@@ -405,14 +471,8 @@ class MuddemalPropertyViewSet(MuddemalTenantMixin, viewsets.ModelViewSet):
 
         qs = super().get_queryset()
 
-        # 2. Access control and station boundaries
-        user = self.request.user
-        if not (getattr(user, 'is_superuser', False) or getattr(user, 'is_staff', False)):
-            user_st = getattr(user, 'station_name', '')
-            add_st = getattr(user, 'additional_stations', []) or []
-            allowed = [s for s in [user_st] + add_st if s]
-            if allowed:
-                qs = qs.filter(muddemal_record__station_name__in=allowed)
+        # 2. Only the stations the user may see, by the admin hierarchy
+        qs = scope_properties(qs, self.request.user)
 
         if station and station.strip().upper() not in ['ALL', 'ALL STATIONS', 'ALL_STATIONS', 'ALL POLICE STATIONS']:
             qs = qs.filter(muddemal_record__station_name=station)
@@ -508,6 +568,7 @@ class MuddemalPropertyViewSet(MuddemalTenantMixin, viewsets.ModelViewSet):
         data = request.data.copy()
         register_id = data.get('muddemal_record') or data.get('muddemal_record_id')
         register = get_object_or_404(MuddemalRegister, pk=register_id)
+        _require_station(request.user, register.station_name)
 
         # Resolve category by code or id
         cat_id = data.get('property_category') or data.get('property_category_id')
@@ -550,23 +611,27 @@ class MuddemalPropertyViewSet(MuddemalTenantMixin, viewsets.ModelViewSet):
             seized_from=data.get('seized_from', ''),
             seizure_date=data.get('seizure_date') or timezone.now().date(),
             recovery_date=data.get('recovery_date'),
-            property_status=data.get('property_status', 'Seized'),
+            # The Theft list's Recovered / Returned to Owner say the status,
+            # unless one is sent
+            property_status=data.get('property_status')
+            or status_from_form_lists(data.get('extra_fields')) or status_for('on_new_seizure'),
             fsl_required=bool(data.get('fsl_required', False)),
             remarks=data.get('remarks', ''),
             extra_fields=data.get('extra_fields', {}),
             created_by=user_uid,
         )
 
-        # Record Initial Custody Movement (Muddemal Room In)
+        # Record Initial Custody Movement (into the Muddemal room: setting custody)
+        custody = get_setting('custody')
         MuddemalPropertyMovement.objects.create(
             property=new_prop,
             from_location=data.get('seized_from') or 'Seizure Spot',
-            to_location='Muddemal Room (मालखाना)',
-            movement_type='Muddemal Room In',
+            to_location=custody['room'],
+            movement_type=custody['inward_movement_type'],
             movement_date=timezone.now(),
             responsible_officer=register.investigating_officer_name or 'Station In-Charge',
             reference_no=register.muddemal_register_no,
-            remarks='Initial property registration and deposit in Muddemal Room',
+            remarks=custody['inward_remarks'],
             created_by=user_uid,
         )
 
@@ -591,6 +656,7 @@ class MuddemalPropertyViewSet(MuddemalTenantMixin, viewsets.ModelViewSet):
     def update(self, request, *args, **kwargs):
         partial = kwargs.pop('partial', True)
         instance = self.get_object()
+        _require_edit(request.user, instance)
         data = request.data.copy()
 
         # Resolve category by category_code or property_category
@@ -631,6 +697,16 @@ class MuddemalPropertyViewSet(MuddemalTenantMixin, viewsets.ModelViewSet):
 
         old_valuation = instance.total_item_value
         old_status = instance.property_status
+
+        # A change to the Theft list's Recovered / Returned to Owner changes
+        # the status; an edit that leaves them alone keeps the status the
+        # movements, FSL or disposal gave it. One added before this rule
+        # still has the old 'Seized' default, which the list corrects.
+        if 'extra_fields' in data and not data.get('property_status'):
+            was = status_from_form_lists(instance.extra_fields)
+            now = status_from_form_lists(data.get('extra_fields'))
+            if now and (now != was or instance.property_status == status_for('on_new_seizure')):
+                data['property_status'] = now
 
         serializer = self.get_serializer(instance, data=data, partial=True)
         serializer.is_valid(raise_exception=True)
@@ -677,17 +753,26 @@ class MuddemalPropertyViewSet(MuddemalTenantMixin, viewsets.ModelViewSet):
 
         return Response(serializer.data)
 
+    def perform_destroy(self, instance):
+        if not can_delete_property(self.request.user, instance):
+            raise PermissionDenied(
+                "Only the officer who added this property can delete it. A property "
+                "copied in from a case is removed by changing the case."
+            )
+        instance.delete()
+
     @action(detail=True, methods=['post'], url_path='movements')
     @transaction.atomic
     def record_movement(self, request, pk=None):
         """Append a new custody movement (append-only) and optionally update property status."""
         prop = self.get_object()
+        _require_edit(request.user, prop)
         data = request.data
         user_uid = getattr(request.user, 'uid', getattr(request.user, 'username', 'anonymous'))
 
         movement = MuddemalPropertyMovement.objects.create(
             property=prop,
-            from_location=data.get('from_location', 'Muddemal Room (मालखाना)'),
+            from_location=data.get('from_location') or get_setting('custody')['room'],
             to_location=data.get('to_location', ''),
             movement_type=data.get('movement_type', 'Sent to Court'),
             movement_date=data.get('movement_date') or timezone.now(),
@@ -743,6 +828,7 @@ class MuddemalPropertyViewSet(MuddemalTenantMixin, viewsets.ModelViewSet):
     def record_fsl(self, request, pk=None):
         """Record FSL laboratory dispatch or receive report."""
         prop = self.get_object()
+        _require_edit(request.user, prop)
         data = request.data
         user_uid = getattr(request.user, 'uid', getattr(request.user, 'username', 'anonymous'))
 
@@ -756,8 +842,8 @@ class MuddemalPropertyViewSet(MuddemalTenantMixin, viewsets.ModelViewSet):
             fsl.remarks = data.get('remarks', fsl.remarks)
             fsl.save()
 
-            if fsl.report_received_status == 'Received':
-                prop.property_status = 'Produced Before Court'
+            if fsl_report_received(fsl.report_received_status):
+                prop.property_status = status_for('on_fsl_report_received')
                 prop.save(update_fields=['property_status', 'updated_at'])
 
             action_name = 'FSL_REPORT_RECEIVED'
@@ -777,7 +863,7 @@ class MuddemalPropertyViewSet(MuddemalTenantMixin, viewsets.ModelViewSet):
                 remarks=data.get('remarks', ''),
                 created_by=user_uid,
             )
-            prop.property_status = 'FSL Report Pending'
+            prop.property_status = status_for('on_fsl_dispatch')
             prop.fsl_required = True
             prop.save(update_fields=['property_status', 'fsl_required', 'updated_at'])
             action_name = 'FSL_DISPATCH'
@@ -808,6 +894,7 @@ class MuddemalPropertyViewSet(MuddemalTenantMixin, viewsets.ModelViewSet):
     def record_disposal(self, request, pk=None):
         """Record return to owner, Supurdnama, destruction or court disposal."""
         prop = self.get_object()
+        _require_edit(request.user, prop)
         data = request.data
         user_uid = getattr(request.user, 'uid', getattr(request.user, 'username', 'anonymous'))
 
@@ -825,16 +912,8 @@ class MuddemalPropertyViewSet(MuddemalTenantMixin, viewsets.ModelViewSet):
             created_by=user_uid,
         )
 
-        # Map to property status
-        status_map = {
-            'Supurdnama': 'Released on Supurdnama',
-            'Returned to Owner': 'Returned to Owner',
-            'Destruction': 'Destroyed',
-            'Auction': 'Disposed',
-            'Forfeiture': 'Disposed',
-            'Other': 'Disposed',
-        }
-        prop.property_status = status_map.get(disposal_type, 'Disposed')
+        # Map to property status (setting status_rules.on_disposal)
+        prop.property_status = disposal_status(disposal_type)
         prop.save(update_fields=['property_status', 'updated_at'])
 
         MuddemalAuditLog.objects.create(
@@ -874,10 +953,10 @@ class FSLAlertsView(MuddemalTenantMixin, APIView):
     """
     Evaluates and returns pending FSL alerts against 7, 15, and 30 day thresholds.
     """
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        station = request.query_params.get('station_name')
+        station = _dashboard_station(request)
         station_id = request.query_params.get('police_station_id')
         io_name = request.query_params.get('io_name')
         io_id = request.query_params.get('io_id')
@@ -894,11 +973,11 @@ class StolenPropertyDashboardView(MuddemalTenantMixin, APIView):
     Stolen Property Dashboard metrics: Total Theft Cases, Total Stolen Value,
     Recovered Value, Not Recovered Value, Recovery %, 100% Recovery, Partial, Zero.
     """
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request):
         data = get_stolen_property_dashboard(
-            station_name=request.query_params.get('station_name'),
+            station_name=_dashboard_station(request),
             police_station_id=request.query_params.get('police_station_id'),
             cr_number=request.query_params.get('cr_number'),
             io_name=request.query_params.get('io_name'),
@@ -912,11 +991,11 @@ class SeizedPropertyDashboardView(MuddemalTenantMixin, APIView):
     """
     Seized Property Dashboard metrics across all categories.
     """
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request):
         data = get_seized_property_dashboard(
-            station_name=request.query_params.get('station_name'),
+            station_name=_dashboard_station(request),
             police_station_id=request.query_params.get('police_station_id'),
             cr_number=request.query_params.get('cr_number'),
             io_name=request.query_params.get('io_name'),
@@ -931,11 +1010,11 @@ class PendingMuddemalDashboardView(MuddemalTenantMixin, APIView):
     Pending Muddemal Dashboard metrics: FSL Send Pending, FSL Report Pending,
     Disposal Pending, Court Pending, Long-pending (>30, >90, >180 days).
     """
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request):
         data = get_pending_muddemal_dashboard(
-            station_name=request.query_params.get('station_name'),
+            station_name=_dashboard_station(request),
             police_station_id=request.query_params.get('police_station_id'),
             cr_number=request.query_params.get('cr_number'),
             io_name=request.query_params.get('io_name'),
@@ -949,15 +1028,39 @@ class MonthYearReportsView(MuddemalTenantMixin, APIView):
     """
     Month-wise and Year-wise comparative reports and trends.
     """
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request):
         data = get_month_year_reports(
-            station_name=request.query_params.get('station_name'),
+            station_name=_dashboard_station(request),
             police_station_id=request.query_params.get('police_station_id'),
             year=request.query_params.get('year'),
         )
         return Response({'success': True, 'report': data})
+
+
+class StolenRecoveredStatementView(MuddemalTenantMixin, APIView):
+    """
+    Police "Stolen and Recovered Property" statement by crime head.
+    Lists crime cases, so it needs a login and shows only the stations the user may see.
+    """
+
+    def get(self, request):
+        today = timezone.localdate()
+        try:
+            year = int(request.query_params.get('year') or today.year)
+            month = int(request.query_params.get('month') or today.month)
+        except ValueError:
+            year = month = 0
+        if not (2000 <= year <= 2100 and 1 <= month <= 12):
+            return Response({'error': 'Invalid year or month'}, status=status.HTTP_400_BAD_REQUEST)
+
+        cases = scope_by_station(CaseRecord.objects.all(), request.user)
+        cases, unit = get_statement_unit(
+            cases, request.user,
+            district=request.query_params.get('district', '').strip(),
+            station=request.query_params.get('station_name', '').strip())
+        return Response({'success': True, 'report': {**get_stolen_recovered_statement(cases, year, month), **unit}})
 
 
 class MuddemalAutoFetchStatusView(MuddemalTenantMixin, APIView):
@@ -965,14 +1068,14 @@ class MuddemalAutoFetchStatusView(MuddemalTenantMixin, APIView):
     Provides real-time inspection of connected source modules, auto-fetch status,
     and deduplicated property counts per source module.
     """
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request):
         from apps.muddemal.services.auto_fetch_service import get_connected_source_modules_metadata
         modules = get_connected_source_modules_metadata()
         station = request.query_params.get('station_name')
 
-        props_qs = MuddemalProperty.objects.all()
+        props_qs = scope_properties(MuddemalProperty.objects.all(), request.user)
         if station and station.strip().upper() != 'ALL':
             props_qs = props_qs.filter(muddemal_record__station_name=station)
 

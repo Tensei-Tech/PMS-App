@@ -5,6 +5,7 @@ from typing import List, Dict, Any, Optional, Tuple
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
+from apps.muddemal.services.settings_service import DEFAULTS, get_setting, status_for
 from apps.cases.models import CaseRecord
 from apps.crimetab.models import SeizureRecords
 from apps.muddemal.models import (
@@ -49,41 +50,17 @@ def resolve_source_module_info(case: CaseRecord) -> Tuple[str, str]:
     except Exception:
         pass
 
-    # 1. Prohibition
-    if mod_raw == 'prohibition' or 'prohibition' in sub_raw.lower() or 'prohibition' in crime_cat.lower():
-        return 'prohibition', 'Prohibition'
-
-    # 2. Gambling
-    if mod_raw == 'gambling' or 'gambling' in sub_raw.lower() or 'gambling' in crime_cat.lower() or 'जुगार' in sub_raw:
-        return 'gambling', 'Gambling'
-
-    # 3. NDPS (Narcotics)
-    if mod_raw == 'ndps' or 'ndps' in sub_raw.lower() or 'ndps' in crime_cat.lower() or 'narcotic' in sub_raw.lower():
-        return 'ndps', 'NDPS (Narcotics)'
-
-    # 4. Two / Four Wheeler Vehicle Theft
-    if mod_raw in ['two_four_wheeler', 'two_wheeler'] or 'wheeler' in sub_raw.lower() or 'वाहन' in sub_raw:
-        return 'two_four_wheeler', 'Two / Four Wheeler'
-
-    # 5. Theft / Burglary / HBT / Chain Snatching
-    if (mod_raw in ['theft', 'hbt', 'robbery', 'dacoity', 'chain_snatching', 'sand_theft'] or
-            any(k in sub_raw.lower() for k in ['theft', 'burglary', 'hbt', 'robbery', 'dacoity', 'चोरी'])):
-        display = sub_raw if sub_raw else 'Theft / Burglary'
-        return 'theft', f"Crime ({display})"
-
-    # 6. Arms Act / Weapons
-    if mod_raw in ['weapons', 'arms_act'] or 'arms' in sub_raw.lower() or 'weapon' in sub_raw.lower():
-        return 'weapons', 'Arms Act / Weapons'
-
-    # 7. Form 1 to 5 (Crime)
-    if mod_raw in ['form_1_5', 'form_iv', 'form_i_v', '1_to_5']:
-        display = sub_raw or crime_cat or 'Crime (Form I to V)'
-        return 'crime', f"Crime ({display})" if sub_raw else "Crime (Form I to V)"
-
-    # 8. Form VI (Special & Local Laws)
-    if mod_raw in ['form_6', 'form_vi', 'part_6']:
-        display = sub_raw or crime_cat or 'Special Acts (Form VI)'
-        return 'form_6', f"Form VI ({display})" if sub_raw else "Form VI (Special Acts)"
+    # The source_modules setting's rules, in order: the case's module key,
+    # or a word in its sub category / crime category
+    sub_l, cat_l = sub_raw.lower(), crime_cat.lower()
+    for rule in get_setting('source_modules').get('rules') or []:
+        if not isinstance(rule, dict) or not rule.get('code'):
+            continue
+        words = [str(w).lower() for w in rule.get('words') or []]
+        if mod_raw in (rule.get('module_keys') or []) or any(w and (w in sub_l or w in cat_l) for w in words):
+            if sub_raw and rule.get('display_with_sub'):
+                return rule['code'], str(rule['display_with_sub']).replace('{sub}', sub_raw)
+            return rule['code'], rule.get('display') or rule['code'].replace('_', ' ').title()
 
     # Fallback
     display_name = sub_raw or crime_cat or mod_raw.replace('_', ' ').title() or 'PMS Source'
@@ -103,123 +80,45 @@ def infer_property_category_code(
     NARCOTIC, ALCOHOL, GAMBLING, CASH, GOLD_SILVER, JEWELLERY, VEHICLE, ELECTRONIC,
     COUNTERFEIT_CURRENCY, DOCUMENTS, BIOLOGICAL_SAMPLE, HAZARDOUS_CHEMICAL, WILDLIFE_FOREST,
     CYBER_DIGITAL_EVIDENCE, MISCELLANEOUS.
+    The rules are the setting category_inference.rules, in order: the first
+    whose source module, source type word or keyword matches wins.
     """
     combined = f"{name} {desc} {source_type} {module_code}".lower()
+    kind = (source_type or '').lower()
+    cfg = get_setting('category_inference')
 
-    # 1. Alcohol / Prohibition
-    if module_code == 'prohibition' or any(k in combined for k in [
-        'liquor', 'alcohol', 'beer', 'whisky', 'wine', 'desi daru', 'country liquor',
-        'foreign liquor', 'मद्य', 'दारू', 'हातभट्टी', 'देशी दारू', 'विदेशी दारू', 'bottles', 'बाटल्या'
-    ]):
-        return 'ALCOHOL'
+    def has(words):
+        return any(str(w).lower() in combined for w in (words or []))
 
-    # 2. Gambling
-    if module_code == 'gambling' or any(k in combined for k in [
-        'gambling', 'playing card', 'playing cards', 'patte', 'dice', 'tokens', 'chart',
-        'matka', 'वर्ली मटका', 'जुगार', 'पत्त्यांचा', 'जुगाराचे साहित्य', 'board'
-    ]):
-        if any(k in combined for k in ['cash', 'currency', 'rupees', 'रोख', 'रक्कम', 'amount']):
-            return 'CASH'
-        return 'GAMBLING'
+    for rule in cfg.get('rules') or []:
+        if not isinstance(rule, dict) or not rule.get('code'):
+            continue
+        if not (module_code in (rule.get('modules') or [])
+                or any(str(t).lower() in kind for t in (rule.get('source_types') or []))
+                or has(rule.get('keywords'))):
+            continue
+        unless = rule.get('unless')
+        if isinstance(unless, dict) and unless.get('code') and has(unless.get('keywords')):
+            return unless['code']
+        return rule['code']
+    return cfg.get('default') or 'SEIZED_PROPERTY'
 
-    # 3. Narcotic / NDPS
-    if module_code == 'ndps' or any(k in combined for k in [
-        'ganja', 'charas', 'opium', 'heroin', 'mephedrone', 'md', 'narcotic', 'drugs',
-        'cocaine', ' गांजा', 'चरस', 'अफीम', 'ब्राऊन शुगर', 'सायकोट्रॉपिक'
-    ]):
-        return 'NARCOTIC'
 
-    # 4. Firearm (Pistol, Gun, Revolver, Cartridge)
-    if any(k in combined for k in [
-        'pistol', 'revolver', 'gun', 'rifle', 'bullet', 'cartridge', 'firearm', 'katta',
-        'देशी कट्टा', 'पिस्तूल', 'रिव्हॉल्व्हर', 'बंदूक', 'जिवंत काडतुसे'
-    ]):
-        return 'FIREARM'
+def fsl_needed(cat_code: str, module_code: str = '') -> bool:
+    """Whether a property copied in from a case needs FSL (settings:
+    category_inference.fsl_required_categories / fsl_required_modules)."""
+    cfg = get_setting('category_inference')
+    return (cat_code in (cfg.get('fsl_required_categories') or [])
+            or (bool(module_code) and module_code in (cfg.get('fsl_required_modules') or [])))
 
-    # 5. Weapon (Knife, Sword, Dagger, Iron Rod)
-    if any(k in combined for k in [
-        'weapon', 'sword', 'knife', 'dagger', 'gupti', 'talwar', 'chaku', 'iron rod', 'koyta',
-        'चाकू', 'तलवार', 'गुप्ती', 'कोयता', 'लोखंडी रॉड', 'शस्त्र'
-    ]):
-        return 'WEAPON'
 
-    # 6. Explosive
-    if any(k in combined for k in [
-        'explosive', 'detonator', 'gelatin', 'rdx', 'bomb', 'स्फोटक', 'जिलेटिन कांड्या', 'डेटोनेटर'
-    ]):
-        return 'EXPLOSIVE'
+def _cat(role: str) -> str:
+    """A category code the setting names: recovered / seized / stolen_untyped."""
+    return get_setting('category_inference').get(f'{role}_category') or DEFAULTS['category_inference'][f'{role}_category']
 
-    # 7. Cash & Currency
-    if any(k in combined for k in [
-        'cash', 'currency', 'rupees', 'inr', 'notes', 'रोख', 'रक्कम', 'भारतीय चलन'
-    ]):
-        return 'CASH'
 
-    # 8. Counterfeit Currency
-    if any(k in combined for k in [
-        'counterfeit', 'fake currency', 'fake note', 'ficn', 'बनावट नोटा'
-    ]):
-        return 'COUNTERFEIT_CURRENCY'
-
-    # 9. Gold & Silver
-    if any(k in combined for k in [
-        'gold', 'silver', 'soya', 'soona', 'chandi', 'bullion', 'सोने', 'चांदी', 'तळे', 'तोळे'
-    ]):
-        return 'GOLD_SILVER'
-
-    # 10. Jewellery & Ornaments
-    if any(k in combined for k in [
-        'jewel', 'ring', 'necklace', 'chain', 'bangle', 'mangalsutra', 'earring',
-        'दागिने', 'अंगठी', 'मंगळसूत्र', 'हार', 'बांगड्या'
-    ]):
-        return 'JEWELLERY'
-
-    # 11. Vehicle
-    if module_code == 'two_four_wheeler' or any(k in combined for k in [
-        'car', 'bike', 'motorcycle', 'scooter', 'vehicle', 'truck', 'auto', 'tempo',
-        'chassis', 'वाहन', 'गाडी', 'मोटारसायकल', 'स्कूटर', 'चारचाकी', 'दुचाकी'
-    ]):
-        return 'VEHICLE'
-
-    # 12. Electronic
-    if any(k in combined for k in [
-        'mobile', 'phone', 'smartphone', 'laptop', 'computer', 'dvr', 'sim', 'tablet',
-        'मोबाईल', 'स्मार्टफोन', 'लॅपटॉप', 'संगणक', 'सिम कार्ड'
-    ]):
-        return 'ELECTRONIC'
-
-    # 13. Cyber & Digital Evidence
-    if any(k in combined for k in [
-        'hard disk', 'pen drive', 'pendrive', 'server', 'cctv', 'digital evidence', 'व्हिडिओ रेकॉर्डर'
-    ]):
-        return 'CYBER_DIGITAL_EVIDENCE'
-
-    # 14. Biological Sample & Viscera
-    if any(k in combined for k in [
-        'blood', 'viscera', 'sample', 'swab', 'dna', 'व्हिसेरा', 'रक्ताचे नमुने', 'शवविच्छेदन'
-    ]):
-        return 'BIOLOGICAL_SAMPLE'
-
-    # 15. Wildlife & Forest
-    if any(k in combined for k in [
-        'wildlife', 'forest', 'skin', 'horn', 'sand', 'चंदन', 'वाळू', 'वन्यजीव', 'कातडे'
-    ]):
-        return 'WILDLIFE_FOREST'
-
-    # 16. Documents & Fraud
-    if any(k in combined for k in [
-        'stamp', 'stamp paper', 'deed', 'forged', 'document', 'passport', 'कागदपत्रे', 'स्टॅम्प'
-    ]):
-        return 'DOCUMENTS'
-
-    # 17. Stolen vs Recovered
-    if 'recovered' in source_type.lower() or 'जप्त' in combined:
-        return 'RECOVERED_STOLEN_PROPERTY'
-    if 'stolen' in source_type.lower() or 'theft' in source_type.lower() or 'चोरी' in combined:
-        return 'STOLEN_PROPERTY'
-
-    # 18. Default fallback
-    return 'SEIZED_PROPERTY'
+def _crime_module() -> str:
+    return get_setting('case_links').get('crime_source_module') or 'theft'
 
 
 def parse_numeric_valuation(val_any: Any) -> Decimal:
@@ -239,6 +138,134 @@ def parse_numeric_valuation(val_any: Any) -> Decimal:
         return round(Decimal(cleaned), 2)
     except Exception:
         return Decimal('0.00')
+
+
+def _at_path(extra: Dict[str, Any], path: str) -> Any:
+    """extra_fields at a path: 'a.b' goes into objects, '.' is extra_fields itself."""
+    if path == '.':
+        return extra
+    value: Any = extra
+    for part in path.split('.'):
+        if not isinstance(value, dict):
+            return None
+        value = value.get(part)
+    return value
+
+
+def _reader_value(spec: Any, item: Dict[str, Any], case: CaseRecord) -> Any:
+    """A reader value: the first set key of the item, else of the case, else
+    the default; money / quantity become numbers, text is trimmed and cut."""
+    spec = spec if isinstance(spec, dict) else {'keys': [spec]}
+    raw = None
+    for k in spec.get('keys') or []:
+        if item.get(k):
+            raw = item.get(k)
+            break
+    if raw is None:
+        for attr in spec.get('case') or []:
+            if getattr(case, attr, None):
+                raw = getattr(case, attr)
+                break
+    kind = spec.get('type')
+    if kind == 'money':
+        return parse_numeric_valuation(raw)
+    if kind == 'quantity':
+        return parse_numeric_valuation(raw if raw is not None else spec.get('default')) or Decimal('1.00')
+    text = str(raw if raw is not None else spec.get('default', '')).strip()
+    return text[:spec['max']] if spec.get('max') else text
+
+
+def _read_case_json(reader, case, extra, mod_code, mod_display, seen, discovered) -> None:
+    """One reader of the case_readers setting: the properties it finds in
+    the case JSON, added to [discovered] unless already seen."""
+    found = None
+    for path in reader.get('paths') or []:
+        found = _at_path(extra, path)
+        if found:
+            break
+    if any(_at_path(extra, p) for p in reader.get('unless_paths') or []):
+        return
+    if reader.get('shape') == 'list':
+        if not isinstance(found, list):
+            return
+        items = list(enumerate(found))
+    else:
+        if not isinstance(found, dict):
+            return
+        if reader.get('require_any') and not any(found.get(k) for k in reader['require_any']):
+            return
+        items = [(0, found)]
+
+    incident = case.incident_date.date() if case.incident_date else timezone.now().date()
+    for index, item in items:
+        if not isinstance(item, dict):
+            continue
+        values = {name: _reader_value(spec, item, case) for name, spec in (reader.get('values') or {}).items()}
+        flags = {}
+        for name, spec in (reader.get('flags') or {}).items():
+            raw = next((item.get(k) for k in spec.get('keys') or [] if item.get(k) is not None), None)
+            yes = spec.get('yes')
+            flags[name] = str(raw if raw is not None else '').lower() in yes if yes else bool(raw)
+        fill = {**{k: str(v) for k, v in values.items()}, 'index': index, 'case_id': case.id}
+
+        def pick(rule):
+            if isinstance(rule, dict) and 'if' in rule:
+                return rule['then'] if flags.get(rule['if']) else rule.get('else')
+            return rule
+
+        for out in reader.get('outputs') or []:
+            if out.get('require') and not values.get(out['require']):
+                continue
+            desc = str(out.get('description', '')).format_map(fill).strip()
+            category = str(pick(out.get('category')) or '')
+            kind, _, arg = category.partition(':')
+            if kind == 'role':
+                cat_code = _cat(arg)
+            elif kind == 'infer':
+                cat_code = infer_property_category_code(name=desc, desc=desc, source_type=arg, module_code=mod_code)
+            else:
+                cat_code = arg or _cat('seized')
+            sig_text = str(out['signature']).format_map(fill) if out.get('signature') else desc
+            sig = (sig_text.lower(), cat_code)
+            if sig in seen:
+                continue
+            seen.add(sig)
+
+            qty = values.get(out['quantity']) if out.get('quantity') else Decimal('1.00')
+            value = values.get(out['value']) if out.get('value') else Decimal('0.00')
+            unit_value = (round(value / qty, 2) if qty > 0 else value) if out.get('unit_value') == 'per_quantity' else value
+            owner = ''
+            for attr in (out.get('owner') or {}).get('case') or []:
+                owner = owner or str(getattr(case, attr, '') or '')
+            if not owner and (out.get('owner') or {}).get('value'):
+                owner = str(values.get(out['owner']['value']) or '')
+            module = out.get('source_module') or 'case'
+            if module == 'case_crime':
+                module = _crime_module() if mod_code == 'crime' else mod_code
+            elif module == 'case':
+                module = mod_code
+            fsl = out.get('fsl') or 'none'
+            title = str(out.get('title', '')).format_map(fill).strip()
+            discovered.append({
+                'source_module': module,
+                'source_module_display_name': out.get('source_display') or mod_display,
+                'source_record_id': str(out.get('source_id', '')).format_map(fill),
+                'source_table': out.get('source_table', ''),
+                'title': title[:out['title_max']] if out.get('title_max') else title,
+                'description': desc,
+                'seized_from': str(values.get(out.get('seized_from')) or '') if out.get('seized_from') else '',
+                'owner_name': owner,
+                'quantity': qty,
+                'unit': out.get('unit') or 'Numbers',
+                'unit_value': unit_value,
+                'total_item_value': value,
+                'property_category_code': cat_code,
+                'property_status': status_for(pick(out.get('status')) or 'on_new_seizure'),
+                'fsl_required': (fsl_needed(cat_code) if fsl == 'category'
+                                 else fsl_needed(cat_code, mod_code) if fsl == 'category_module' else False),
+                'seizure_date': incident,
+                'raw_source': out.get('raw_source', ''),
+            })
 
 
 def discover_all_case_source_properties(case: CaseRecord) -> List[Dict[str, Any]]:
@@ -288,7 +315,7 @@ def discover_all_case_source_properties(case: CaseRecord) -> List[Dict[str, Any]
                 case.incident_date.date() if case.incident_date else timezone.now().date()
             )
 
-            fsl_needed = cat_code in ['ALCOHOL', 'NARCOTIC', 'FIREARM', 'BIOLOGICAL_SAMPLE', 'CYBER_DIGITAL_EVIDENCE']
+            needs_fsl = fsl_needed(cat_code)
 
             discovered.append({
                 'source_module': mod_code,
@@ -304,345 +331,31 @@ def discover_all_case_source_properties(case: CaseRecord) -> List[Dict[str, Any]
                 'unit_value': Decimal('0.00'),
                 'total_item_value': Decimal('0.00'),
                 'property_category_code': cat_code,
-                'property_status': 'Seized',
-                'fsl_required': fsl_needed,
+                'property_status': status_for('on_new_seizure'),
+                'fsl_required': needs_fsl,
                 'seizure_date': seizure_dt,
                 'raw_source': 'Database (seizure_records table)',
             })
     except Exception as e:
         logger.warning(f"Error reading SeizureRecords for case {case.id}: {e}")
 
-    # 2. Discover from `extra_fields` JSON
+    # 2. Discover from `extra_fields` JSON: the readers of the case_readers setting
     extra = case.extra_fields if isinstance(case.extra_fields, dict) else {}
-
-    # 2a. Stolen Properties list (`stolenProperties`)
-    stolen_list = extra.get('stolenProperties') or extra.get('stolen_properties')
-    if isinstance(stolen_list, list):
-        for idx, item in enumerate(stolen_list):
-            if not isinstance(item, dict):
-                continue
-            src_id = f"stolen_prop_{idx}"
-            desc = str(item.get('description') or item.get('desc') or item.get('property') or 'Stolen Property').strip()
-            if not desc:
-                continue
-
-            est_val = parse_numeric_valuation(item.get('estValue') or item.get('value') or item.get('estimated_value'))
-            from_person = str(item.get('from') or item.get('stolen_from') or case.complainant or '').strip()
-            qty = parse_numeric_valuation(item.get('quantity') or 1) or Decimal('1.00')
-
-            is_recovered = str(item.get('recovered', '')).lower() in ['yes', 'true', '1']
-            cat_code = 'RECOVERED_STOLEN_PROPERTY' if is_recovered else infer_property_category_code(
-                desc=desc,
-                source_type='recovered' if is_recovered else 'stolen',
-                module_code=mod_code
-            )
-
-            sig = (desc.lower(), cat_code)
-            if sig in seen_signatures:
-                continue
-            seen_signatures.add(sig)
-
-            discovered.append({
-                'source_module': 'theft' if mod_code == 'crime' else mod_code,
-                'source_module_display_name': mod_display,
-                'source_record_id': src_id,
-                'source_table': 'CaseRecord.extra_fields.stolenProperties',
-                'title': desc[:50],
-                'description': desc,
-                'seized_from': from_person,
-                'owner_name': case.complainant or from_person,
-                'quantity': qty,
-                'unit': 'Numbers',
-                'unit_value': round(est_val / qty, 2) if qty > 0 else est_val,
-                'total_item_value': est_val,
-                'property_category_code': cat_code,
-                'property_status': 'Recovered' if is_recovered else 'Stolen – Not Recovered',
-                'fsl_required': False,
-                'seizure_date': case.incident_date.date() if case.incident_date else timezone.now().date(),
-                'raw_source': 'Case JSON (stolenProperties)',
-            })
-
-    # 2b. Single stolenProperty
-    single_stolen = extra.get('stolenProperty') or extra.get('stolen_property')
-    if isinstance(single_stolen, dict) and not stolen_list:
-        desc = str(single_stolen.get('description') or single_stolen.get('property') or 'Stolen Property').strip()
-        if desc:
-            est_val = parse_numeric_valuation(single_stolen.get('estValue') or single_stolen.get('value'))
-            from_p = str(single_stolen.get('from') or case.complainant or '').strip()
-            is_rec = str(single_stolen.get('recovered', '')).lower() in ['yes', 'true', '1']
-            cat_code = 'RECOVERED_STOLEN_PROPERTY' if is_rec else 'STOLEN_PROPERTY'
-
-            sig = (desc.lower(), cat_code)
-            if sig not in seen_signatures:
-                seen_signatures.add(sig)
-                discovered.append({
-                    'source_module': 'theft' if mod_code == 'crime' else mod_code,
-                    'source_module_display_name': mod_display,
-                    'source_record_id': 'stolen_prop_single',
-                    'source_table': 'CaseRecord.extra_fields.stolenProperty',
-                    'title': desc[:50],
-                    'description': desc,
-                    'seized_from': from_p,
-                    'owner_name': case.complainant or from_p,
-                    'quantity': Decimal('1.00'),
-                    'unit': 'Numbers',
-                    'unit_value': est_val,
-                    'total_item_value': est_val,
-                    'property_category_code': cat_code,
-                    'property_status': 'Recovered' if is_rec else 'Stolen – Not Recovered',
-                    'fsl_required': False,
-                    'seizure_date': case.incident_date.date() if case.incident_date else timezone.now().date(),
-                    'raw_source': 'Case JSON (stolenProperty single)',
-                })
-
-    # 2c. Recovered Properties list (`recoveredProperties`)
-    rec_list = extra.get('recoveredProperties') or extra.get('recovered_properties')
-    if isinstance(rec_list, list):
-        for idx, item in enumerate(rec_list):
-            if not isinstance(item, dict):
-                continue
-            src_id = f"recovered_prop_{idx}"
-            desc = str(item.get('description') or item.get('desc') or item.get('property') or 'Recovered Property').strip()
-            if not desc:
-                continue
-
-            est_val = parse_numeric_valuation(item.get('value') or item.get('estValue'))
-            sig = (desc.lower(), 'RECOVERED_STOLEN_PROPERTY')
-            if sig in seen_signatures:
-                continue
-            seen_signatures.add(sig)
-
-            discovered.append({
-                'source_module': mod_code,
-                'source_module_display_name': mod_display,
-                'source_record_id': src_id,
-                'source_table': 'CaseRecord.extra_fields.recoveredProperties',
-                'title': desc[:50],
-                'description': desc,
-                'seized_from': str(item.get('seized_from') or item.get('from') or ''),
-                'owner_name': case.complainant or '',
-                'quantity': Decimal('1.00'),
-                'unit': 'Numbers',
-                'unit_value': est_val,
-                'total_item_value': est_val,
-                'property_category_code': 'RECOVERED_STOLEN_PROPERTY',
-                'property_status': 'Recovered',
-                'fsl_required': False,
-                'seizure_date': case.incident_date.date() if case.incident_date else timezone.now().date(),
-                'raw_source': 'Case JSON (recoveredProperties)',
-            })
-
-    # 2d. Vehicle details (`two_four_wheeler`, `vehicle_details`, `vehicleStolen`)
-    veh_data = extra.get('two_four_wheeler') or extra.get('vehicle_details') or extra.get('vehicleStolen')
-    if isinstance(veh_data, dict) and (veh_data.get('reg_number') or veh_data.get('registration_number') or veh_data.get('vehNo') or veh_data.get('make') or veh_data.get('model')):
-        reg_no = str(veh_data.get('reg_number') or veh_data.get('registration_number') or veh_data.get('vehNo') or '').strip()
-        make = str(veh_data.get('make') or veh_data.get('company') or '').strip()
-        model = str(veh_data.get('model') or '').strip()
-        val = parse_numeric_valuation(veh_data.get('value') or veh_data.get('estimated_value'))
-        desc = f"Vehicle: {make} {model} Reg: {reg_no or 'N/A'}".strip()
-
-        sig = (desc.lower(), 'VEHICLE')
-        if sig not in seen_signatures:
-            seen_signatures.add(sig)
-            discovered.append({
-                'source_module': 'two_four_wheeler',
-                'source_module_display_name': 'Two / Four Wheeler',
-                'source_record_id': f"vehicle_{reg_no or '0'}",
-                'source_table': 'CaseRecord.extra_fields.vehicle_details',
-                'title': desc[:50],
-                'description': desc,
-                'seized_from': str(veh_data.get('driver') or veh_data.get('owner') or ''),
-                'owner_name': str(veh_data.get('owner') or case.complainant or ''),
-                'quantity': Decimal('1.00'),
-                'unit': 'Numbers',
-                'unit_value': val,
-                'total_item_value': val,
-                'property_category_code': 'VEHICLE',
-                'property_status': 'Seized' if veh_data.get('seized') else 'Stolen – Not Recovered',
-                'fsl_required': False,
-                'seizure_date': case.incident_date.date() if case.incident_date else timezone.now().date(),
-                'raw_source': 'Case JSON (vehicle_details)',
-            })
-
-    # 2e. Gambling Module details (`gambling_details`, `gambling`)
-    gamb_data = extra.get('gambling_details') or (extra.get('gambling') if isinstance(extra.get('gambling'), dict) else None)
-    if isinstance(gamb_data, dict) and (gamb_data.get('cash_amount') or gamb_data.get('cash') or gamb_data.get('total_cash') or gamb_data.get('articles') or gamb_data.get('board')):
-        cash_val = parse_numeric_valuation(gamb_data.get('cash_amount') or gamb_data.get('cash') or gamb_data.get('total_cash'))
-        if cash_val > 0:
-            sig = (f"gambling cash {cash_val}".lower(), 'CASH')
-            if sig not in seen_signatures:
-                seen_signatures.add(sig)
-                discovered.append({
-                    'source_module': 'gambling',
-                    'source_module_display_name': 'Gambling',
-                    'source_record_id': 'gambling_cash_seizure',
-                    'source_table': 'CaseRecord.extra_fields.gambling_details',
-                    'title': f"Gambling Seized Cash ₹{cash_val}",
-                    'description': f"Seized Cash from gambling raid: ₹{cash_val}",
-                    'seized_from': case.accused or '',
-                    'owner_name': '',
-                    'quantity': Decimal('1.00'),
-                    'unit': 'Numbers',
-                    'unit_value': cash_val,
-                    'total_item_value': cash_val,
-                    'property_category_code': 'CASH',
-                    'property_status': 'Seized',
-                    'fsl_required': False,
-                    'seizure_date': case.incident_date.date() if case.incident_date else timezone.now().date(),
-                    'raw_source': 'Case JSON (gambling_details)',
-                })
-
-        articles = str(gamb_data.get('articles') or gamb_data.get('gambling_articles') or gamb_data.get('board') or '').strip()
-        if articles:
-            sig = (articles.lower(), 'GAMBLING')
-            if sig not in seen_signatures:
-                seen_signatures.add(sig)
-                discovered.append({
-                    'source_module': 'gambling',
-                    'source_module_display_name': 'Gambling',
-                    'source_record_id': 'gambling_articles_seizure',
-                    'source_table': 'CaseRecord.extra_fields.gambling_details',
-                    'title': f"Gambling Articles: {articles[:40]}",
-                    'description': f"Gambling Articles seized: {articles}",
-                    'seized_from': case.accused or '',
-                    'owner_name': '',
-                    'quantity': Decimal('1.00'),
-                    'unit': 'Numbers',
-                    'unit_value': Decimal('0.00'),
-                    'total_item_value': Decimal('0.00'),
-                    'property_category_code': 'GAMBLING',
-                    'property_status': 'Seized',
-                    'fsl_required': False,
-                    'seizure_date': case.incident_date.date() if case.incident_date else timezone.now().date(),
-                    'raw_source': 'Case JSON (gambling_details)',
-                })
-
-    # 2f. Prohibition Module details (`prohibition_details`, `prohibition`)
-    proh_data = extra.get('prohibition_details') or (extra.get('prohibition') if isinstance(extra.get('prohibition'), dict) else None)
-    if isinstance(proh_data, dict) and (proh_data.get('liquor_type') or proh_data.get('type') or proh_data.get('bottles') or proh_data.get('quantity') or proh_data.get('value')):
-        l_type = str(proh_data.get('liquor_type') or proh_data.get('type') or 'Country Liquor').strip()
-        bottles = str(proh_data.get('bottles') or proh_data.get('quantity') or '').strip()
-        proh_val = parse_numeric_valuation(proh_data.get('value') or proh_data.get('total_value'))
-        desc = f"Seized Liquor: {l_type} {bottles} bottles".strip()
-
-        sig = (desc.lower(), 'ALCOHOL')
-        if sig not in seen_signatures:
-            seen_signatures.add(sig)
-            discovered.append({
-                'source_module': 'prohibition',
-                'source_module_display_name': 'Prohibition',
-                'source_record_id': 'prohibition_liquor_seizure',
-                'source_table': 'CaseRecord.extra_fields.prohibition_details',
-                'title': f"Prohibition Liquor: {l_type}",
-                'description': desc,
-                'seized_from': case.accused or '',
-                'owner_name': '',
-                'quantity': parse_numeric_valuation(bottles) or Decimal('1.00'),
-                'unit': 'Bottles',
-                'unit_value': proh_val,
-                'total_item_value': proh_val,
-                'property_category_code': 'ALCOHOL',
-                'property_status': 'Seized',
-                'fsl_required': True,
-                'seizure_date': case.incident_date.date() if case.incident_date else timezone.now().date(),
-                'raw_source': 'Case JSON (prohibition_details)',
-            })
-
-    # 2g. NDPS Module details (`ndps_details`, `ndps`)
-    ndps_data = extra.get('ndps_details') or (extra.get('ndps') if isinstance(extra.get('ndps'), dict) else None)
-    if isinstance(ndps_data, dict) and (ndps_data.get('substance') or ndps_data.get('drug_name') or ndps_data.get('weight_grams') or ndps_data.get('value')):
-        substance = str(ndps_data.get('substance') or ndps_data.get('drug_name') or 'Narcotic Substance').strip()
-        weight_grams = str(ndps_data.get('weight_grams') or ndps_data.get('quantity') or '').strip()
-        ndps_val = parse_numeric_valuation(ndps_data.get('value') or ndps_data.get('market_value'))
-        desc = f"Seized Narcotic: {substance} ({weight_grams} grams)".strip()
-
-        sig = (desc.lower(), 'NARCOTIC')
-        if sig not in seen_signatures:
-            seen_signatures.add(sig)
-            discovered.append({
-                'source_module': 'ndps',
-                'source_module_display_name': 'NDPS',
-                'source_record_id': 'ndps_substance_seizure',
-                'source_table': 'CaseRecord.extra_fields.ndps_details',
-                'title': f"NDPS: {substance}",
-                'description': desc,
-                'seized_from': case.accused or '',
-                'owner_name': '',
-                'quantity': parse_numeric_valuation(weight_grams) or Decimal('1.00'),
-                'unit': 'Grams',
-                'unit_value': ndps_val,
-                'total_item_value': ndps_val,
-                'property_category_code': 'NARCOTIC',
-                'property_status': 'Seized',
-                'fsl_required': True,
-                'seizure_date': case.incident_date.date() if case.incident_date else timezone.now().date(),
-                'raw_source': 'Case JSON (ndps_details)',
-            })
-
-    # 2h. Raw seizures list in JSON if not already in SeizureRecords (`extra_fields.seizures`)
-    json_seizures = extra.get('seizures') or extra.get('seizure_records') or extra.get('commonForm', {}).get('seizures')
-    if isinstance(json_seizures, list):
-        for idx, s in enumerate(json_seizures):
-            if not isinstance(s, dict):
-                continue
-            desc = str(s.get('description') or s.get('desc') or s.get('object_name') or s.get('property') or '').strip()
-            if not desc:
-                continue
-
-            cat_code = infer_property_category_code(name=desc, desc=desc, source_type='seizure', module_code=mod_code)
-            sig = (desc.lower(), cat_code)
-            if sig in seen_signatures:
-                continue
-            seen_signatures.add(sig)
-
-            discovered.append({
-                'source_module': mod_code,
-                'source_module_display_name': mod_display,
-                'source_record_id': f"extra_seizure_{idx}",
-                'source_table': 'CaseRecord.extra_fields.seizures',
-                'title': desc[:50],
-                'description': desc,
-                'seized_from': str(s.get('name') or s.get('fromWhom') or s.get('from') or ''),
-                'owner_name': case.complainant or '',
-                'quantity': Decimal('1.00'),
-                'unit': 'Numbers',
-                'unit_value': Decimal('0.00'),
-                'total_item_value': Decimal('0.00'),
-                'property_category_code': cat_code,
-                'property_status': 'Seized',
-                'fsl_required': cat_code in ['ALCOHOL', 'NARCOTIC', 'FIREARM', 'BIOLOGICAL_SAMPLE'],
-                'seizure_date': case.incident_date.date() if case.incident_date else timezone.now().date(),
-                'raw_source': 'Case JSON (seizures)',
-            })
-
-    # 2i. Direct single seizure in extra_fields
-    s_desc = str(extra.get('seizure_description') or extra.get('object_name') or '').strip()
-    if s_desc:
-        cat_code = infer_property_category_code(name=s_desc, desc=s_desc, source_type='seizure', module_code=mod_code)
-        sig = (s_desc.lower(), cat_code)
-        if sig not in seen_signatures:
-            seen_signatures.add(sig)
-            discovered.append({
-                'source_module': mod_code,
-                'source_module_display_name': mod_display,
-                'source_record_id': f"direct_seizure_{case.id}",
-                'source_table': 'CaseRecord.extra_fields.seizure_description',
-                'title': str(extra.get('object_name') or s_desc)[:50],
-                'description': s_desc,
-                'seized_from': str(extra.get('seizure_person_name') or case.accused or ''),
-                'owner_name': case.complainant or '',
-                'quantity': Decimal('1.00'),
-                'unit': 'Numbers',
-                'unit_value': Decimal('0.00'),
-                'total_item_value': Decimal('0.00'),
-                'property_category_code': cat_code,
-                'property_status': 'Seized',
-                'fsl_required': cat_code in ['ALCOHOL', 'NARCOTIC', 'FIREARM', 'BIOLOGICAL_SAMPLE'],
-                'seizure_date': case.incident_date.date() if case.incident_date else timezone.now().date(),
-                'raw_source': 'Case JSON (seizure_description)',
-            })
+    for reader in get_setting('case_readers') or []:
+        if isinstance(reader, dict):
+            _read_case_json(reader, case, extra, mod_code, mod_display, seen_signatures, discovered)
 
     return discovered
+
+
+def _synced_values(prop: MuddemalProperty) -> tuple:
+    """What a sync may change on a property (the time of the sync itself aside)."""
+    extra = prop.extra_fields if isinstance(prop.extra_fields, dict) else {}
+    return (
+        prop.source_module, prop.source_record_id, prop.description, prop.property_category_id,
+        prop.property_status, prop.total_item_value, prop.valuation_status, prop.seized_from, prop.owner_name,
+        {k: v for k, v in extra.items() if k != 'last_synced_at'},
+    )
 
 
 @transaction.atomic
@@ -683,19 +396,20 @@ def sync_single_case_properties(case: CaseRecord, user_uid: str = '') -> List[Mu
 
     # Cache active property categories
     categories_cache = {c.category_code: c for c in MuddemalPropertyCategory.objects.all()}
-    default_cat = categories_cache.get('SEIZED_PROPERTY') or MuddemalPropertyCategory.objects.first()
+    default_cat = categories_cache.get(_cat('seized')) or MuddemalPropertyCategory.objects.first()
     if not default_cat:
         default_cat, _ = MuddemalPropertyCategory.objects.get_or_create(
-            category_code='SEIZED_PROPERTY',
+            category_code=_cat('seized'),
             defaults={
                 'category_name': 'Seized Property',
                 'display_order': 11,
                 'is_active': True,
             }
         )
-        categories_cache['SEIZED_PROPERTY'] = default_cat
+        categories_cache[_cat('seized')] = default_cat
 
     synced_properties = []
+    existing = list(MuddemalProperty.objects.filter(muddemal_record=register))
 
     for item in candidates:
         src_mod = item['source_module']
@@ -705,9 +419,9 @@ def sync_single_case_properties(case: CaseRecord, user_uid: str = '') -> List[Mu
         cat_obj = categories_cache.get(cat_code, default_cat)
         if not cat_obj:
             cat_obj, _ = MuddemalPropertyCategory.objects.get_or_create(
-                category_code=cat_code or 'SEIZED_PROPERTY',
+                category_code=cat_code or _cat('seized'),
                 defaults={
-                    'category_name': (cat_code or 'SEIZED_PROPERTY').replace('_', ' ').title(),
+                    'category_name': (cat_code or _cat('seized')).replace('_', ' ').title(),
                     'display_order': 99,
                     'is_active': True,
                 }
@@ -716,22 +430,14 @@ def sync_single_case_properties(case: CaseRecord, user_uid: str = '') -> List[Mu
 
         # 2. Strict Deduplication Lookup:
         # Check by (muddemal_record, source_record_id) OR by (muddemal_record, description, category)
-        prop = MuddemalProperty.objects.filter(
-            muddemal_record=register,
-            source_record_id=src_id
-        ).first()
-
-        if not prop:
-            prop = MuddemalProperty.objects.filter(
-                muddemal_record=register,
-                description=desc,
-                property_category=cat_obj
-            ).first()
+        prop = next((p for p in existing if p.source_record_id == src_id), None) or next(
+            (p for p in existing if p.description == desc and p.property_category_id == cat_obj.id), None)
 
         tot_val = compute_item_value(item['quantity'], item['unit_value'], item['total_item_value'])
 
         if prop:
             # Update source references and description if modified in source, preserve custody/lifecycle
+            before = _synced_values(prop)
             prop.source_module = src_mod
             prop.source_record_id = src_id
             prop.description = desc
@@ -759,7 +465,9 @@ def sync_single_case_properties(case: CaseRecord, user_uid: str = '') -> List[Mu
                 'last_synced_at': timezone.now().isoformat(),
             })
             prop.extra_fields = extra_f
-            prop.save()
+            # This runs on every page load: write only what the source changed
+            if _synced_values(prop) != before:
+                prop.save()
             synced_properties.append(prop)
         else:
             # 3. Create new MuddemalProperty
@@ -799,11 +507,12 @@ def sync_single_case_properties(case: CaseRecord, user_uid: str = '') -> List[Mu
             )
 
             # 4. Automatically create initial custody movement: Inward into Muddemal Room
+            custody = get_setting('custody')
             MuddemalPropertyMovement.objects.create(
                 property=new_prop,
                 from_location=item.get('seized_from') or 'Seizure Spot',
-                to_location='Muddemal Room (मालखाना)',
-                movement_type='Muddemal Room In',
+                to_location=custody['room'],
+                movement_type=custody['inward_movement_type'],
                 responsible_officer=case.assigned_officer or 'Muddemal In-Charge',
                 reference_no=register.muddemal_register_no,
                 remarks=f"Initial custody intake from {item['source_module_display_name']}",
@@ -827,6 +536,7 @@ def sync_single_case_properties(case: CaseRecord, user_uid: str = '') -> List[Mu
                 }
             )
             synced_properties.append(new_prop)
+            existing.append(new_prop)
 
     return synced_properties
 

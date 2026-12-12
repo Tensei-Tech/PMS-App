@@ -27,6 +27,9 @@ class MuddemalCrossModuleImportDialog extends StatefulWidget {
 
 class _MuddemalCrossModuleImportDialogState
     extends State<MuddemalCrossModuleImportDialog> {
+  /// Screen text, or what the server's screen_text setting puts for it
+  String _t(String text) => context.read<MuddemalProvider>().screenText(text);
+
   final Set<String> _linkingIds = {};
 
   @override
@@ -99,7 +102,7 @@ class _MuddemalCrossModuleImportDialogState
                                 size: 50, color: Colors.grey.withOpacity(0.5)),
                             const SizedBox(height: 12),
                             Text(
-                              'No seized properties detected in source crime records.',
+                              _t('No seized properties detected in source crime records.'),
                               style: GoogleFonts.poppins(
                                 fontSize: 13,
                                 color: AppColors.lightSubText,
@@ -229,7 +232,7 @@ class _MuddemalCrossModuleImportDialogState
                                             CrossAxisAlignment.end,
                                         children: [
                                           Text(
-                                            'LINKED',
+                                            _t('LINKED'),
                                             style: GoogleFonts.poppins(
                                               fontSize: 10,
                                               fontWeight: FontWeight.w800,
@@ -271,7 +274,7 @@ class _MuddemalCrossModuleImportDialogState
                                           : const Icon(Icons.add_link_rounded,
                                               size: 16),
                                       label: Text(
-                                        'Link to Muddemal',
+                                        _t('Link to Muddemal'),
                                         style:
                                             GoogleFonts.poppins(fontSize: 12),
                                       ),
@@ -294,9 +297,9 @@ class _MuddemalCrossModuleImportDialogState
                                                 });
                                                 if (ok) {
                                                   messenger.showSnackBar(
-                                                    const SnackBar(
-                                                      content: Text(
-                                                          'Source property linked to Muddemal Register.'),
+                                                    SnackBar(
+                                                      content: Text(_t(
+                                                          'Source property linked to Muddemal Register.')),
                                                       backgroundColor: AppColors
                                                           .successGreen,
                                                     ),

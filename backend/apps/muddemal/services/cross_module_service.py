@@ -10,34 +10,19 @@ from apps.muddemal.models import (
     MuddemalPropertyCategory,
     MuddemalAuditLog,
 )
+from apps.muddemal.services.settings_service import DEFAULTS, get_setting, status_for
 from apps.muddemal.services.id_generator import generate_unique_property_uid
 from apps.muddemal.services.valuation_service import compute_item_value
 
 
 def _infer_category_code(name: str, desc: str, source_type: str = '') -> str:
-    """Intelligently infer property category code from description and source type."""
-    combined = f"{name} {desc} {source_type}".lower()
-    if any(k in combined for k in ['car', 'bike', 'motorcycle', 'scooter', 'vehicle', 'truck', 'auto', 'वाहन', 'गाडी']):
-        return 'VEHICLE'
-    if any(k in combined for k in ['liquor', 'alcohol', 'beer', 'wine', 'desi daru', 'country liquor', 'दारू', 'मद्य']):
-        return 'ALCOHOL'
-    if any(k in combined for k in ['weapon', 'pistol', 'revolver', 'knife', 'sword', 'katta', 'चाकू', 'तलवार', 'पिस्तूल']):
-        return 'WEAPON'
-    if any(k in combined for k in ['card', 'cards', 'gambling', 'patte', 'जुगार', 'पत्त्यांचा']):
-        return 'GAMBLING'
-    if any(k in combined for k in ['cash', 'currency', 'rupees', 'inr', 'रोख', 'रक्कम']):
-        return 'CASH'
-    if any(k in combined for k in ['gold', 'silver', 'jewel', 'ring', 'necklace', 'सोने', 'चांदी', 'दागिने']):
-        return 'GOLD_SILVER'
-    if any(k in combined for k in ['mobile', 'phone', 'laptop', 'computer', 'dvr', 'sim', 'मोबाईल']):
-        return 'ELECTRONIC'
-    if any(k in combined for k in ['ganja', 'charas', 'opium', 'mephedrone', 'md', 'narcotic', 'गांजा']):
-        return 'NARCOTIC'
-    if any(k in combined for k in ['blood', 'viscera', 'sample', 'swab', 'dna', 'व्हिसेरा']):
-        return 'BIOLOGICAL_SAMPLE'
-    if 'stolen' in source_type.lower() or 'theft' in source_type.lower():
-        return 'STOLEN_PROPERTY'
-    return 'SEIZED_PROPERTY'
+    """The property type from its text: the setting category_inference's rules."""
+    from apps.muddemal.services.auto_fetch_service import infer_property_category_code
+    return infer_property_category_code(name=name, desc=desc, source_type=source_type)
+
+
+def _cat(role: str) -> str:
+    return get_setting('category_inference').get(f'{role}_category') or DEFAULTS['category_inference'][f'{role}_category']
 
 
 def discover_case_source_properties(case: CaseRecord, register: Optional[MuddemalRegister] = None) -> List[Dict[str, Any]]:
@@ -121,7 +106,7 @@ def discover_case_source_properties(case: CaseRecord, register: Optional[Muddema
                 qty = 1.0
 
             is_recovered = str(item.get('recovered', '')).lower() in ['yes', 'true', '1']
-            cat_code = 'RECOVERED_STOLEN_PROPERTY' if is_recovered else 'STOLEN_PROPERTY'
+            cat_code = _cat('recovered') if is_recovered else _cat('stolen_untyped')
 
             discovered.append({
                 'source_module': src_mod,
@@ -166,7 +151,7 @@ def discover_case_source_properties(case: CaseRecord, register: Optional[Muddema
             'unit': 'Numbers',
             'unit_value': est_val,
             'total_item_value': est_val,
-            'inferred_category_code': 'STOLEN_PROPERTY',
+            'inferred_category_code': _cat('stolen_untyped'),
             'is_already_linked': is_linked,
             'linked_property_uid': linked_info['property_uid'] if linked_info else None,
             'linked_property_id': linked_info['id'] if linked_info else None,
@@ -190,7 +175,7 @@ def link_source_property_to_muddemal(
     seized_from: str = '',
     owner_name: str = '',
     seizure_date: Optional[Any] = None,
-    property_status: str = 'Seized',
+    property_status: Optional[str] = None,
     fsl_required: bool = False,
     extra_fields: Optional[Dict[str, Any]] = None,
     user_uid: str = ''
@@ -216,7 +201,7 @@ def link_source_property_to_muddemal(
 
     cat_obj = MuddemalPropertyCategory.objects.filter(category_code=property_category_code).first()
     if not cat_obj:
-        cat_obj = MuddemalPropertyCategory.objects.filter(category_code='SEIZED_PROPERTY').first()
+        cat_obj = MuddemalPropertyCategory.objects.filter(category_code=_cat('seized')).first()
     if not cat_obj:
         cat_obj = MuddemalPropertyCategory.objects.first()
 
@@ -243,7 +228,7 @@ def link_source_property_to_muddemal(
         seized_from=seized_from or '',
         owner_name=owner_name or '',
         seizure_date=seizure_date or timezone.now().date(),
-        property_status=property_status,
+        property_status=property_status or status_for('on_new_seizure'),
         fsl_required=fsl_required,
         extra_fields=extra_fields or {},
         created_by=user_uid or 'system_import',

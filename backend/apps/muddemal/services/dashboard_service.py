@@ -2,6 +2,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Dict, Any, Optional, List
 from django.db.models import QuerySet, Sum, Count, Q
+from apps.muddemal.services.settings_service import get_setting, status_group
 from apps.muddemal.models import (
     MuddemalRegister,
     MuddemalProperty,
@@ -9,10 +10,7 @@ from apps.muddemal.models import (
     MuddemalFSLRecord,
     MuddemalDisposal,
 )
-from apps.cases.comparative_service import is_case_detected
-from apps.cases.models import CaseRecord
-from apps.cases.utils import named_accused_case_ids
-from apps.muddemal.services.valuation_service import calculate_property_set_valuations, stolen_property_q
+from apps.muddemal.services.valuation_service import calculate_property_set_valuations
 from apps.muddemal.services.fsl_alert_service import get_fsl_alerts
 
 
@@ -37,8 +35,8 @@ def _apply_filters(
     _ensure_tenant_schema()
     prefix = 'muddemal_record__' if is_property_qs else ''
 
-    if station_name and station_name.strip().upper() not in ['ALL', 'ALL STATIONS', 'ALL_STATIONS', 'ALL POLICE STATIONS']:
-        qs = qs.filter(**{f"{prefix}station_name": station_name})
+    from apps.muddemal.access import filter_station
+    qs = filter_station(qs, station_name, f"{prefix}station_name")
     if police_station_id and police_station_id.strip().upper() not in ['ALL', 'ALL STATIONS', 'ALL_STATIONS', 'ALL POLICE STATIONS']:
         qs = qs.filter(**{f"{prefix}police_station_id": police_station_id})
     if cr_number:
@@ -81,7 +79,8 @@ def get_stolen_property_dashboard(
         properties_qs, station_name, police_station_id, cr_number, None, io_name, year, month, is_property_qs=True
     )
 
-    valuations = calculate_property_set_valuations(properties_qs)
+    properties = list(properties_qs)
+    valuations = calculate_property_set_valuations(properties)
 
     theft_registers = []
     cases_100_recovery = 0
@@ -89,7 +88,7 @@ def get_stolen_property_dashboard(
     cases_zero_recovery = 0
 
     for reg in registers_qs:
-        reg_props = properties_qs.filter(muddemal_record=reg)
+        reg_props = [p for p in properties if p.muddemal_record_id == reg.id]
         reg_val = calculate_property_set_valuations(reg_props)
         if reg_val['has_stolen_property'] or reg_val['total_stolen_value'] > 0:
             stolen_val = Decimal(str(reg_val['total_stolen_value']))
@@ -156,14 +155,15 @@ def get_seized_property_dashboard(
         properties_qs, station_name, police_station_id, cr_number, None, io_name, year, month, is_property_qs=True
     )
 
-    valuations = calculate_property_set_valuations(properties_qs)
+    properties = list(properties_qs)
+    valuations = calculate_property_set_valuations(properties)
 
     categories = MuddemalPropertyCategory.objects.filter(is_active=True).order_by('display_order')
     category_breakdown = []
 
     for cat in categories:
-        cat_props = properties_qs.filter(property_category=cat)
-        cnt = cat_props.count()
+        cat_props = [p for p in properties if p.property_category_id == cat.id]
+        cnt = len(cat_props)
         total_val = sum((p.total_item_value or Decimal('0.00')) for p in cat_props)
 
         category_breakdown.append({
@@ -177,26 +177,12 @@ def get_seized_property_dashboard(
         match = next((c for c in category_breakdown if c['category_code'] == code), None)
         return match or {'category_code': code, 'category_name': code, 'count': 0, 'total_value': 0.0}
 
+    # Named summaries (setting analytics.seized_cards: name -> category code)
+    named = {name: _cat_summary(code) for name, code in (get_setting('analytics').get('seized_cards') or {}).items()}
     return {
         'total_seized_property_value': valuations['total_seized_property_value'],
         'total_items_count': valuations['total_items_count'],
-        'vehicles_seized': _cat_summary('VEHICLE'),
-        'weapons_seized': _cat_summary('WEAPON'),
-        'mobile_electronic_devices': _cat_summary('ELECTRONIC'),
-        'alcohol_prohibition_property': _cat_summary('ALCOHOL'),
-        'gambling_property': _cat_summary('GAMBLING'),
-        'cash_currency': _cat_summary('CASH'),
-        'gold_silver_jewellery': _cat_summary('GOLD_SILVER'),
-        'narcotic_contraband': _cat_summary('NARCOTIC'),
-        'biological_samples': _cat_summary('BIOLOGICAL_SAMPLE'),
-        'viscera_samples': _cat_summary('VISCERA'),
-        'fsl_samples': _cat_summary('FSL_SAMPLE'),
-        'chemical_samples': _cat_summary('CHEMICAL_SAMPLE'),
-        'food_drug_samples': _cat_summary('FOOD_DRUG_SAMPLE'),
-        'documents': _cat_summary('DOCUMENTS'),
-        'court_muddemal': _cat_summary('COURT_MUDDEMAL'),
-        'unclaimed_unknown_property': _cat_summary('UNCLAIMED_PROPERTY'),
-        'other_property': _cat_summary('OTHER'),
+        **named,
         'all_categories_breakdown': category_breakdown,
     }
 
@@ -227,32 +213,34 @@ def get_pending_muddemal_dashboard(
 
     fsl_data = get_fsl_alerts(station_name, police_station_id, io_name)
 
-    disposal_pending_qs = properties_qs.filter(property_status__in=['Pending Disposal', 'Seized', 'Produced Before Court'])
-    awaiting_owner_release_qs = properties_qs.filter(property_status__in=['Recovered', 'Released on Supurdnama'])
-    awaiting_court_order_qs = properties_qs.filter(property_status='Produced Before Court')
-    vehicles_pending_disposal_qs = properties_qs.filter(
-        property_category__category_code='VEHICLE',
-        property_status__in=['Seized', 'Pending Disposal', 'Produced Before Court']
-    )
+    disposal_pending_qs = properties_qs.filter(property_status__in=status_group('disposal_pending'))
+    awaiting_owner_release_qs = properties_qs.filter(property_status__in=status_group('awaiting_owner_release'))
+    awaiting_court_order_qs = properties_qs.filter(property_status__in=status_group('awaiting_court_order'))
+    analytics = get_setting('analytics')
+    # Extra counts (setting analytics.pending_counts: name -> the property
+    # types and status group it counts)
+    extra_counts = {}
+    for name, rule in (analytics.get('pending_counts') or {}).items():
+        if not isinstance(rule, dict):
+            continue
+        qs = properties_qs
+        if rule.get('categories'):
+            qs = qs.filter(property_category__category_code__in=rule['categories'])
+        if rule.get('status_group'):
+            qs = qs.filter(property_status__in=status_group(rule['status_group']))
+        extra_counts[name] = qs.count()
     without_valuation_qs = properties_qs.filter(Q(total_item_value=0) | Q(valuation_status='Pending'))
 
+    # Property still held longer than each limit (setting analytics.long_pending_days)
     today = date.today()
-    long_pending_30 = 0
-    long_pending_90 = 0
-    long_pending_180 = 0
-
-    for p in properties_qs.exclude(property_status__in=['Disposed', 'Destroyed', 'Returned to Owner']):
+    limits = sorted(int(d) for d in analytics.get('long_pending_days') or [])
+    long_pending = {d: 0 for d in limits}
+    for p in properties_qs.exclude(property_status__in=status_group('closed')):
         ref = p.seizure_date or (p.created_at.date() if p.created_at else today)
         days = (today - ref).days
-        if days >= 180:
-            long_pending_180 += 1
-            long_pending_90 += 1
-            long_pending_30 += 1
-        elif days >= 90:
-            long_pending_90 += 1
-            long_pending_30 += 1
-        elif days >= 30:
-            long_pending_30 += 1
+        for d in limits:
+            if days >= d:
+                long_pending[d] += 1
 
     return {
         'fsl_send_pending_count': fsl_data['summary']['total_send_pending'],
@@ -260,26 +248,10 @@ def get_pending_muddemal_dashboard(
         'disposal_pending_count': disposal_pending_qs.count(),
         'awaiting_owner_release_count': awaiting_owner_release_qs.count(),
         'awaiting_court_order_count': awaiting_court_order_qs.count(),
-        'vehicles_pending_disposal_count': vehicles_pending_disposal_qs.count(),
-        'long_pending_over_30_days': long_pending_30,
-        'long_pending_over_90_days': long_pending_90,
-        'long_pending_over_180_days': long_pending_180,
+        **extra_counts,
+        **{f'long_pending_over_{d}_days': n for d, n in long_pending.items()},
         'property_without_valuation_count': without_valuation_qs.count(),
         'fsl_alerts_summary': fsl_data['summary'],
-    }
-
-
-def _detection_summary(case_keys: set, detected_ids: set) -> Dict[str, Any]:
-    registered = len(case_keys)
-    detected_keys = case_keys & detected_ids
-    detected = len(detected_keys)
-    return {
-        'registered_cases': registered,
-        'detected_cases': detected,
-        'detection_percentage': f"{detected / registered * 100:.2f}%" if registered else 'N/A',
-        # Cases the app can open (registers without a linked CR have none)
-        'registered_case_ids': sorted(k for k in case_keys if not k.startswith('register:')),
-        'detected_case_ids': sorted(detected_keys),
     }
 
 
@@ -291,7 +263,6 @@ def get_month_year_reports(
     """
     Computes Month-wise and Year-wise comparative trend reports:
     - Month
-    - Registered / Detected cases with stolen property, and Detection Percentage
     - Total Stolen Value
     - Recovered Value
     - Not Recovered Value
@@ -299,55 +270,30 @@ def get_month_year_reports(
     - Seized Property Value
     - Pending Property Counts
     """
-    target_year = int(year or datetime.now().year)
+    target_year = year or datetime.now().year
     month_names = [
         'January', 'February', 'March', 'April', 'May', 'June',
         'July', 'August', 'September', 'October', 'November', 'December'
     ]
 
     base_props = MuddemalProperty.objects.select_related('property_category', 'muddemal_record')
-    if station_name and station_name.strip().upper() not in ['ALL', 'ALL STATIONS', 'ALL_STATIONS', 'ALL POLICE STATIONS']:
-        base_props = base_props.filter(muddemal_record__station_name=station_name)
+    from apps.muddemal.access import filter_station
+    base_props = filter_station(base_props, station_name, 'muddemal_record__station_name')
     if police_station_id and police_station_id.strip().upper() not in ['ALL', 'ALL STATIONS', 'ALL_STATIONS', 'ALL POLICE STATIONS']:
         base_props = base_props.filter(muddemal_record__police_station_id=police_station_id)
 
     year_props = base_props.filter(created_at__year=target_year)
-
-    current_yr = datetime.now().year
-    comparison_years = range(current_yr - 2, current_yr + 1)
-
-    # Cases with stolen property per month and year (one CR counts once, however many items it has)
-    cases_by_month = {m: set() for m in range(1, 13)}
-    cases_by_year = {y: set() for y in {target_year, *comparison_years}}
-    for yr, month, case_id, register_id in base_props.filter(
-        stolen_property_q(), created_at__year__in=list(cases_by_year)
-    ).values_list(
-        'created_at__year', 'created_at__month', 'muddemal_record__cr_case_id', 'muddemal_record_id'
-    ):
-        # A register not linked to a CR still counts as one case
-        case_key = case_id or f'register:{register_id}'
-        cases_by_year[yr].add(case_key)
-        if yr == target_year:
-            cases_by_month[month].add(case_key)
-    all_cases = set().union(*cases_by_year.values())
-
-    named_ids = {str(r['case_id']) for r in named_accused_case_ids().filter(case_id__in=all_cases)}
-    detected_ids = {
-        c.pk for c in CaseRecord.objects.filter(pk__in=all_cases).only('id', 'status', 'accused')
-        if is_case_detected(c, named_ids)
-    }
 
     monthly_data = []
     for m_idx in range(1, 13):
         m_props = year_props.filter(created_at__month=m_idx)
         val = calculate_property_set_valuations(m_props)
 
-        pending_count = m_props.exclude(property_status__in=['Disposed', 'Destroyed', 'Returned to Owner']).count()
+        pending_count = m_props.exclude(property_status__in=status_group('closed')).count()
 
         monthly_data.append({
             'month_number': m_idx,
             'month_name': month_names[m_idx - 1],
-            **_detection_summary(cases_by_month[m_idx], detected_ids),
             'total_stolen_value': val['total_stolen_value'],
             'recovered_value': val['recovered_property_value'],
             'not_recovered_value': val['not_recovered_property_value'],
@@ -358,20 +304,17 @@ def get_month_year_reports(
             'total_items_count': val['total_items_count'],
         })
 
-    year_valuation = {
-        **calculate_property_set_valuations(year_props),
-        **_detection_summary(cases_by_year[target_year], detected_ids),
-    }
+    year_valuation = calculate_property_set_valuations(year_props)
 
     # Past 3 years trend comparison
     yearly_data = []
-    for yr in comparison_years:
+    current_yr = datetime.now().year
+    for yr in range(current_yr - 2, current_yr + 1):
         y_props = base_props.filter(created_at__year=yr)
         y_val = calculate_property_set_valuations(y_props)
-        y_pending = y_props.exclude(property_status__in=['Disposed', 'Destroyed', 'Returned to Owner']).count()
+        y_pending = y_props.exclude(property_status__in=status_group('closed')).count()
         yearly_data.append({
             'year': yr,
-            **_detection_summary(cases_by_year[yr], detected_ids),
             'total_stolen_value': y_val['total_stolen_value'],
             'recovered_value': y_val['recovered_property_value'],
             'not_recovered_value': y_val['not_recovered_property_value'],

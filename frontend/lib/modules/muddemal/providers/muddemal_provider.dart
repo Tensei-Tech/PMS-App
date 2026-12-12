@@ -4,6 +4,7 @@
 // dynamic schema-driven capabilities, cross-module linking, alerts, and dashboards.
 
 import 'package:flutter/foundation.dart';
+import 'dart:ui' show Color;
 import '../../core/providers/base_module_provider.dart';
 import '../../../widgets/dynamic_form/dynamic_field_model.dart';
 import '../models/muddemal_models.dart';
@@ -20,6 +21,13 @@ class MuddemalProvider extends BaseModuleProvider {
 
   Map<String, dynamic> _configs = {};
   Map<String, dynamic> get configs => _configs;
+
+  /// Gives the provider settings without the server (tests)
+  @visibleForTesting
+  void setConfigsForTest(Map<String, dynamic> configs) {
+    _configs = configs;
+    notifyListeners();
+  }
 
   List<Map<String, dynamic>> get sourceModules {
     final raw = _configs['source_modules'];
@@ -178,23 +186,7 @@ class MuddemalProvider extends BaseModuleProvider {
         return list;
       }
     }
-    return const [
-      MuddemalDashboardTab(
-          key: 'All',
-          label: 'Total Cases',
-          badgeColor: '#2563EB',
-          displayOrder: 1),
-      MuddemalDashboardTab(
-          key: 'Pending',
-          label: 'Pending',
-          badgeColor: '#EA580C',
-          displayOrder: 2),
-      MuddemalDashboardTab(
-          key: 'Disposal',
-          label: 'Disposal',
-          badgeColor: '#059669',
-          displayOrder: 3),
-    ];
+    return const [];
   }
 
   /// Dynamic disposal authorities from database
@@ -232,6 +224,104 @@ class MuddemalProvider extends BaseModuleProvider {
     return const [];
   }
 
+  /// [text] as the server's screen_text setting words it (itself if unset)
+  String screenText(String text) {
+    final m = _configs['screen_text'];
+    final v = m is Map ? '${m[text] ?? ''}' : '';
+    return v.isNotEmpty ? v : text;
+  }
+
+  /// Section C's cards on the Analytics page (setting analytics.pending_cards)
+  List<Map> get pendingDashboardCards {
+    final a = _configs['analytics'];
+    final cards = a is Map ? a['pending_cards'] : null;
+    return cards is List ? cards.whereType<Map>().toList() : const [];
+  }
+
+  /// The icon name the server's category_icons setting gives a category
+  String categoryIconName(String code) {
+    final m = _configs['category_icons'];
+    return m is Map ? '${m[code] ?? ''}' : '';
+  }
+
+  /// The server's status rules (setting status_rules)
+  Map get _statusRules =>
+      _configs['status_rules'] is Map ? _configs['status_rules'] as Map : {};
+
+  /// The status name of a role, e.g. statusName('recovered') -> 'Recovered'
+  /// (empty when the server has not said)
+  String statusName(String role) {
+    final names = _statusRules['statuses'];
+    return names is Map ? '${names[role] ?? ''}' : '';
+  }
+
+  /// The status names of a group of roles, e.g. statusGroup('stolen')
+  Set<String> statusGroup(String group) {
+    final groups = _statusRules['groups'];
+    final roles = groups is Map && groups[group] is List
+        ? groups[group] as List
+        : const [];
+    return {for (final r in roles) statusName('$r')}..remove('');
+  }
+
+  /// The status role a disposal type gives (status_rules.on_disposal), e.g.
+  /// 'released' for Supurdnama, whose bond fields the form then shows
+  String disposalRole(String disposalType) {
+    final map = _statusRules['on_disposal'];
+    if (map is! Map) return '';
+    final want = disposalType.trim().toLowerCase();
+    for (final e in map.entries) {
+      if ('${e.key}'.trim().toLowerCase() == want) return '${e.value}';
+    }
+    return '${_statusRules['on_disposal_other'] ?? ''}';
+  }
+
+  /// The status a Record Movement offers first: the one a received FSL
+  /// report gives (Produced Before Court)
+  String get courtStatus =>
+      statusName('${_statusRules['on_fsl_report_received'] ?? ''}');
+
+  /// Whether a property counts as stolen in the value cards: its type is a
+  /// stolen type or its status a stolen one (settings category_inference,
+  /// status group 'stolen')
+  bool isStolenProperty(MuddemalPropertyItem p) {
+    final inference = _configs['category_inference'];
+    final cats = inference is Map && inference['stolen_categories'] is List
+        ? (inference['stolen_categories'] as List).map((e) => '$e')
+        : const <String>[];
+    return cats.contains(p.categoryCode) ||
+        statusGroup('stolen').contains(p.propertyStatus);
+  }
+
+  /// Whether a stolen property's value is recovered (status group
+  /// 'recovered_value')
+  bool isRecoveredProperty(MuddemalPropertyItem p) =>
+      statusGroup('recovered_value').contains(p.propertyStatus);
+
+  /// Whether a property is in the Muddemal room (setting custody.room_markers)
+  bool isInMuddemalRoom(MuddemalPropertyItem p) {
+    final custody = _configs['custody'];
+    final markers = custody is Map && custody['room_markers'] is List
+        ? (custody['room_markers'] as List).map((e) => '$e')
+        : const <String>[];
+    return markers
+        .any((m) => m.isNotEmpty && p.currentCustodyLocation.contains(m));
+  }
+
+  /// A status's colour from the status list (property_statuses' color)
+  Color? statusColor(String status) {
+    final raw = _configs['property_statuses'];
+    if (raw is! List) return null;
+    for (final e in raw.whereType<Map>()) {
+      if ('${e['code']}' == status) {
+        final hex = '${e['color'] ?? ''}'.replaceFirst('#', '');
+        final v = int.tryParse(hex.length == 6 ? 'FF$hex' : hex, radix: 16);
+        return v == null ? null : Color(v);
+      }
+    }
+    return null;
+  }
+
   /// Dynamic status categories from database
   Map<String, dynamic> get statusCategories {
     final raw = _configs['status_categories'];
@@ -247,10 +337,7 @@ class MuddemalProvider extends BaseModuleProvider {
       final clean = status.trim().toLowerCase();
       return cat.any((c) => c.toString().trim().toLowerCase() == clean);
     }
-    final s = status.toLowerCase();
-    return s.contains('dispos') ||
-        s.contains('returned') ||
-        s.contains('released');
+    return false;
   }
 
   /// Check if a status string represents a pending state
@@ -264,9 +351,29 @@ class MuddemalProvider extends BaseModuleProvider {
     return !isDisposalStatus(status);
   }
 
+  /// The category of the tab [tabKey]: 'all', 'pending' or 'disposal'
+  String tabCategory(String tabKey) {
+    for (final t in dashboardTabs) {
+      if (t.key.toLowerCase() == tabKey.toLowerCase()) return t.category;
+    }
+    return tabKey.toLowerCase();
+  }
+
+  /// The key of the tab that lists everything (the first tab if none)
+  String get allTabKey {
+    final tabs = dashboardTabs;
+    for (final t in tabs) {
+      if (t.category == 'all') return t.key;
+    }
+    return tabs.isEmpty ? '' : tabs.first.key;
+  }
+
+  bool isAllTab(String tabKey) =>
+      tabKey.isEmpty || tabCategory(tabKey) == 'all';
+
   /// Checks if a property matches a configured tab
   bool propertyMatchesTab(String tabKey, MuddemalPropertyItem property) {
-    if (tabKey == 'All' || tabKey == 'all' || tabKey.isEmpty) return true;
+    if (isAllTab(tabKey)) return true;
     final tab = dashboardTabs.firstWhere(
       (t) => t.key.toLowerCase() == tabKey.toLowerCase(),
       orElse: () => MuddemalDashboardTab(
@@ -279,11 +386,11 @@ class MuddemalProvider extends BaseModuleProvider {
             property.propertyStatus.trim().toLowerCase(),
       );
     }
-    if (tabKey.toLowerCase() == 'disposal') {
+    if (tab.category == 'disposal') {
       return isDisposalStatus(property.propertyStatus) ||
           isDisposalStatus(property.disposalStatus);
     }
-    if (tabKey.toLowerCase() == 'pending') {
+    if (tab.category == 'pending') {
       return !isDisposalStatus(property.propertyStatus) &&
           !isDisposalStatus(property.disposalStatus);
     }
@@ -329,11 +436,7 @@ class MuddemalProvider extends BaseModuleProvider {
   int get fslPendingCount => _properties
       .where((p) => p.fslRequired && p.fslStatus != 'Received')
       .length;
-  int get inMuddemalRoomCount => _properties
-      .where((p) =>
-          p.currentCustodyLocation.contains('Muddemal Room') ||
-          p.currentCustodyLocation.contains('मालखाना'))
-      .length;
+  int get inMuddemalRoomCount => _properties.where(isInMuddemalRoom).length;
 
   Map<String, dynamic>? _propertySummary;
   Map<String, dynamic> get propertySummary => _propertySummary ?? const {};
@@ -355,12 +458,10 @@ class MuddemalProvider extends BaseModuleProvider {
     final props = _properties;
     for (final p in props) {
       totalVal += p.totalItemValue;
-      final isStolen = p.categoryCode == 'STOLEN_PROPERTY' ||
-          p.propertyStatus == 'Stolen – Not Recovered' ||
-          p.propertyStatus == 'Recovered';
+      final isStolen = isStolenProperty(p);
       if (isStolen) {
         stolenVal += p.totalItemValue;
-        if (p.propertyStatus == 'Recovered') {
+        if (isRecoveredProperty(p)) {
           recoveredVal += p.totalItemValue;
         }
       } else {
@@ -380,6 +481,13 @@ class MuddemalProvider extends BaseModuleProvider {
   List<DynamicFieldDef> _currentCategoryFields = [];
   List<DynamicFieldDef> get currentCategoryFields => _currentCategoryFields;
 
+  /// The case form list the current type borrows (e.g. the Theft form's
+  /// stolen property list): the list first, then its fields; [] if none.
+  /// Nullable so a hot reload onto an older provider reads it safely.
+  Map<String, List<DynamicFieldDef>>? _formListCache;
+  List<DynamicFieldDef>? _currentFormList;
+  List<DynamicFieldDef> get currentFormList => _currentFormList ?? const [];
+
   // Cross-module discovered properties
   List<DiscoveredSourceProperty> _discoveredProperties = [];
   List<DiscoveredSourceProperty> get discoveredProperties =>
@@ -398,8 +506,21 @@ class MuddemalProvider extends BaseModuleProvider {
   Map<String, dynamic> _pendingDashboard = {};
   Map<String, dynamic> get pendingDashboard => _pendingDashboard;
 
-  Map<String, dynamic> _monthlyYearlyReport = {};
-  Map<String, dynamic> get monthlyYearlyReport => _monthlyYearlyReport;
+  // Stolen and Recovered Property statement, for its own month, year and unit
+  Map<String, dynamic> _statement = {};
+  Map<String, dynamic> get statement => _statement;
+  int _statementYear = DateTime.now().year;
+  int get statementYear => _statementYear;
+  int _statementMonth = DateTime.now().month;
+  int get statementMonth => _statementMonth;
+  // Blank: every district / station the officer may see
+  String _statementDistrict = '';
+  String get statementDistrict => _statementDistrict;
+  String _statementStation = '';
+  String get statementStation => _statementStation;
+  int _statementRequest = 0;
+  bool _isStatementLoading = true;
+  bool get isStatementLoading => _isStatementLoading;
 
   // UI state
   bool _isLoading = false;
@@ -569,6 +690,24 @@ class MuddemalProvider extends BaseModuleProvider {
     notifyListeners();
   }
 
+  /// Registers the Add Property form offers: the station's, of every year, so
+  /// the dashboard's year filter cannot empty the form's list.
+  List<MuddemalRegisterHeader>? _formRegisters;
+  List<MuddemalRegisterHeader> get formRegisters {
+    final own = _formRegisters;
+    return own != null && own.isNotEmpty ? own : _registers;
+  }
+
+  Future<void> loadFormRegisters() async {
+    try {
+      _formRegisters =
+          await _muddemalApi.fetchRegisters(stationName: _filterStation);
+    } catch (e) {
+      debugPrint('[MuddemalProvider] loadFormRegisters error: $e');
+    }
+    notifyListeners();
+  }
+
   /// 3. Select a Register and optionally filter its properties
   void selectRegister(MuddemalRegisterHeader register,
       {bool filterProperties = false}) {
@@ -628,19 +767,24 @@ class MuddemalProvider extends BaseModuleProvider {
 
   /// 5. Load dynamic field schema for category (cached)
   Future<List<DynamicFieldDef>> loadCategoryFields(String categoryCode) async {
+    final formLists = _formListCache ??= {};
     if (_categoryFieldCache.containsKey(categoryCode)) {
       _currentCategoryFields = _categoryFieldCache[categoryCode]!;
+      _currentFormList = formLists[categoryCode] ?? const [];
       notifyListeners();
       return _currentCategoryFields;
     }
 
     _isFieldsLoading = true;
+    _currentFormList = const [];
     notifyListeners();
 
     try {
-      final fields = await _muddemalApi.fetchCategoryFields(categoryCode);
-      _categoryFieldCache[categoryCode] = fields;
-      _currentCategoryFields = fields;
+      final schema = await _muddemalApi.fetchCategoryFields(categoryCode);
+      _categoryFieldCache[categoryCode] = schema.fields;
+      formLists[categoryCode] = schema.formList;
+      _currentCategoryFields = schema.fields;
+      _currentFormList = schema.formList;
     } catch (e) {
       debugPrint('[MuddemalProvider] loadCategoryFields error: $e');
     } finally {
@@ -668,8 +812,10 @@ class MuddemalProvider extends BaseModuleProvider {
     notifyListeners();
 
     try {
-      // Ensure register exists
-      if (_activeRegister == null || _activeRegister!.id == 0) {
+      // The register picked in the form wins; else the active one, made if needed
+      final picked = data['muddemal_record'];
+      if (picked == null &&
+          (_activeRegister == null || _activeRegister!.id == 0)) {
         final regData = {
           'station_name':
               _filterStation.isNotEmpty ? _filterStation : 'Station',
@@ -686,7 +832,7 @@ class MuddemalProvider extends BaseModuleProvider {
         }
       }
 
-      data['muddemal_record'] = _activeRegister?.id;
+      data['muddemal_record'] = picked ?? _activeRegister?.id;
 
       final newProp = await _muddemalApi.createProperty(data);
       if (newProp != null) {
@@ -709,6 +855,20 @@ class MuddemalProvider extends BaseModuleProvider {
   }
 
   /// 8. Update Property
+  Future<bool> deleteProperty(int propertyId) async {
+    _errorMessage = null;
+    final ok = await _muddemalApi.deleteProperty(propertyId);
+    if (ok) {
+      _properties.removeWhere((p) => p.id == propertyId);
+      if (_selectedProperty?.id == propertyId) _selectedProperty = null;
+      _refreshActiveRegisterValuations();
+    } else {
+      _errorMessage = _muddemalApi.lastError;
+    }
+    notifyListeners();
+    return ok;
+  }
+
   Future<bool> updateProperty(int propertyId, Map<String, dynamic> data) async {
     _isLoading = true;
     _errorMessage = null;
@@ -830,6 +990,33 @@ class MuddemalProvider extends BaseModuleProvider {
     notifyListeners();
   }
 
+  /// Picking a [district] goes back to all of its stations.
+  Future<void> loadStatement(
+      {int? year, int? month, String? district, String? station}) async {
+    _statementYear = year ?? _statementYear;
+    _statementMonth = month ?? _statementMonth;
+    _statementStation = station ?? (district != null ? '' : _statementStation);
+    _statementDistrict = district ?? _statementDistrict;
+    final request = ++_statementRequest;
+    _isStatementLoading = true;
+    notifyListeners();
+    var result = <String, dynamic>{};
+    try {
+      result = await _muddemalApi.fetchStolenRecoveredStatement(
+          district: _statementDistrict,
+          stationName: _statementStation,
+          year: _statementYear,
+          month: _statementMonth);
+    } catch (e) {
+      debugPrint('[MuddemalProvider] loadStatement error: $e');
+    }
+    // Something else was picked meanwhile: its own load shows the result
+    if (request != _statementRequest) return;
+    _statement = result;
+    _isStatementLoading = false;
+    notifyListeners();
+  }
+
   /// 14. Load Dashboards
   Future<void> loadDashboards() async {
     try {
@@ -840,14 +1027,11 @@ class MuddemalProvider extends BaseModuleProvider {
             stationName: _filterStation, year: _selectedYear),
         _muddemalApi.fetchPendingDashboard(
             stationName: _filterStation, year: _selectedYear),
-        _muddemalApi.fetchMonthlyYearlyReport(
-            stationName: _filterStation, year: _selectedYear),
       ]);
 
       _stolenDashboard = results[0];
       _seizedDashboard = results[1];
       _pendingDashboard = results[2];
-      _monthlyYearlyReport = results[3];
     } catch (e) {
       debugPrint('[MuddemalProvider] loadDashboards error: $e');
     }
@@ -864,14 +1048,12 @@ class MuddemalProvider extends BaseModuleProvider {
 
     for (final p in _properties) {
       totalVal += p.totalItemValue;
-      final isStolen = p.categoryCode == 'STOLEN_PROPERTY' ||
-          p.propertyStatus == 'Stolen – Not Recovered' ||
-          p.propertyStatus == 'Recovered';
+      final isStolen = isStolenProperty(p);
 
       if (isStolen) {
         stolenCount++;
         stolenVal += p.totalItemValue;
-        if (p.propertyStatus == 'Recovered') {
+        if (isRecoveredProperty(p)) {
           recoveredVal += p.totalItemValue;
         }
       } else {

@@ -1,6 +1,8 @@
 from typing import Optional, List, Dict, Any
 from rest_framework import serializers
 from decimal import Decimal
+from django.db.models import Q
+from apps.muddemal.services.settings_service import get_setting, status
 from apps.muddemal.models import (
     MuddemalRegister,
     MuddemalPropertyCategory,
@@ -12,7 +14,20 @@ from apps.muddemal.models import (
     MuddemalAuditLog,
     MuddemalConfig,
 )
-from apps.muddemal.services.valuation_service import calculate_register_valuations, compute_item_value
+from apps.muddemal.services.valuation_service import calculate_property_set_valuations, compute_item_value
+
+
+def _category_label(serializer) -> str:
+    """The 'Type of Property' label, read once per serializer (not once per row)."""
+    if not hasattr(serializer, '_label'):
+        serializer._label = 'Type of Property'
+        try:
+            cfg = MuddemalConfig.objects.filter(config_key='ui_labels').first()
+            if cfg and isinstance(cfg.config_value, dict):
+                serializer._label = cfg.config_value.get('property_category_label', 'Type of Property')
+        except Exception:
+            pass
+    return serializer._label
 
 
 class MuddemalConfigSerializer(serializers.ModelSerializer):
@@ -39,19 +54,10 @@ class MuddemalPropertyCategorySerializer(serializers.ModelSerializer):
         ]
 
     def get_fields_count(self, obj) -> int:
-        try:
-            return obj.field_definitions.filter(is_active=True).count()
-        except Exception:
-            return 0
+        return sum(1 for f in obj.field_definitions.all() if f.is_active)
 
     def get_category_label(self, obj) -> str:
-        try:
-            cfg = MuddemalConfig.objects.filter(config_key='ui_labels').first()
-            if cfg and isinstance(cfg.config_value, dict):
-                return cfg.config_value.get('property_category_label', 'Type of Property')
-        except Exception:
-            pass
-        return 'Type of Property'
+        return _category_label(self)
 
 
 class MuddemalFieldDefinitionSerializer(serializers.ModelSerializer):
@@ -170,6 +176,12 @@ class MuddemalPropertySerializer(serializers.ModelSerializer):
     act_section = serializers.SerializerMethodField()
     nature_of_crime = serializers.SerializerMethodField()
     io_name = serializers.SerializerMethodField()
+    case_officer_uids = serializers.SerializerMethodField()
+    can_edit = serializers.SerializerMethodField()
+    case_fsl_ca_sent = serializers.SerializerMethodField()
+    case_in_court = serializers.SerializerMethodField()
+    case_destroyed = serializers.SerializerMethodField()
+    can_delete = serializers.SerializerMethodField()
     not_recovered = serializers.SerializerMethodField()
     fsl_sent_date = serializers.SerializerMethodField()
     fsl_report_received = serializers.SerializerMethodField()
@@ -239,6 +251,12 @@ class MuddemalPropertySerializer(serializers.ModelSerializer):
             'act_section',
             'nature_of_crime',
             'io_name',
+            'case_officer_uids',
+            'can_edit',
+            'case_fsl_ca_sent',
+            'case_in_court',
+            'case_destroyed',
+            'can_delete',
             'not_recovered',
             'fsl_sent_date',
             'fsl_report_received',
@@ -308,13 +326,13 @@ class MuddemalPropertySerializer(serializers.ModelSerializer):
         latest = obj.movements.first()
         if latest and latest.to_location:
             return latest.to_location
-        return 'Muddemal Room (मालखाना)'
+        return get_setting('custody')['room']
 
     def get_fsl_status(self, obj) -> str:
         latest = obj.fsl_records.first()
         if latest:
             return 'Report Received' if latest.report_received_status else 'Report Pending'
-        return 'Sent to FSL' if obj.property_status == 'Sent to FSL' else ('FSL Required' if obj.fsl_required else 'Not Required')
+        return 'Sent to FSL' if obj.property_status == status('sent_to_fsl') else ('FSL Required' if obj.fsl_required else 'Not Required')
 
     def get_disposal_status(self, obj) -> str:
         latest = obj.disposals.first()
@@ -378,11 +396,102 @@ class MuddemalPropertySerializer(serializers.ModelSerializer):
                 return obj.muddemal_record.cr_case.assigned_officer
         return '—'
 
+    def get_case_officer_uids(self, obj) -> list:
+        """Who the case belongs to (its IO, assigned officer and creator), so
+        the app can show it to them under the own-cases-only rule."""
+        reg = obj.muddemal_record
+        if not reg:
+            return []
+        case = reg.cr_case
+        uids = [reg.investigating_officer_id, case and case.assigned_officer_uid, case and case.created_by]
+        return sorted({str(u).strip() for u in uids if u and str(u).strip()})
+
+    def _user(self):
+        request = self.context.get('request')
+        return getattr(request, 'user', None)
+
+    def _fsl_ca_sent_cases(self) -> set:
+        """Ids of the cases with "FSL / CA Send" ticked on any row: one query
+        for a whole list, kept in the serializer's context."""
+        cached = self.context.get('_fsl_ca_sent_cases')
+        if cached is None:
+            from apps.crimetab.models import CaseExtraFieldValue, FieldTemplateField
+            # The case form's "FSL / CA Send" tick: setting case_links
+            links = get_setting('case_links')
+            yes = {str(v).lower() for v in links.get('yes_values') or []}
+            defs = FieldTemplateField.objects.filter(
+                field_key__in=links.get('fsl_ca_sent_fields') or []).values_list('field_def_id', flat=True)
+            cached = {
+                str(case_id) for case_id, value in CaseExtraFieldValue.objects.filter(
+                    field_def_id__in=list(defs)).values_list('case_id', 'field_value')
+                if str(value or '').strip().lower() in yes
+            }
+            self.context['_fsl_ca_sent_cases'] = cached
+        return cached
+
+    def get_case_fsl_ca_sent(self, obj) -> bool:
+        """Whether the property's case has "FSL / CA Send" ticked."""
+        reg = obj.muddemal_record
+        return bool(reg and reg.cr_case_id) and str(reg.cr_case_id) in self._fsl_ca_sent_cases()
+
+    def _destroyed_cases(self) -> set:
+        """Ids of the cases with a destroyed date filled in on the case form
+        (the fields whose key ends in '_destroyed_date', e.g. Prohibition's
+        'Homemade Liquor: Destroyed Date'): one query for a whole list."""
+        cached = self.context.get('_destroyed_cases')
+        if cached is None:
+            from apps.crimetab.models import CaseExtraFieldValue, FieldTemplateField
+            suffix_q = Q(pk__in=[])
+            for suffix in get_setting('case_links').get('destroyed_date_field_suffixes') or []:
+                suffix_q |= Q(field_key__endswith=suffix)
+            defs = FieldTemplateField.objects.filter(suffix_q).values_list('field_def_id', flat=True)
+            cached = {
+                str(case_id) for case_id, value in CaseExtraFieldValue.objects.filter(
+                    field_def_id__in=list(defs)).values_list('case_id', 'field_value')
+                if str(value or '').strip()
+            }
+            self.context['_destroyed_cases'] = cached
+        return cached
+
+    def get_case_destroyed(self, obj) -> bool:
+        """Whether the property's case has a destroyed date filled in."""
+        reg = obj.muddemal_record
+        return bool(reg and reg.cr_case_id) and str(reg.cr_case_id) in self._destroyed_cases()
+
+    def get_case_in_court(self, obj) -> bool:
+        """Whether the property's case is filed in court: it has a CC/ST
+        number (the Charge Sheet step), at the top level or in one of its
+        parts (setting case_links: cc_st_keys, else the keys the case status
+        uses in apps/cases/constants.py, and cc_st_sections)."""
+        from apps.cases.constants import CC_ST_KEYS
+        from apps.cases.models import _extract_first_non_empty
+        links = get_setting('case_links')
+        keys = links.get('cc_st_keys') or CC_ST_KEYS
+        reg = obj.muddemal_record
+        case = reg.cr_case if reg else None
+        extra = case.extra_fields if case is not None and isinstance(case.extra_fields, dict) else {}
+        return bool(_extract_first_non_empty(extra, keys) or any(
+            _extract_first_non_empty(extra.get(part), keys) for part in links.get('cc_st_sections') or []))
+
+    def get_can_edit(self, obj) -> bool:
+        """Whether the requesting officer may change this property (apps/muddemal/access.py)."""
+        from apps.muddemal.access import can_edit_property
+        user = self._user()
+        return bool(user and user.is_authenticated and can_edit_property(user, obj))
+
+    def get_can_delete(self, obj) -> bool:
+        from apps.muddemal.access import can_delete_property
+        user = self._user()
+        return bool(user and user.is_authenticated and can_delete_property(user, obj))
+
     def get_not_recovered(self, obj) -> bool:
-        return obj.property_status == 'Stolen – Not Recovered'
+        return obj.property_status == status('stolen')
+
+    # The FSL and disposal fields below go through .all() so that a list uses its
+    # prefetched rows; .filter() / .order_by() would query again for every property.
 
     def get_fsl_sent_date(self, obj) -> Optional[str]:
-        fsl = obj.fsl_records.order_by('-dispatch_date').first()
+        fsl = obj.fsl_records.first()  # latest dispatch first
         if fsl and fsl.dispatch_date:
             return fsl.dispatch_date.isoformat()
         if isinstance(obj.extra_fields, dict) and obj.extra_fields.get('fsl_sent_date'):
@@ -390,7 +499,7 @@ class MuddemalPropertySerializer(serializers.ModelSerializer):
         return None
 
     def get_fsl_report_received(self, obj) -> bool:
-        fsl = obj.fsl_records.order_by('-created_at').first()
+        fsl = max(obj.fsl_records.all(), key=lambda f: f.created_at, default=None)
         if fsl:
             return fsl.report_received_status == 'Received'
         if isinstance(obj.extra_fields, dict):
@@ -399,35 +508,39 @@ class MuddemalPropertySerializer(serializers.ModelSerializer):
         return False
 
     def get_fsl_report_received_date(self, obj) -> Optional[str]:
-        fsl = obj.fsl_records.filter(report_received_date__isnull=False).order_by('-report_received_date').first()
-        if fsl and fsl.report_received_date:
-            return fsl.report_received_date.isoformat()
+        received = [f.report_received_date for f in obj.fsl_records.all() if f.report_received_date]
+        if received:
+            return max(received).isoformat()
         if isinstance(obj.extra_fields, dict) and obj.extra_fields.get('fsl_report_date'):
             return str(obj.extra_fields['fsl_report_date'])
         return None
 
     def get_disposal_date(self, obj) -> Optional[str]:
-        disp = obj.disposals.filter(disposal_date__isnull=False).order_by('-disposal_date').first()
+        disp = obj.disposals.first()  # latest disposal first
         if disp and disp.disposal_date:
             return disp.disposal_date.isoformat()
         if obj.muddemal_record and obj.muddemal_record.cr_case and obj.muddemal_record.cr_case.disposal_date:
             return obj.muddemal_record.cr_case.disposal_date.date().isoformat()
         return None
 
+    @staticmethod
+    def _has_disposal(obj, word: str) -> bool:
+        return any(word in d.disposal_type.lower() for d in obj.disposals.all())
+
     def get_destroyed(self, obj) -> bool:
-        if obj.property_status == 'Destroyed':
+        if obj.property_status == status('destroyed'):
             return True
-        return obj.disposals.filter(disposal_type__icontains='destroy').exists()
+        return self._has_disposal(obj, 'destroy')
 
     def get_released_on_supurdnama(self, obj) -> bool:
-        if obj.property_status == 'Released on Supurdnama':
+        if obj.property_status == status('released'):
             return True
-        return obj.disposals.filter(disposal_type__icontains='supurdnama').exists()
+        return self._has_disposal(obj, 'supurdnama')
 
     def get_returned_to_owner(self, obj) -> bool:
-        if obj.property_status == 'Returned to Owner':
+        if obj.property_status == status('returned'):
             return True
-        return obj.disposals.filter(disposal_type__icontains='return').exists()
+        return self._has_disposal(obj, 'return')
 
     def get_category_attributes(self, obj) -> dict:
         """
@@ -441,13 +554,19 @@ class MuddemalPropertySerializer(serializers.ModelSerializer):
         }
 
     def get_category_label(self, obj) -> str:
-        try:
-            cfg = MuddemalConfig.objects.filter(config_key='ui_labels').first()
-            if cfg and isinstance(cfg.config_value, dict):
-                return cfg.config_value.get('property_category_label', 'Type of Property')
-        except Exception:
-            pass
-        return 'Type of Property'
+        return _category_label(self)
+
+    def validate_property_status(self, value):
+        """One of the status list (setting property_statuses), when it has any."""
+        from apps.muddemal.models import MuddemalConfig
+        row = MuddemalConfig.objects.filter(config_key='property_statuses').first()
+        codes = {
+            str(e.get('code') if isinstance(e, dict) else e)
+            for e in (row.config_value if row and isinstance(row.config_value, list) else [])
+        }
+        if codes and value not in codes:
+            raise serializers.ValidationError(f'"{value}" is not in the status list.')
+        return value
 
     def validate(self, attrs):
         qty = attrs.get('quantity', getattr(self.instance, 'quantity', 1))
@@ -497,10 +616,10 @@ class MuddemalRegisterSerializer(serializers.ModelSerializer):
         read_only_fields = ['muddemal_register_no', 'created_at', 'updated_at']
 
     def get_properties_count(self, obj) -> int:
-        return obj.properties.count()
+        return len(obj.properties.all())
 
     def get_valuations(self, obj):
-        return calculate_register_valuations(obj)
+        return calculate_property_set_valuations(obj.properties.all())
 
 
 class MuddemalAuditLogSerializer(serializers.ModelSerializer):

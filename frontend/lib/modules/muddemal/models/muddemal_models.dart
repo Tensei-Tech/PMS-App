@@ -108,9 +108,34 @@ class MuddemalPropertyItem {
   final String remarks;
   final Map<String, dynamic> extraFields;
   final Map<String, dynamic> categoryAttributes;
+
+  /// The property as the server sent it, so a form can read any field by key
+  final Map<String, dynamic> raw;
   final String actSection;
   final String natureOfCrime;
   final String ioName;
+
+  /// Whether the signed-in officer may change this property, its movements,
+  /// FSL and disposal: the server decides (apps/muddemal/access.py) - only
+  /// the officer who added it, or for one copied in from a case, the case's
+  /// creator.
+  bool get canEdit => raw['can_edit'] == true;
+
+  /// Whether they may delete it: the same officer, for a property added by
+  /// hand only.
+  bool get canDelete => raw['can_delete'] == true;
+
+  /// Whether this property's case has the case form's "FSL / CA Send"
+  /// ticked; without it the property counts as FSL report pending
+  bool get caseFslCaSent => raw['case_fsl_ca_sent'] == true;
+
+  /// Whether this property's case is filed in court (it has a CC/ST
+  /// number); held property of such a case counts as court order pending
+  bool get caseInCourt => raw['case_in_court'] == true;
+
+  /// Whether this property's case has a destroyed date filled in on the
+  /// case form (e.g. Prohibition's "Homemade Liquor: Destroyed Date")
+  bool get caseDestroyed => raw['case_destroyed'] == true;
   final bool notRecovered;
   final String? fslSentDate;
   final bool fslReportReceived;
@@ -162,6 +187,7 @@ class MuddemalPropertyItem {
     required this.remarks,
     this.extraFields = const {},
     this.categoryAttributes = const {},
+    this.raw = const {},
     this.actSection = 'IPC / BNS',
     this.natureOfCrime = '',
     this.ioName = '—',
@@ -269,7 +295,7 @@ class MuddemalPropertyItem {
       seizedFrom: json['seized_from']?.toString() ?? '',
       seizureDate: json['seizure_date']?.toString(),
       recoveryDate: json['recovery_date']?.toString(),
-      propertyStatus: json['property_status']?.toString() ?? 'Seized',
+      propertyStatus: json['property_status']?.toString() ?? '',
       fslRequired: json['fsl_required'] == true,
       currentCustodyLocation:
           json['current_custody_location']?.toString() ?? '',
@@ -281,21 +307,19 @@ class MuddemalPropertyItem {
           ? Map<String, dynamic>.from(json['extra_fields'] as Map)
           : const {},
       categoryAttributes: cleanCategoryAttrs,
+      raw: json,
       actSection: json['act_section']?.toString() ?? 'IPC / BNS',
       natureOfCrime: json['nature_of_crime']?.toString() ?? '',
       ioName: json['io_name']?.toString() ?? '—',
-      notRecovered: json['not_recovered'] == true ||
-          json['property_status'] == 'Stolen – Not Recovered',
+      notRecovered: json['not_recovered'] == true,
       fslSentDate: json['fsl_sent_date']?.toString(),
       fslReportReceived: json['fsl_report_received'] == true,
       fslReportReceivedDate: json['fsl_report_received_date']?.toString(),
       disposalDate: json['disposal_date']?.toString(),
-      destroyed:
-          json['destroyed'] == true || json['property_status'] == 'Destroyed',
-      releasedOnSupurdnama: json['released_on_supurdnama'] == true ||
-          json['property_status'] == 'Released on Supurdnama',
-      returnedToOwner: json['returned_to_owner'] == true ||
-          json['property_status'] == 'Returned to Owner',
+      // The server works these out from its status settings
+      destroyed: json['destroyed'] == true,
+      releasedOnSupurdnama: json['released_on_supurdnama'] == true,
+      returnedToOwner: json['returned_to_owner'] == true,
       movements: (rawMovements is List)
           ? rawMovements
               .whereType<Map>()
@@ -560,13 +584,22 @@ class MuddemalDashboardTab {
   final int displayOrder;
   final List<String> applicableStatuses;
 
+  /// What the tab lists: 'all', 'pending' or 'disposal' (setting
+  /// dashboard_tabs' status_category; the key when it has none)
+  final String statusCategory;
+
   const MuddemalDashboardTab({
     required this.key,
     required this.label,
     required this.badgeColor,
     required this.displayOrder,
     this.applicableStatuses = const [],
-  });
+    String? statusCategory,
+  }) : statusCategory = statusCategory ?? '';
+
+  /// The tab's category, its key when none is set
+  String get category =>
+      statusCategory.isNotEmpty ? statusCategory : key.toLowerCase();
 
   factory MuddemalDashboardTab.fromJson(Map<String, dynamic> json) {
     return MuddemalDashboardTab(
@@ -574,6 +607,7 @@ class MuddemalDashboardTab {
       label: json['label']?.toString() ?? '',
       badgeColor: json['badge_color']?.toString() ?? '#2563EB',
       displayOrder: json['display_order'] as int? ?? 0,
+      statusCategory: json['status_category']?.toString().toLowerCase(),
       applicableStatuses: (json['applicable_statuses'] is List)
           ? (json['applicable_statuses'] as List)
               .map((e) => e.toString())

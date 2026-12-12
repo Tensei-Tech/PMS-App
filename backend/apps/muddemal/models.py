@@ -3,6 +3,12 @@ from django.utils import timezone
 from decimal import Decimal
 
 
+def default_property_status():
+    """A new property's status: setting status_rules.on_new_seizure."""
+    from apps.muddemal.services.settings_service import status_for
+    return status_for('on_new_seizure')
+
+
 class MuddemalRegister(models.Model):
     """
     Main Muddemal register associated with a CR.
@@ -130,20 +136,6 @@ class MuddemalProperty(models.Model):
         ('Verified', 'Verified'),
     )
 
-    PROPERTY_STATUS_CHOICES = (
-        ('Stolen – Not Recovered', 'Stolen – Not Recovered'),
-        ('Recovered', 'Recovered'),
-        ('Partially Recovered', 'Partially Recovered'),
-        ('Seized', 'Seized'),
-        ('Sent to FSL', 'Sent to FSL'),
-        ('FSL Report Pending', 'FSL Report Pending'),
-        ('Produced Before Court', 'Produced Before Court'),
-        ('Released on Supurdnama', 'Released on Supurdnama'),
-        ('Returned to Owner', 'Returned to Owner'),
-        ('Pending Disposal', 'Pending Disposal'),
-        ('Disposed', 'Disposed'),
-        ('Destroyed', 'Destroyed'),
-    )
 
     id = models.BigAutoField(primary_key=True)
     property_uid = models.CharField(max_length=128, unique=True, db_index=True)
@@ -175,10 +167,11 @@ class MuddemalProperty(models.Model):
     seized_from = models.CharField(max_length=255, blank=True, default='')
     seizure_date = models.DateField(null=True, blank=True)
     recovery_date = models.DateField(null=True, blank=True)
+    # Any status of the status list (setting property_statuses); the
+    # serializer checks it
     property_status = models.CharField(
         max_length=64,
-        choices=PROPERTY_STATUS_CHOICES,
-        default='Seized',
+        default=default_property_status,
         db_index=True
     )
     fsl_required = models.BooleanField(default=False, db_index=True)
@@ -246,11 +239,6 @@ class MuddemalFSLRecord(models.Model):
     FSL Laboratory dispatch and report history.
     Table: muddemal_fsl_records
     """
-    REPORT_STATUS_CHOICES = (
-        ('Pending', 'Pending'),
-        ('Received', 'Received'),
-        ('Inconclusive', 'Inconclusive'),
-    )
 
     id = models.BigAutoField(primary_key=True)
     property = models.ForeignKey(
@@ -263,7 +251,6 @@ class MuddemalFSLRecord(models.Model):
     dispatch_details = models.TextField(blank=True, default='')
     report_received_status = models.CharField(
         max_length=32,
-        choices=REPORT_STATUS_CHOICES,
         default='Pending',
         db_index=True
     )
@@ -288,14 +275,6 @@ class MuddemalDisposal(models.Model):
     Property return, Supurdnama, destruction, forfeiture and final disposal.
     Table: muddemal_disposals
     """
-    DISPOSAL_TYPE_CHOICES = (
-        ('Supurdnama', 'Released on Supurdnama'),
-        ('Returned to Owner', 'Returned to Owner'),
-        ('Auction', 'Disposed by Public Auction'),
-        ('Destruction', 'Destroyed as per Court Order'),
-        ('Forfeiture', 'Forfeited to State Government'),
-        ('Other', 'Other Disposal'),
-    )
 
     id = models.BigAutoField(primary_key=True)
     property = models.ForeignKey(
@@ -303,7 +282,7 @@ class MuddemalDisposal(models.Model):
         on_delete=models.CASCADE,
         related_name='disposals'
     )
-    disposal_type = models.CharField(max_length=64, choices=DISPOSAL_TYPE_CHOICES)
+    disposal_type = models.CharField(max_length=64)
     court_order_reference = models.CharField(max_length=128, blank=True, default='')
     order_date = models.DateField(null=True, blank=True)
     owner_recipient_details = models.JSONField(default=dict, blank=True)

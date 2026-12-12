@@ -1,12 +1,14 @@
 from decimal import Decimal
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework import status
 
 from apps.cases.models import CaseRecord
-from apps.crimetab.models import SeizureRecords
+from apps.crimetab.case_access import scope_by_station
+from apps.crimetab.models import CaseExtraFieldValue, FieldTemplate, FieldTemplateField, SeizureRecords
 from apps.muddemal.models import (
     MuddemalRegister,
     MuddemalPropertyCategory,
@@ -31,12 +33,15 @@ from apps.muddemal.services.cross_module_service import (
     link_source_property_to_muddemal,
 )
 from apps.muddemal.services.fsl_alert_service import get_fsl_alerts
+from apps.muddemal.services.stolen_recovered_service import get_statement_unit, get_stolen_recovered_statement
 from apps.muddemal.services.dashboard_service import (
     get_stolen_property_dashboard,
     get_seized_property_dashboard,
     get_pending_muddemal_dashboard,
     get_month_year_reports,
 )
+from apps.stations.models import PoliceStation
+from apps.users.models import OfficerProfile
 
 
 class MuddemalBackendTests(TestCase):
@@ -74,6 +79,11 @@ class MuddemalBackendTests(TestCase):
         super()._pre_setup()
 
     def setUp(self):
+        # Settings are cached in memory, and a test's rollback does not clear
+        # them: start each test with none cached
+        from apps.muddemal.services.settings_service import clear_cache
+        clear_cache()
+        self.addCleanup(clear_cache)
         from django.db import connection
         if connection.connection and hasattr(connection.connection, 'closed') and connection.connection.closed:
             connection.connect()
@@ -85,6 +95,9 @@ class MuddemalBackendTests(TestCase):
 
         self.client = APIClient()
         self.client.credentials(HTTP_X_TENANT_SCHEMA='maharashtra', HTTP_X_STATE_CODE='MH')
+        # Muddemal needs a login; a state admin sees every station
+        self.admin = OfficerProfile(uid='mud-state-admin', role_id='state_admin', name='Mud Admin')
+        self.client.force_authenticate(user=self.admin)
 
         # Ensure seed data exists FIRST so category foreign keys are present
         self.ensure_seed_data()
@@ -100,6 +113,7 @@ class MuddemalBackendTests(TestCase):
             station_name='Khadak Police Station',
             assigned_officer='PI Jadhav',
             assigned_officer_uid='io-jadhav-01',
+            created_by='mud-state-admin',  # the test admin owns its properties
             extra_fields={
                 'stolenProperties': [
                     {
@@ -126,14 +140,27 @@ class MuddemalBackendTests(TestCase):
         super().tearDown()
 
     def ensure_seed_data(self):
-        # 1. Configs
+        # 1. Configs. connected_modules as the real database (and CI) has it,
+        # so module lookups behave here as there
+        MuddemalConfig.objects.get_or_create(
+            config_key='connected_modules',
+            defaults={'config_value': [
+                {'code': code, 'display_name': name, 'is_active': True} for code, name in [
+                    ('all', 'All PMS Modules'), ('crime', 'Crime (Form I to V)'), ('prohibition', 'Prohibition'),
+                    ('gambling', 'Gambling'), ('ndps', 'NDPS (Narcotics)'), ('theft', 'Theft / Burglary'),
+                    ('two_four_wheeler', 'Two / Four Wheeler'), ('weapons', 'Arms Act / Weapons'),
+                    ('form_6', 'Form VI (Special Acts)'), ('manual', 'Direct Muddemal Entry')]]}
+        )
         MuddemalConfig.objects.get_or_create(
             config_key='fsl_alert_thresholds',
             defaults={'config_value': {'threshold_1_days': 7, 'threshold_2_days': 15, 'threshold_3_days': 30}}
         )
         MuddemalConfig.objects.get_or_create(
             config_key='property_statuses',
-            defaults={'config_value': ['Seized', 'Recovered', 'Stolen – Not Recovered', 'Sent to FSL']}
+            defaults={'config_value': [
+                'Stolen – Not Recovered', 'Recovered', 'Partially Recovered', 'Seized', 'Sent to FSL',
+                'FSL Report Pending', 'Produced Before Court', 'Released on Supurdnama', 'Returned to Owner',
+                'Pending Disposal', 'Disposed', 'Destroyed']}
         )
         MuddemalConfig.objects.get_or_create(
             config_key='measurement_units',
@@ -502,32 +529,176 @@ class MuddemalBackendTests(TestCase):
         self.assertIn('monthly_report', my_dash.data['report'])
         self.assertEqual(len(my_dash.data['report']['monthly_report']), 12)
 
-    def test_09b_monthly_report_registered_and_detected_cases(self):
-        """Reg./Det. count each CR with stolen property once."""
-        stolen_cat = MuddemalPropertyCategory.objects.get(category_code='STOLEN_PROPERTY')
-        undetected = CaseRecord.objects.create(
-            module_key='crime', title='Theft', case_number='CR-126/2026',
-            accused='Unknown', station_name='Report Test Station',
-        )
-        for n, case in enumerate([self.case, undetected]):
-            reg = MuddemalRegister.objects.create(
-                muddemal_register_no=f'MUDD/REPORT/{n}', police_station_id='REPORT',
-                station_name='Report Test Station', cr_case=case, cr_number_snapshot=case.case_number,
-            )
-            for i in range(2):
-                MuddemalProperty.objects.create(
-                    property_uid=f'REPORT/{n}/{i}', muddemal_record=reg, property_category=stolen_cat,
-                    total_item_value=Decimal('100.00'), property_status='Stolen – Not Recovered',
-                )
+    def _statement(self, year, month):
+        report = get_stolen_recovered_statement(
+            CaseRecord.objects.filter(station_name='Statement Station'), year, month)
+        name = date(year, month, 1).strftime('%b')
+        self.assertEqual(report['periods'], [
+            f'{name} {year}', f'{name} {year - 1}', f'Upto {name} {year}', f'Upto {name} {year - 1}'])
+        return {r['particular']: r['values'] for r in report['rows']}
 
-        report = get_month_year_reports(station_name='Report Test Station')
-        month = next(m for m in report['monthly_report'] if m['registered_cases'])
-        for row in (month, report['year_summary'], report['yearly_comparison'][-1]):
-            self.assertEqual(row['registered_cases'], 2)
-            self.assertEqual(row['detected_cases'], 1)
-            self.assertEqual(row['detection_percentage'], '50.00%')
-            self.assertCountEqual(row['registered_case_ids'], [str(self.case.pk), str(undetected.pk)])
-            self.assertEqual(row['detected_case_ids'], [str(self.case.pk)])
+    def _statement_case(self, number, tab, when, accused='Unknown'):
+        return CaseRecord.objects.create(
+            id=f'st-{number}', module_key='form_1_5', sub_category=tab, title=tab, case_number=f'CR-{number}',
+            accused=accused, station_name='Statement Station',
+            incident_date=timezone.make_aware(datetime(*when)))
+
+    def test_09b_stolen_recovered_statement(self):
+        """Cases fall under their head and period; a recovery counts when it was made."""
+        self._statement_case(1, 'Dacoity', (2025, 3, 5, 12), accused='Ramesh')
+        self._statement_case(2, 'HBT', (2026, 4, 5, 11))
+        self._statement_case(3, 'HBT', (2026, 4, 5, 23))
+        self._statement_case(4, 'Two/Four Wheeler Theft', (2026, 1, 5, 12))
+        self._statement_case(5, 'Murder', (2026, 4, 5, 12))
+        old_theft = self._statement_case(6, 'Theft', (2025, 12, 31, 23))
+        reg = MuddemalRegister.objects.create(
+            muddemal_register_no='MUDD/STATEMENT/1', police_station_id='ST', station_name='Statement Station',
+            cr_case=old_theft, cr_number_snapshot=old_theft.case_number)
+        MuddemalProperty.objects.create(
+            property_uid='STATEMENT/1', muddemal_record=reg,
+            property_category=MuddemalPropertyCategory.objects.get(category_code='STOLEN_PROPERTY'),
+            total_item_value=Decimal('1000'), property_status='Recovered', recovery_date=date(2026, 4, 10))
+
+        # Periods: Apr 2026, Apr 2025, Upto Apr 2026, Upto Apr 2025
+        rows = self._statement(2026, 4)
+        self.assertEqual([v['registered'] for v in rows['Dacoity']], [0, 0, 0, 1])
+        self.assertEqual(rows['Dacoity'][3]['detected_percent'], 100)
+        self.assertEqual([v['registered'] for v in rows['Total H.B.T.']], [2, 0, 2, 0])
+        self.assertEqual(rows['H.B.T. Day'][0]['registered_case_ids'], ['st-2'])
+        self.assertEqual(rows['H.B.T. Night'][0]['registered_case_ids'], ['st-3'])
+        self.assertEqual([v['registered'] for v in rows['M.Vehicle Theft']], [0, 0, 1, 0])
+        self.assertEqual([v['registered'] for v in rows['Total']], [2, 0, 3, 1])
+        # Stolen in Dec 2025 (in no period), recovered in April 2026
+        self.assertEqual([v['stolen'] for v in rows['Other Theft']], [0, 0, 0, 0])
+        self.assertEqual([v['recovered'] for v in rows['Other Theft']], [1000, 0, 1000, 0])
+        self._statement(2026, 12)  # the month's end falls in the next year
+
+    def test_09c_statement_reads_the_theft_form(self):
+        """Stolen property saved in the case form counts without a Muddemal entry."""
+        case = self._statement_case(7, 'Theft', (2026, 4, 5, 12))
+        template = FieldTemplate.objects.create(template_name='Statement test')
+        def field(key, ftype, parent='st_list', **config):
+            return FieldTemplateField.objects.create(
+                template=template, field_key=key, field_label=key, field_type=ftype,
+                parent_field_key=parent, field_config=config)
+        field('st_list', 'repeating_group', None, type_field='st_type', recovered_field='st_recovered')
+        values = [
+            (field('st_type', 'dropdown'), ['Vehicle Theft', 'Vehicle Theft']),
+            (field('st_value', 'number', sum_value=True), ['50,000', '20000']),
+            (field('st_recovered', 'checkbox', part='recovery'), ['Yes', '']),
+            (field('st_extent', 'dropdown', part='recovery', extent=True), ['Total', '']),
+            (field('st_date', 'date', part='recovery'), ['20/04/2026', '']),
+        ]
+        for f, texts in values:
+            for row, text in enumerate(texts):
+                CaseExtraFieldValue.objects.create(case=case, field_def=f, row_no=row, field_value=text)
+
+        month = self._statement(2026, 4)['M.Vehicle Theft'][0]
+        self.assertEqual((month['stolen'], month['recovered'], month['recovered_percent']), (70000, 50000, 71))
+
+    def test_09f_property_form_layout(self):
+        """The app draws the property form from this config: it must save only to real columns."""
+        res = self.client.get('/api/muddemal/configs/')
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        configs = res.data['configs']
+        form = configs['property_form']
+        for key in ('title_add', 'title_edit', 'submit_add', 'submit_edit', 'cancel', 'messages'):
+            self.assertTrue(form.get(key), key)
+
+        columns = {f.name for f in MuddemalProperty._meta.get_fields()}
+        kinds = {'fields', 'category_fields'}
+        types = {'text', 'textarea', 'number', 'decimal', 'date', 'dropdown', 'checkbox', 'register', 'category'}
+        keys = []
+        for section in form['sections']:
+            self.assertIn(section['kind'], kinds)
+            for field in section.get('fields', []):
+                keys.append(field['key'])
+                self.assertIn(field['type'], types, field['key'])
+                if field.get('store') == 'column' and field['type'] not in ('register', 'category'):
+                    self.assertIn(field['key'], columns, field['key'])
+                if field.get('options_source'):
+                    self.assertIn(field['options_source'], configs, field['key'])
+        self.assertEqual(len(keys), len(set(keys)), 'field keys repeat')
+
+    def test_09g_type_borrows_case_form_list(self):
+        """A type's rules.form_list sends that case form list with its fields."""
+        template = FieldTemplate.objects.create(template_name='Borrowed list test')
+        FieldTemplateField.objects.create(
+            template=template, field_key='bl_props', field_label='Stolen Property',
+            field_type='repeating_group', field_config={'layout': 'by_type', 'type_field': 'bl_type'})
+        for order, (key, ftype) in enumerate([('bl_type', 'dropdown'), ('bl_value', 'number')], 1):
+            FieldTemplateField.objects.create(
+                template=template, field_key=key, field_label=key, field_type=ftype,
+                parent_field_key='bl_props', display_order=order)
+        cat = MuddemalPropertyCategory.objects.create(
+            category_code='BORROWS', category_name='Borrows', applicable_property_rules={'form_list': 'bl_props'})
+
+        res = self.client.get(f'/api/muddemal/categories/{cat.category_code}/fields/')
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        keys = [f['field_key'] for f in res.data['form_list']]
+        self.assertEqual(keys, ['bl_props', 'bl_type', 'bl_value'])
+        self.assertEqual(res.data['form_list'][0]['field_config']['type_field'], 'bl_type')
+
+        # A type without the rule borrows nothing
+        cat.applicable_property_rules = {}
+        cat.save()
+        res = self.client.get(f'/api/muddemal/categories/{cat.category_code}/fields/')
+        self.assertEqual(res.data['form_list'], [])
+
+    def test_09h_form_sections_send_their_case_form_list(self):
+        """A property form section's form_list sends that list with the configs."""
+        template = FieldTemplate.objects.create(template_name='Section list test')
+        FieldTemplateField.objects.create(
+            template=template, field_key='sl_props', field_label='Stolen Property',
+            field_type='repeating_group', field_config={'layout': 'by_type', 'type_field': 'sl_type'})
+        for order, (key, ftype) in enumerate([('sl_type', 'dropdown'), ('sl_value', 'number')], 1):
+            FieldTemplateField.objects.create(
+                template=template, field_key=key, field_label=key, field_type=ftype,
+                parent_field_key='sl_props', display_order=order)
+        config, _ = MuddemalConfig.objects.get_or_create(config_key='property_form', defaults={'config_value': {}})
+        form = dict(config.config_value or {})
+        form['sections'] = [
+            {'key': 'category', 'title': 'Type of Property', 'kind': 'fields', 'fields': [],
+             'form_list': 'sl_props', 'form_list_keys': ['sl_type']},
+            {'key': 'general', 'title': 'General', 'kind': 'fields', 'fields': [], 'form_list': 'sl_props'},
+        ]
+        config.config_value = form
+        config.save()
+
+        res = self.client.get('/api/muddemal/configs/')
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        lists = res.data['configs']['form_lists']
+        self.assertEqual(list(lists), ['sl_props'])
+        self.assertEqual([f['field_key'] for f in lists['sl_props']], ['sl_props', 'sl_type', 'sl_value'])
+
+    def test_09d_statement_needs_login(self):
+        res = APIClient().get('/api/muddemal/dashboards/stolen-recovered/')
+        self.assertIn(res.status_code, (401, 403))
+
+    def test_09e_statement_for_a_district_or_station(self):
+        """The state sees any district or station; an officer only their own station."""
+        for station in ('Tiroda Police Station', 'Deori Police Station'):
+            PoliceStation.objects.create(station_id=station, station_name=station, district_name='Gondia')
+        for number, station in enumerate(['Tiroda Police Station', 'Deori Police Station', 'Other Station'], 20):
+            case = self._statement_case(number, 'Dacoity', (2026, 4, 5, 12))
+            CaseRecord.objects.filter(pk=case.pk).update(station_name=station)
+
+        def sheet(user, **unit):
+            cases, info = get_statement_unit(scope_by_station(CaseRecord.objects.all(), user), user, **unit)
+            return cases.count(), info
+
+        state = OfficerProfile(uid='st-state', role_id='master_admin')
+        count, info = sheet(state, district='Gondia')
+        self.assertEqual((count, info['unit']), (2, 'GONDIA DIST.'))
+        self.assertEqual(info['stations'], ['Deori Police Station', 'Tiroda Police Station'])
+        count, info = sheet(state, district='Gondia', station='Tiroda Police Station')
+        self.assertEqual((count, info['unit']), (1, 'P.S. TIRODA'))
+        self.assertGreaterEqual(sheet(state)[0], 3)
+
+        officer = OfficerProfile(uid='st-officer', role_id='officer', station_name='Deori Police Station')
+        count, info = sheet(officer, district='Gondia')
+        self.assertEqual((count, info['unit'], info['districts']), (1, 'P.S. DEORI', []))
+        self.assertEqual(sheet(officer, station='Tiroda Police Station')[0], 0)
 
     def test_10_autofetch_cross_module_crime_prohibition_gambling(self):
         """
@@ -746,4 +917,296 @@ class MuddemalBackendTests(TestCase):
         self.assertEqual(props2[0]['category_code'], 'RECOVERED_STOLEN_PROPERTY')
         self.assertEqual(props2[0]['property_status'], 'Recovered')
 
+    def test_20_who_may_view_edit_and_delete(self):
+        """Muddemal follows the case rules: a login is needed, an officer sees
+        only their station, and only the officer who added a property (for
+        one copied in from a case, the case's creator) edits or deletes it.
+        A property copied in from a case cannot be deleted."""
+        station = 'Khadak Police Station'
+        reg = MuddemalRegister.objects.create(
+            muddemal_register_no='MUDD/ACCESS/1', police_station_id='KH', station_name=station,
+            cr_case=self.case, cr_number_snapshot='CR-125/2026', registration_date=date.today(),
+        )
+        cat = MuddemalPropertyCategory.objects.first()
+        hand = MuddemalProperty.objects.create(
+            muddemal_record=reg, property_uid='ACC-HAND', description='Hand added',
+            property_category=cat, created_by='owner-1', source_module='manual',
+        )
+        synced = MuddemalProperty.objects.create(
+            muddemal_record=reg, property_uid='ACC-SYNC', description='From case',
+            property_category=cat, created_by='auto_sync', source_module='crime', source_record_id='seizure_9',
+        )
 
+        def client_for(uid, station_name):
+            c = APIClient()
+            c.credentials(HTTP_X_TENANT_SCHEMA='maharashtra', HTTP_X_STATE_CODE='MH')
+            c.force_authenticate(user=OfficerProfile(uid=uid, role_id='officer', station_name=station_name))
+            return c
+
+        self.assertEqual(APIClient().get('/api/muddemal/properties/').status_code, 401)
+
+        owner = client_for('owner-1', station)
+        colleague = client_for('colleague-2', station)
+        outsider = client_for('outsider-3', 'Other Police Station')
+
+        uids = lambda res: {p['property_uid'] for p in (res.data['results'] if isinstance(res.data, dict) else res.data)}
+        self.assertTrue({'ACC-HAND', 'ACC-SYNC'} <= uids(colleague.get('/api/muddemal/properties/')))
+        self.assertFalse({'ACC-HAND', 'ACC-SYNC'} & uids(outsider.get('/api/muddemal/properties/')))
+
+        res = owner.get(f'/api/muddemal/properties/{hand.pk}/')
+        self.assertEqual((res.data['can_edit'], res.data['can_delete']), (True, True))
+        res = colleague.get(f'/api/muddemal/properties/{hand.pk}/')
+        self.assertEqual((res.data['can_edit'], res.data['can_delete']), (False, False))
+
+        self.assertEqual(colleague.patch(f'/api/muddemal/properties/{hand.pk}/', {'remarks': 'x'}, format='json').status_code, 403)
+        self.assertEqual(colleague.delete(f'/api/muddemal/properties/{hand.pk}/').status_code, 403)
+        self.assertEqual(outsider.delete(f'/api/muddemal/properties/{hand.pk}/').status_code, 404)
+
+        # The case's creator owns the copied-in property, but cannot delete it
+        res = self.client.get(f'/api/muddemal/properties/{synced.pk}/')
+        self.assertEqual((res.data['can_edit'], res.data['can_delete']), (True, False))
+        self.assertEqual(self.client.delete(f'/api/muddemal/properties/{synced.pk}/').status_code, 403)
+
+        self.assertEqual(owner.delete(f'/api/muddemal/properties/{hand.pk}/').status_code, 204)
+        self.assertFalse(MuddemalProperty.objects.filter(pk=hand.pk).exists())
+
+    def test_21_reports_cover_only_the_users_stations(self):
+        """An officer over two stations who picks 'all stations' gets the
+        reports of those two only, not every station's; another station is
+        refused."""
+        cat = MuddemalPropertyCategory.objects.first()
+        for i, station in enumerate(['Rep One Station', 'Rep Two Station', 'Rep Other Station']):
+            reg = MuddemalRegister.objects.create(
+                muddemal_register_no=f'MUDD/REP/{i}', police_station_id=f'R{i}', station_name=station,
+                cr_number_snapshot=f'CR-R{i}', registration_date=date.today(),
+            )
+            MuddemalProperty.objects.create(
+                muddemal_record=reg, property_uid=f'REP-{i}', description='Report item',
+                property_category=cat, created_by='x', source_module='manual',
+            )
+
+        officer = OfficerProfile(uid='rep-officer', role_id='officer', station_name='Rep One Station',
+                                 additional_stations=['Rep Two Station'])
+        c = APIClient()
+        c.credentials(HTTP_X_TENANT_SCHEMA='maharashtra', HTTP_X_STATE_CODE='MH')
+        c.force_authenticate(user=officer)
+
+        mine = c.get('/api/muddemal/dashboards/seized/?station_name=ALL')
+        self.assertEqual(mine.status_code, 200)
+        self.assertEqual(mine.data['dashboard']['total_items_count'], 2)
+        everyone = self.client.get('/api/muddemal/dashboards/seized/?station_name=ALL')
+        self.assertGreaterEqual(everyone.data['dashboard']['total_items_count'], 3)
+
+        one = c.get('/api/muddemal/dashboards/seized/?station_name=Rep Two Station')
+        self.assertEqual(one.data['dashboard']['total_items_count'], 1)
+        self.assertEqual(c.get('/api/muddemal/dashboards/seized/?station_name=Rep Other Station').status_code, 403)
+        self.assertEqual(c.get('/api/muddemal/alerts/fsl/?station_name=Rep Other Station').status_code, 403)
+
+    def test_22_recovered_and_returned_set_the_status(self):
+        """The Theft list's Recovered / Returned to Owner set a property's
+        status when it is added, and again when they change on an edit."""
+        from apps.muddemal.services.form_list_service import status_from_form_lists
+        template = FieldTemplate.objects.create(template_name='Recovery status test')
+        FieldTemplateField.objects.create(
+            template=template, field_key='rs_props', field_label='Stolen Property', field_type='repeating_group',
+            field_config={'layout': 'by_type', 'type_field': 'rs_type', 'recovered_field': 'rs_recovered'})
+        for order, (key, ftype, cfg) in enumerate([
+            ('rs_type', 'dropdown', {}),
+            ('rs_recovered', 'checkbox', {'part': 'recovery'}),
+            ('rs_extent', 'dropdown', {'part': 'recovery', 'extent': True}),
+            ('rs_returned', 'checkbox', {'part': 'recovery', 'return': True}),
+        ], 1):
+            FieldTemplateField.objects.create(
+                template=template, field_key=key, field_label=key, field_type=ftype,
+                parent_field_key='rs_props', display_order=order, field_config=cfg)
+
+        rows = lambda *items: {'rs_props': [dict(rs_type='Mobile', **i) for i in items]}
+        self.assertIsNone(status_from_form_lists({}))
+        self.assertEqual(status_from_form_lists(rows({})), 'Stolen – Not Recovered')
+        self.assertEqual(status_from_form_lists(rows({'rs_recovered': True, 'rs_extent': 'Total'})), 'Recovered')
+        self.assertEqual(status_from_form_lists(rows({'rs_recovered': True, 'rs_extent': 'Partial'})), 'Partially Recovered')
+        self.assertEqual(status_from_form_lists(rows({'rs_recovered': True}, {})), 'Partially Recovered')
+        self.assertEqual(status_from_form_lists(rows({'rs_recovered': True, 'rs_returned': True})), 'Returned to Owner')
+
+        reg = MuddemalRegister.objects.create(
+            muddemal_register_no='MUDD/RS/1', police_station_id='KH', station_name='Khadak Police Station',
+            cr_case=self.case, cr_number_snapshot='CR-125/2026', registration_date=date.today())
+        cat = MuddemalPropertyCategory.objects.first()
+        res = self.client.post('/api/muddemal/properties/', {
+            'muddemal_record': reg.pk, 'property_category': cat.pk, 'description': 'Phone',
+            'extra_fields': rows({'rs_recovered': True, 'rs_extent': 'Total'}),
+        }, format='json')
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(res.data['property_status'], 'Recovered')
+        pk = res.data['id']
+
+        # Sent to FSL, then edited without touching Recovered: the status stays
+        MuddemalProperty.objects.filter(pk=pk).update(property_status='FSL Report Pending')
+        self.client.patch(f'/api/muddemal/properties/{pk}/', {
+            'remarks': 'checked', 'extra_fields': rows({'rs_recovered': True, 'rs_extent': 'Total'})}, format='json')
+        self.assertEqual(MuddemalProperty.objects.get(pk=pk).property_status, 'FSL Report Pending')
+
+        # Returned to Owner ticked on an edit
+        res = self.client.patch(f'/api/muddemal/properties/{pk}/', {
+            'extra_fields': rows({'rs_recovered': True, 'rs_returned': True})}, format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(MuddemalProperty.objects.get(pk=pk).property_status, 'Returned to Owner')
+
+    def test_23_property_knows_its_case_fsl_ca_tick(self):
+        """case_fsl_ca_sent: the case form's "FSL / CA Send" ticked (Yes) on
+        any row of the property's case."""
+        template = FieldTemplate.objects.create(template_name='FSL CA test')
+        FieldTemplateField.objects.create(
+            template=template, field_key='case_deceased_persons', field_label='Deceased', field_type='repeating_group')
+        tick = FieldTemplateField.objects.create(
+            template=template, field_key='case_fsl_ca_sent', field_label='FSL / CA Send', field_type='checkbox',
+            parent_field_key='case_deceased_persons')
+        reg = MuddemalRegister.objects.create(
+            muddemal_register_no='MUDD/FCA/1', police_station_id='KH', station_name='Khadak Police Station',
+            cr_case=self.case, cr_number_snapshot='CR-125/2026', registration_date=date.today())
+        prop = MuddemalProperty.objects.create(
+            muddemal_record=reg, property_uid='FCA-1', description='Knife',
+            property_category=MuddemalPropertyCategory.objects.first())
+
+        sent = lambda: self.client.get(f'/api/muddemal/properties/{prop.pk}/').data['case_fsl_ca_sent']
+        self.assertFalse(sent())
+        CaseExtraFieldValue.objects.create(case=self.case, field_def=tick, row_no=0, field_value='No')
+        self.assertFalse(sent())
+        CaseExtraFieldValue.objects.create(case=self.case, field_def=tick, row_no=1, field_value='Yes')
+        self.assertTrue(sent())
+
+    def test_24_property_knows_its_case_is_in_court(self):
+        """case_in_court: the property's case has a CC/ST number."""
+        reg = MuddemalRegister.objects.create(
+            muddemal_register_no='MUDD/CRT/1', police_station_id='KH', station_name='Khadak Police Station',
+            cr_case=self.case, cr_number_snapshot='CR-125/2026', registration_date=date.today())
+        prop = MuddemalProperty.objects.create(
+            muddemal_record=reg, property_uid='CRT-1', description='Knife',
+            property_category=MuddemalPropertyCategory.objects.first())
+        in_court = lambda: self.client.get(f'/api/muddemal/properties/{prop.pk}/').data['case_in_court']
+        self.assertFalse(in_court())
+        CaseRecord.objects.filter(pk=self.case.pk).update(
+            extra_fields={**self.case.extra_fields, 'court': {'ccStNumber': ''}})
+        self.assertFalse(in_court())
+        CaseRecord.objects.filter(pk=self.case.pk).update(
+            extra_fields={**self.case.extra_fields, 'disposedCcStNumber': '6787'})
+        self.assertTrue(in_court())
+
+    def test_25_property_knows_its_case_destroyed_date(self):
+        """case_destroyed: a '..._destroyed_date' field of the case form has a date."""
+        template = FieldTemplate.objects.create(template_name='Destroyed date test')
+        field = FieldTemplateField.objects.create(
+            template=template, field_key='proh_homemade_destroyed_date',
+            field_label='Homemade Liquor: Destroyed Date', field_type='date')
+        reg = MuddemalRegister.objects.create(
+            muddemal_register_no='MUDD/DST/1', police_station_id='KH', station_name='Khadak Police Station',
+            cr_case=self.case, cr_number_snapshot='CR-125/2026', registration_date=date.today())
+        prop = MuddemalProperty.objects.create(
+            muddemal_record=reg, property_uid='DST-1', description='Liquor',
+            property_category=MuddemalPropertyCategory.objects.first())
+        destroyed = lambda: self.client.get(f'/api/muddemal/properties/{prop.pk}/').data['case_destroyed']
+        self.assertFalse(destroyed())
+        CaseExtraFieldValue.objects.create(case=self.case, field_def=field, row_no=0, field_value='')
+        self.assertFalse(destroyed())
+        CaseExtraFieldValue.objects.filter(case=self.case, field_def=field).update(field_value='10/12/2026')
+        self.assertTrue(destroyed())
+
+    def test_26_rules_come_from_settings(self):
+        """A saved setting replaces the built-in rule: statuses, category keywords, custody room."""
+        from apps.muddemal.services import settings_service as st
+        from apps.muddemal.services.auto_fetch_service import infer_property_category_code
+        self.assertEqual(st.status_for('on_fsl_dispatch'), 'FSL Report Pending')
+        self.assertEqual(st.disposal_status('Auction'), 'Disposed')
+        self.assertEqual(infer_property_category_code(name='Hero bike'), 'VEHICLE')
+        MuddemalConfig.objects.update_or_create(config_key='status_rules', defaults={'config_value': {
+            'statuses': {'fsl_report_pending': 'Awaiting FSL'},
+            'on_disposal': {'Auction': 'destroyed'}}})
+        MuddemalConfig.objects.update_or_create(config_key='category_inference', defaults={'config_value': {
+            'rules': [{'code': 'ELECTRONIC', 'keywords': ['bike']}], 'default': 'MISCELLANEOUS'}})
+        MuddemalConfig.objects.update_or_create(config_key='custody', defaults={'config_value': {'room': 'Strong Room'}})
+        self.assertEqual(st.status_for('on_fsl_dispatch'), 'Awaiting FSL')
+        self.assertEqual(st.disposal_status('Auction'), 'Destroyed')
+        self.assertEqual(st.status('seized'), 'Seized')  # roles not saved keep the default
+        self.assertEqual(infer_property_category_code(name='Hero bike'), 'ELECTRONIC')
+        self.assertEqual(infer_property_category_code(name='a box'), 'MISCELLANEOUS')
+        self.assertEqual(st.get_setting('custody')['room'], 'Strong Room')
+        self.assertEqual(st.get_setting('custody')['inward_movement_type'], 'Muddemal Room In')
+
+    def test_27_config_sends_rule_settings(self):
+        """The app gets every rule setting, the pending table's four rows included."""
+        configs = self.client.get('/api/muddemal/configs/').data['configs']
+        for key in ('status_rules', 'category_inference', 'case_links', 'pending_table', 'access', 'custody'):
+            self.assertIn(key, configs)
+        self.assertEqual([r['key'] for r in configs['pending_table']],
+                         ['not_returned', 'court_order', 'fsl_report', 'destroyed'])
+        self.assertEqual(configs['status_rules']['statuses']['recovered'], 'Recovered')
+
+    def test_28_lists_come_from_settings(self):
+        """A status of the status list is accepted, one outside it refused; a
+        disposal label gives its status; the source module rules are a setting."""
+        from apps.muddemal.services import settings_service as st
+        from apps.muddemal.services.auto_fetch_service import resolve_source_module_info
+        self.assertEqual(st.disposal_status('Destroyed as per Court Order'), 'Destroyed')
+        self.assertEqual(st.disposal_status('Released on Supurdnama'), 'Released on Supurdnama')
+        MuddemalConfig.objects.update_or_create(config_key='property_statuses', defaults={'config_value': [
+            {'code': 'Seized'}, {'code': 'In Malkhana'}]})
+        reg = MuddemalRegister.objects.create(
+            muddemal_register_no='MUDD/DYN/1', police_station_id='KH', station_name='Khadak Police Station',
+            cr_case=self.case, cr_number_snapshot='CR-125/2026', registration_date=date.today())
+        prop = MuddemalProperty.objects.create(
+            muddemal_record=reg, property_uid='DYN-1', description='Box',
+            property_category=MuddemalPropertyCategory.objects.first())
+        self.assertEqual(prop.property_status, 'Seized')
+        url = f'/api/muddemal/properties/{prop.pk}/'
+        self.assertEqual(self.client.patch(url, {'property_status': 'In Malkhana'}, format='json').status_code, 200)
+        self.assertEqual(self.client.patch(url, {'property_status': 'Lost'}, format='json').status_code, 400)
+        MuddemalConfig.objects.update_or_create(config_key='source_modules', defaults={'config_value': {
+            'rules': [{'code': 'mines', 'display': 'Mines Act', 'words': ['sand']}]}})
+        # A module key connected_modules does not list (it is checked first)
+        self.case.module_key = 'mines_act'
+        self.case.sub_category = 'Sand mining'
+        self.assertEqual(resolve_source_module_info(self.case), ('mines', 'Mines Act'))
+
+    def test_29_readers_and_analytics_come_from_settings(self):
+        """A new case_readers entry reads a new module's JSON; the pending
+        dashboard's day limits and counts follow the analytics setting."""
+        from datetime import datetime
+        from apps.cases.models import CaseRecord
+        from apps.muddemal.services import settings_service as st
+        from apps.muddemal.services.auto_fetch_service import discover_all_case_source_properties
+        readers = st.get_setting('case_readers') + [{
+            'id': 'mines', 'paths': ['mines_details'], 'shape': 'object', 'require_any': ['mineral'],
+            'values': {'mineral': {'keys': ['mineral']}, 'value': {'keys': ['value'], 'type': 'money'}},
+            'outputs': [{'source_id': 'mines_seizure', 'source_module': 'mines', 'source_display': 'Mines',
+                         'title': 'Mineral: {mineral}', 'description': 'Seized {mineral}', 'value': 'value',
+                         'unit': 'Brass', 'category': 'code:MISCELLANEOUS', 'status': 'on_new_seizure'}]}]
+        MuddemalConfig.objects.update_or_create(config_key='case_readers', defaults={'config_value': readers})
+        case = CaseRecord(id=991, module_key='mines', extra_fields={'mines_details': {'mineral': 'Sand', 'value': '3000'}},
+                          incident_date=datetime(2026, 1, 5))
+        found = [p for p in discover_all_case_source_properties(case) if p['source_module'] == 'mines']
+        self.assertEqual(len(found), 1)
+        self.assertEqual((found[0]['description'], found[0]['unit'], found[0]['total_item_value']),
+                         ('Seized Sand', 'Brass', Decimal('3000')))
+
+        MuddemalConfig.objects.update_or_create(config_key='analytics', defaults={'config_value': {
+            'long_pending_days': [7], 'pending_counts': {'cash_pending': {'categories': ['CASH']}}}})
+        dash = self.client.get('/api/muddemal/dashboards/pending/').data['dashboard']
+        self.assertIn('long_pending_over_7_days', dash)
+        self.assertNotIn('long_pending_over_30_days', dash)
+        self.assertIn('cash_pending', dash)
+
+    def test_30_partial_setting_keeps_the_rest(self):
+        """A saved setting gives only what it changes: the other statuses and
+        disposal labels keep their defaults; null removes an entry."""
+        from apps.muddemal.services import settings_service as st
+        MuddemalConfig.objects.update_or_create(config_key='status_rules', defaults={'config_value': {
+            'statuses': {'fsl_report_pending': 'Awaiting FSL'},
+            'on_disposal': {'Auction': 'destroyed', 'Other': None}}})
+        rules = st.get_setting('status_rules')
+        self.assertEqual(rules['statuses']['recovered'], 'Recovered')
+        self.assertEqual(st.status('fsl_report_pending'), 'Awaiting FSL')
+        self.assertEqual(st.disposal_status('Destroyed as per Court Order'), 'Destroyed')
+        self.assertEqual(st.disposal_status('Auction'), 'Destroyed')
+        self.assertNotIn('Other', rules['on_disposal'])
+        configs = self.client.get('/api/muddemal/configs/').data['configs']
+        self.assertEqual(configs['status_rules']['statuses']['recovered'], 'Recovered')
