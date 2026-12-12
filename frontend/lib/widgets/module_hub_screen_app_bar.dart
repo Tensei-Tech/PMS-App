@@ -13,6 +13,9 @@ class ModuleHubScreenAppBar extends StatelessWidget
   final String? badgeLabel;
   final VoidCallback? onAddPressed;
   final Widget? actionWidget;
+
+  /// Buttons kept at the right corner of the bar.
+  final Widget? trailing;
   final VoidCallback? onBackPressed;
   final Color? backgroundColor;
   final FocusNode? searchFocusNode;
@@ -26,6 +29,7 @@ class ModuleHubScreenAppBar extends StatelessWidget
     this.badgeLabel,
     this.onAddPressed,
     this.actionWidget,
+    this.trailing,
     this.onBackPressed,
     this.backgroundColor,
     this.searchFocusNode,
@@ -37,6 +41,7 @@ class ModuleHubScreenAppBar extends StatelessWidget
   static Widget buildAddCaseButton({
     required BuildContext context,
     required VoidCallback onPressed,
+    String? label,
     Color? backgroundColor,
     Color? foregroundColor,
   }) {
@@ -60,7 +65,7 @@ class ModuleHubScreenAppBar extends StatelessWidget
           Icon(Icons.add_rounded, size: 16, color: fg),
           const SizedBox(width: 6),
           Text(
-            TranslationHelper.translate(context, 'Add Case'),
+            TranslationHelper.translate(context, label ?? 'Add Case'),
             style: GoogleFonts.poppins(
               fontSize: 12,
               fontWeight: FontWeight.w600,
@@ -166,6 +171,14 @@ class ModuleHubScreenAppBar extends StatelessWidget
         ],
       ),
       actions: [
+        if (trailing != null)
+          Container(
+            constraints: BoxConstraints(
+                maxWidth: MediaQuery.of(context).size.width * 0.55),
+            padding: const EdgeInsets.only(right: 16),
+            alignment: Alignment.centerRight,
+            child: FittedBox(fit: BoxFit.scaleDown, child: trailing),
+          ),
         if (badgeLabel != null &&
             (!isMobile || (actionWidget == null && onAddPressed == null)))
           ConstrainedBox(

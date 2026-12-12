@@ -8,12 +8,14 @@ from apps.core.tenancy import TenantContext
 from apps.crimetab.models.common_form import Act, ActSection
 from apps.crimetab.models.service_tabs import TadiparCrimeChartEntry, TadiparRecord
 from apps.crimetab.serializers import FullCaseDetailSerializer, serialize_case_list
+from apps.crimetab.tests.tadipar_settings import seed_tadipar_settings
 from apps.crimetab.views import _save_case_child_entities
 
 
 class TadiparCrimeChartTests(TestCase):
 
     def setUp(self):
+        seed_tadipar_settings()
         self.bns = Act.objects.create(act_name='THE BHARATIYA NYAYA SANHITA (BNS), 2023')
         self.s303 = ActSection.objects.create(act=self.bns, section_number='303', section_title='Theft')
         self.ctx = TenantContext('maharashtra')

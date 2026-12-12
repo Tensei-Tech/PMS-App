@@ -257,37 +257,48 @@ def save_licence(case, extra=None, write=True):
 
 # ------------------------------------------------------------------ Tadipar
 
-TADIPAR_MODULES = ('tadipar',)
+# Which modules are Tadipar, how the form's keys map to tadipar_records columns and the
+# age range kept are rows of the database (module_settings tadipar / table_mapping, see
+# apps.crimetab.services.module_config). Text sizes are the table's own column sizes.
+# The app shows Act / Section / Subsection and the Crime Chart as text boxes, so they
+# are kept as the text typed.
 
-# table column -> (form keys, size). The app shows Act / Section / Subsection and the
-# Crime Chart as text boxes, so they are kept as the text typed.
-TADIPAR_TEXT = {
-    'externed_name': (('externed_name', 'externedName', 'name'), 255),
-    'alias': (('alias',), 255),
-    'nickname': (('nickname',), 255),
-    'gender': (('gender',), 20),
-    'mo_no': (('mo_no', 'mobile_no', 'mobile'), 15),
-    'address': (('address',), 100000),
-    'order_number': (('order_number', 'orderNumber'), 100),
-    'act_id': (('act_id',), 255),
-    'section_id': (('section_id',), 255),
-    'subsection_id': (('subsection_id',), 255),
-    'act_section': (('act_section',), 100000),
-    'current_address': (('current_address', 'currentAddress'), 100000),
-    'prohibited_areas': (('prohibited_areas',), 255),
-    'crime_chart_entries': (('crime_chart_entries',), 100000),
-}
-TADIPAR_NUMBERS = {'sr_no': ('sr_no', 'srNo'), 'age': ('age',)}
-TADIPAR_DATES = {
-    'order_date': ('order_date', 'orderDate'),
-    'period_from': ('period_from', 'periodFrom'),
-    'period_to': ('period_to', 'periodTo'),
-    'revoked_date': ('revoked_date', 'revokedDate'),
-}
+
+def _tadipar_mapping():
+    from apps.crimetab.services.module_config import get_json_setting
+    mapping = get_json_setting('tadipar', 'table_mapping', {})
+    return mapping if isinstance(mapping, dict) else {}
+
+
+def tadipar_modules():
+    return tuple(str(m).strip().lower() for m in _tadipar_mapping().get('modules') or ())
+
+
+def tadipar_text():
+    """{column: form keys}"""
+    return {c: tuple(k) for c, k in (_tadipar_mapping().get('text') or {}).items()}
+
+
+def tadipar_numbers():
+    return {c: tuple(k) for c, k in (_tadipar_mapping().get('numbers') or {}).items()}
+
+
+def tadipar_dates():
+    return {c: tuple(k) for c, k in (_tadipar_mapping().get('dates') or {}).items()}
+
+
+def tadipar_columns():
+    """Every column the form's answers fill (what is laid back over the JSON)."""
+    return tuple(tadipar_text()) + tuple(tadipar_numbers()) + tuple(tadipar_dates())
+
+
+def _column_size(column):
+    from apps.crimetab.models.service_tabs import TadiparRecord
+    return TadiparRecord._meta.get_field(column).max_length
 
 
 def is_tadipar_case(case):
-    return (case.module_key or '').strip().lower() in TADIPAR_MODULES
+    return (case.module_key or '').strip().lower() in tadipar_modules()
 
 
 def _text_of(value):
@@ -313,18 +324,21 @@ def tadipar_values(case, extra=None):
         return None
 
     values = {}
-    for column, (keys, size) in TADIPAR_TEXT.items():
+    for column, keys in tadipar_text().items():
         raw = pick(keys)
-        if isinstance(raw, (list, dict)) and column == 'crime_chart_entries':
+        if isinstance(raw, (list, dict)) and column == CHART_KEY:
             values[column] = None
             continue
         text = _text_of(raw)
-        values[column] = text[:size] if text else None
-    for column, keys in TADIPAR_NUMBERS.items():
+        size = _column_size(column)
+        values[column] = text[:size] if text and size else text
+    for column, keys in tadipar_numbers().items():
         values[column] = _count(pick(keys))
-    if values['age'] is not None and not 0 < values['age'] < 130:
+    age_range = _tadipar_mapping().get('age_range') or {}
+    if values.get('age') is not None and age_range and not (
+            age_range.get('min', 0) <= values['age'] <= age_range.get('max', values['age'])):
         values['age'] = None
-    for column, keys in TADIPAR_DATES.items():
+    for column, keys in tadipar_dates().items():
         values[column] = _as_date(pick(keys))
     return values
 
@@ -397,45 +411,68 @@ def save_tadipar(case, extra=None, write=True):
 
 # ------------------------------------------------------------------ Preventive
 
-PREVENTIVE_MODULES = ('preventive',)
-FORM_KEY = 'preventiveForm'
+# Which modules are Preventive, the form document's key, how its answers map to
+# preventive_records columns and to the accused rows are rows of the database
+# (module_settings preventive / table_mapping, see apps.crimetab.services.module_config).
+# Text sizes are the tables' own column sizes. The form sends the document under
+# extra_fields[<form_key>] and copies a few answers to the top level.
 
-# table column -> (path in the form document, kind). The form sends the document
-# under extra_fields['preventiveForm'] and copies a few answers to the top level.
-PREVENTIVE_FIELDS = {
-    'crime_no': (('caseRef', 'crimeNo'), 'text'),
-    'reg_date': (('caseRef', 'regDate'), 'date'),
-    'crime_category': (('caseRef', 'crimeCategory'), 'text'),
-    'case_status': (('caseRef', 'caseStatus'), 'text'),
-    'act': (('sections', 'act'), 'text'),
-    'selected_sections': (('sections', 'selectedSections'), 'list'),
-    'other_sections': (('sections', 'otherSections'), 'text'),
-    'has_preventive_no': (('istegasha', 'hasPreventiveNo'), 'yes_no'),
-    'preventive_section_act': (('istegasha', 'preventiveSectionAct'), 'text'),
-    'preventive_no': (('istegasha', 'preventiveNo'), 'text'),
-    'preventive_date': (('istegasha', 'preventiveDate'), 'date'),
-    'outward_no': (('istegasha', 'outwardNo'), 'text'),
-    'io_name': (('istegasha', 'ioName'), 'text'),
-    'risk_flag': (('riskAndStatus', 'riskFlag'), 'text'),
-    'action_status': (('riskAndStatus', 'actionStatus'), 'text'),
-    'remarks': (('riskAndStatus', 'remarks'), 'text'),
-}
-# top-level copies the form also writes (read when the document lacks the answer)
-PREVENTIVE_TOP = {
-    'crime_no': ('crimeNo', 'caseNumber'), 'act': (), 'preventive_section_act': ('preventiveSectionAct',),
-    'preventive_no': ('preventive_no',), 'preventive_date': ('preventive_date',), 'io_name': ('ioName',),
-    'action_status': ('actionStatus', 'preventive_action_status'), 'has_preventive_no': ('has_preventive_no',),
-}
-TEXT_SIZE = {'crime_no': 100, 'case_status': 100, 'preventive_no': 100, 'outward_no': 100, 'risk_flag': 100,
-             'action_status': 100}
+
+def _preventive_mapping():
+    from apps.crimetab.services.module_config import get_json_setting
+    mapping = get_json_setting('preventive', 'table_mapping', {})
+    return mapping if isinstance(mapping, dict) else {}
+
+
+def preventive_modules():
+    return tuple(str(m).strip().lower() for m in _preventive_mapping().get('modules') or ())
+
+
+def preventive_form_key():
+    return str(_preventive_mapping().get('form_key') or '')
+
+
+def preventive_fields():
+    """{column: (path in the form document, kind)}"""
+    return {c: (tuple(spec.get('path') or ()), spec.get('kind') or 'text')
+            for c, spec in (_preventive_mapping().get('fields') or {}).items()}
+
+
+def preventive_top():
+    """{column: top-level JSON keys the form also writes (read when the document lacks the answer)}"""
+    return {c: tuple(spec.get('top') or ()) for c, spec in (_preventive_mapping().get('fields') or {}).items()}
+
+
+def preventive_copy_only_top():
+    """{column: top-level JSON keys the copies are read from, not used to find an answer}"""
+    return {c: tuple(k) for c, k in (_preventive_mapping().get('copy_only_top') or {}).items()}
+
+
+def preventive_accused_key():
+    return str(_preventive_mapping().get('accused_list_key') or '')
+
+
+def _accused_keys():
+    return _preventive_mapping().get('accused_keys') or {}
+
+
+def _answer_words(name):
+    return {str(w).strip().lower() for w in _preventive_mapping().get(name) or ()}
+
+
+def _model_column_size(model_name, column):
+    from apps.crimetab.models import service_tabs
+    from apps.crimetab.models import common_form
+    model = getattr(service_tabs, model_name, None) or getattr(common_form, model_name)
+    return model._meta.get_field(column).max_length
 
 
 def is_preventive_case(case):
-    return (case.module_key or '').strip().lower() in PREVENTIVE_MODULES
+    return (case.module_key or '').strip().lower() in preventive_modules()
 
 
 def _form_doc(extra):
-    doc = extra.get(FORM_KEY)
+    doc = extra.get(preventive_form_key())
     return doc if isinstance(doc, dict) else {}
 
 
@@ -450,17 +487,23 @@ def _yes_no(value):
     if isinstance(value, bool):
         return value
     text = str(value or '').strip().lower()
-    return True if text in ('yes', 'true', '1') else False if text in ('no', 'false', '0') else None
+    return True if text in _answer_words('yes_words') else False if text in _answer_words('no_words') else None
+
+
+def _yes_no_label(flag):
+    mapping = _preventive_mapping()
+    return mapping.get('yes_label') if flag else mapping.get('no_label')
 
 
 def preventive_values(case, extra=None):
     extra = extra if isinstance(extra, dict) else (case.extra_fields if isinstance(case.extra_fields, dict) else {})
     doc = _form_doc(extra)
+    tops = preventive_top()
     values = {}
-    for column, (path, kind) in PREVENTIVE_FIELDS.items():
+    for column, (path, kind) in preventive_fields().items():
         raw = _at(doc, path)
         if raw in EMPTY:
-            raw = _first(extra, PREVENTIVE_TOP.get(column, ()))
+            raw = _first(extra, tops.get(column, ()))
         if kind == 'date':
             values[column] = _as_date(raw)
         elif kind == 'yes_no':
@@ -470,7 +513,8 @@ def preventive_values(case, extra=None):
             values[column] = json.dumps(items, ensure_ascii=False) if items else None
         else:
             text = _text_of(raw)
-            values[column] = text[:TEXT_SIZE.get(column, 255)] if text and column != 'remarks' else text
+            size = _model_column_size('PreventiveRecord', column)
+            values[column] = text[:size] if text and size else text
     return values
 
 
@@ -478,21 +522,24 @@ def preventive_items(case, values, extra):
     """Unsaved preventive_action_items rows: one per named accused in the form's accused list."""
     from apps.crimetab.models.common_form import PreventiveActionItems
     doc = _form_doc(extra)
-    accused = doc.get('accusedList') if isinstance(doc.get('accusedList'), list) else extra.get('accusedList')
+    list_key = preventive_accused_key()
+    keys = _accused_keys()
+    accused = doc.get(list_key) if isinstance(doc.get(list_key), list) else extra.get(list_key)
+    size = lambda column: _model_column_size('PreventiveActionItems', column)
     rows = []
     for person in accused if isinstance(accused, list) else []:
-        name = _text_of(person.get('name')) if isinstance(person, dict) else None
+        name = _text_of(person.get(keys.get('name'))) if isinstance(person, dict) else None
         if not name:
             continue  # the form keeps an empty first entry
         rows.append(PreventiveActionItems(
-            case=case, name=name[:150],
-            action_type=(values.get('preventive_section_act') or '')[:100],
+            case=case, name=name[:size('name')],
+            action_type=(values.get('preventive_section_act') or '')[:size('action_type')],
             action_date=values.get('preventive_date') or timezone.localdate(),
-            outward_number=(values.get('outward_no') or '')[:50] or None,
+            outward_number=(values.get('outward_no') or '')[:size('outward_number')] or None,
             preventive_number=values.get('preventive_no'),
-            accused_action=(_text_of(person.get('actionType')) or '')[:100] or None,
-            bond_taken=_yes_no(person.get('bondTaken')),
-            bond_details=_text_of(person.get('bondDetails')),
+            accused_action=(_text_of(person.get(keys.get('action'))) or '')[:size('accused_action')] or None,
+            bond_taken=_yes_no(person.get(keys.get('bond_taken'))),
+            bond_details=_text_of(person.get(keys.get('bond_details'))),
         ))
     return rows
 
@@ -507,7 +554,7 @@ def save_preventive(case, extra=None, write=True):
     items = preventive_items(case, values, extra)
     if write:
         PreventiveRecord.objects.update_or_create(case=case, defaults={**values, 'updated_at': timezone.now()})
-        if FORM_KEY in extra:  # the form sends its accused list every time
+        if preventive_form_key() in extra:  # the form sends its accused list every time
             PreventiveActionItems.objects.filter(case=case).delete()
             PreventiveActionItems.objects.bulk_create(items)
     return values
@@ -516,25 +563,27 @@ def save_preventive(case, extra=None, write=True):
 def preventive_document(record, items):
     """The answers as the form document holds them (only the ones the tables have)."""
     doc = {}
-    for column, (path, kind) in PREVENTIVE_FIELDS.items():
+    date_format = _preventive_mapping().get('date_format') or '%d/%m/%Y'
+    for column, (path, kind) in preventive_fields().items():
         value = getattr(record, column)
         if value in EMPTY:
             continue
         if kind == 'date':
-            value = value.strftime('%d/%m/%Y')
+            value = value.strftime(date_format)
         elif kind == 'yes_no':
-            value = 'Yes' if value else 'No'
+            value = _yes_no_label(value)
         elif kind == 'list':
             try:
                 value = json.loads(value)
             except ValueError:
                 continue
         doc.setdefault(path[0], {})[path[1]] = value
-    people = [{'name': i.name, 'actionType': i.accused_action or '',
-               'bondTaken': '' if i.bond_taken is None else ('Yes' if i.bond_taken else 'No'),
-               'bondDetails': i.bond_details or ''} for i in items if i.name]
+    keys = _accused_keys()
+    people = [{keys.get('name'): i.name, keys.get('action'): i.accused_action or '',
+               keys.get('bond_taken'): '' if i.bond_taken is None else _yes_no_label(i.bond_taken),
+               keys.get('bond_details'): i.bond_details or ''} for i in items if i.name]
     if people:
-        doc['accusedList'] = people
+        doc[preventive_accused_key()] = people
     return doc
 
 
@@ -543,18 +592,21 @@ def _lay_preventive_over(extra, record):
     table_doc = preventive_document(record, items)
     if not table_doc:
         return
-    doc = extra.get(FORM_KEY) if isinstance(extra.get(FORM_KEY), dict) else {}
+    form_key = preventive_form_key()
+    list_key = preventive_accused_key()
+    date_keys = {path[1] for path, kind in preventive_fields().values() if kind == 'date'}
+    doc = extra.get(form_key) if isinstance(extra.get(form_key), dict) else {}
     for part, answer in table_doc.items():
-        if part == 'accusedList':
+        if part == list_key:
             doc[part] = answer
             continue
         current = doc.get(part) if isinstance(doc.get(part), dict) else {}
         for key, value in answer.items():
-            if key in ('regDate', 'preventiveDate') and _as_date(current.get(key)) == _as_date(value):
+            if key in date_keys and _as_date(current.get(key)) == _as_date(value):
                 continue  # same day: keep the form's own text
             current[key] = value
         doc[part] = current
-    extra[FORM_KEY] = doc
+    extra[form_key] = doc
 
 
 # ------------------------------------------------------------------ all service tabs
@@ -566,8 +618,8 @@ TABS = {
                      tuple(PASSPORT_TEXT) + tuple(PASSPORT_COUNTS) + tuple(PASSPORT_DATES)),
     'licence': (is_licence_case, save_licence, 'licence',
                 tuple(LICENCE_TEXT) + tuple(LICENCE_DATES) + tuple(LICENCE_DATETIMES)),
-    'tadipar': (is_tadipar_case, save_tadipar, 'tadipar',
-                tuple(TADIPAR_TEXT) + tuple(TADIPAR_NUMBERS) + tuple(TADIPAR_DATES)),
+    # the columns come from the database: a function, read when used
+    'tadipar': (is_tadipar_case, save_tadipar, 'tadipar', tadipar_columns),
     # its answers are laid back inside the form document (see _lay_preventive_over)
     'preventive': (is_preventive_case, save_preventive, 'preventive_record', ()),
 }
@@ -663,7 +715,7 @@ def overlay_service_tabs(extra, case, row=None):
         if is_tab(case):
             row = row if row is not None else _row(case, related_name)
             if row is not None:
-                lay_row_over(extra, row, keys, DATE_FORMATS.get(related_name))
+                lay_row_over(extra, row, keys() if callable(keys) else keys, DATE_FORMATS.get(related_name))
                 if related_name == 'tadipar':
                     _lay_chart_over(extra, row)
                 if related_name == 'preventive_record':

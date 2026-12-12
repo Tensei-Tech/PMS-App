@@ -7,6 +7,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import '../services/backend_case_service.dart';
 import '../services/fcm_service.dart';
 import '../services/mpda_service.dart';
+import '../services/preventive_service.dart';
 import '../services/rti_service.dart';
 
 /// Single notification item stored in memory.
@@ -61,16 +62,68 @@ class NotificationProvider extends ChangeNotifier {
   /// Section label for the RTI reminders list (backend setting).
   String get rtiReminderLabel => _rtiReminderLabels['tab']?.toString() ?? '';
 
-  /// Reload the officer's RTI reminders (call on dashboard open).
+  /// Reload the officer's RTI reminders (call on dashboard open); the app then keeps
+  /// asking every poll_seconds (a backend setting), like the Preventive reminders.
   Future<void> loadRtiReminders() async {
     final data = await RtiService().fetchReminders();
-    _rtiReminders = ((data['results'] as List?) ?? const [])
+    final fresh = ((data['results'] as List?) ?? const [])
         .whereType<Map>()
         .map((e) => Map<String, dynamic>.from(e))
         .toList();
+    String signature(List<Map<String, dynamic>> list) =>
+        list.map((r) => '${r['id']}:${r['unread']}').join(',');
+    final changed = signature(fresh) != signature(_rtiReminders);
+    _rtiReminders = fresh;
     _rtiReminderLabels =
         Map<String, dynamic>.from((data['labels'] as Map?) ?? const {});
-    notifyListeners();
+    _startPolling(int.tryParse('${data['poll_seconds'] ?? ''}') ?? 0);
+    if (changed) notifyListeners();
+  }
+
+  // One timer asks for every reminder list again, so a new reminder shows up
+  // without reopening a screen. The interval comes from the backend settings.
+  Timer? _poll;
+  int _pollSeconds = 0;
+
+  void _startPolling(int seconds) {
+    if (seconds <= 0) return;
+    if (_poll != null && (_pollSeconds > 0 && _pollSeconds <= seconds)) return;
+    _pollSeconds = seconds;
+    _poll?.cancel();
+    _poll = Timer.periodic(Duration(seconds: seconds), (_) {
+      loadRtiReminders();
+      loadPreventiveReminders();
+    });
+  }
+
+  /// Preventive reminders of the logged-in officer (from the backend): the ones the
+  /// Remind button and the scheduled command sent them. The app asks again every
+  /// poll_seconds (a backend setting), so a new reminder shows without reopening a screen.
+  List<Map<String, dynamic>> _preventiveReminders = const [];
+  Map<String, dynamic> _preventiveReminderLabels = const {};
+
+  List<Map<String, dynamic>> get preventiveReminders => _preventiveReminders;
+
+  /// Section label for the Preventive reminders list (backend setting).
+  String get preventiveReminderLabel =>
+      _preventiveReminderLabels['tab']?.toString() ?? '';
+
+  /// Reload the officer's Preventive reminders (call on dashboard open); then keep
+  /// asking every poll_seconds.
+  Future<void> loadPreventiveReminders() async {
+    final data = await PreventiveService().fetchReminders();
+    final fresh = ((data['results'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    String signature(List<Map<String, dynamic>> list) =>
+        list.map((r) => '${r['id']}:${r['unread']}').join(',');
+    final changed = signature(fresh) != signature(_preventiveReminders);
+    _preventiveReminders = fresh;
+    _preventiveReminderLabels =
+        Map<String, dynamic>.from((data['labels'] as Map?) ?? const {});
+    _startPolling(int.tryParse('${data['poll_seconds'] ?? ''}') ?? 0);
+    if (changed) notifyListeners();
   }
 
   /// Case reminders sent to the logged-in officer by a senior officer
@@ -141,8 +194,11 @@ class NotificationProvider extends ChangeNotifier {
           .where((r) => !_seenReminderKeys.contains(_reminderKey(r)))
           .length +
       _rtiReminders
-          .where((r) => !_seenReminderKeys.contains(_reminderKey(r)))
+          .where((r) => r['kind'] == 'manual'
+              ? r['unread'] == true
+              : !_seenReminderKeys.contains(_reminderKey(r)))
           .length +
+      _preventiveReminders.where((r) => r['unread'] == true).length +
       _caseReminders
           .where((r) => !_seenReminderKeys.contains(_reminderKey(r)))
           .length;
@@ -182,11 +238,26 @@ class NotificationProvider extends ChangeNotifier {
     if (_caseReminders.isNotEmpty) {
       BackendCaseService().markCaseRemindersSeen();
     }
-    if (_rtiReminders.any((r) => r['kind'] == 'manual')) {
+    // Reading RTI reminders clears the bell only: a manual reminder stays listed
+    // while its application is unanswered (the backend decides)
+    if (_rtiReminders
+        .any((r) => r['kind'] == 'manual' && r['unread'] == true)) {
       RtiService().markRemindersSeen();
+      _rtiReminders = [
+        for (final r in _rtiReminders)
+          r['kind'] == 'manual' ? {...r, 'unread': false} : r,
+      ];
     }
     if (_detentionReminders.any((r) => r['kind'] == 'manual')) {
       MpdaService().markRemindersSeen();
+    }
+    // Reading Preventive reminders clears the bell only: they stay in the list
+    // while their case is pending (the backend decides)
+    if (_preventiveReminders.any((r) => r['unread'] == true)) {
+      PreventiveService().markRemindersSeen();
+      _preventiveReminders = [
+        for (final r in _preventiveReminders) {...r, 'unread': false},
+      ];
     }
     notifyListeners();
   }
@@ -199,6 +270,7 @@ class NotificationProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _poll?.cancel();
     _fcmSub?.cancel();
     _caseReminderPoll?.cancel();
     super.dispose();

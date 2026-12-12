@@ -7,7 +7,7 @@ from django.db.models import Q
 from django.db.models.functions import Coalesce
 
 from apps.cases.models import CaseRecord
-from apps.cases.utils import crime_case_q, named_accused_case_ids
+from apps.cases.utils import crime_case_q, database_no_accused_modules, named_accused_case_ids
 from apps.crimetab.models.groupings import CaseCategory
 
 logger = logging.getLogger(__name__)
@@ -409,7 +409,7 @@ class MonthlyCrimeComparativeService:
         ).filter(
             record_date__gte=overall_start,
             record_date__lte=overall_end
-        ).filter(crime_case_q()).exclude(module_key__in=['ad', 'preventive']).prefetch_related(
+        ).filter(crime_case_q()).exclude(module_key__in=database_no_accused_modules()).prefetch_related(
             'category_links__category__group')
 
         # Station filtering & multi-tenancy

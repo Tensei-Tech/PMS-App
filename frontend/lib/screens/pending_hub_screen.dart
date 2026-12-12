@@ -31,8 +31,6 @@ class PendingHubScreen extends StatefulWidget {
     'preventive_action',
     'preventive_actions',
     'chapter_case',
-    'tadipar',
-    'externment',
     'sam_warrant',
     'summons_warrant',
     'warrant',
@@ -50,7 +48,6 @@ class PendingHubScreen extends StatefulWidget {
     'stand_licence',
     'stand_license',
     'stand_preventive',
-    'stand_tadipar',
     'stand_sam_warrant',
     'stand_warrant',
     'stand_rti',
@@ -76,8 +73,6 @@ class PendingHubScreen extends StatefulWidget {
     'chapter_case',
     'प्रतिबंधक कारवाई',
     'प्रतिबंधक',
-    'tadipar',
-    'externment',
     'समंस',
     'वारंट',
     'warrant',
@@ -92,8 +87,10 @@ class PendingHubScreen extends StatefulWidget {
     'muddemal',
   };
 
-  /// Returns true for non-FIR administrative verifications, preventive/tadipar actions,
+  /// Returns true for non-FIR administrative verifications, preventive actions,
   /// warrants, and citizen applications that must NOT be shown in Pending FIR Crime Cases.
+  /// Service modules the backend lists as non-crime (e.g. Tadipar) never reach this
+  /// screen: the pending API leaves them out.
   static bool isExcludedPendingCrimeType(String head, [ModuleRecord? record]) {
     final h = head.toLowerCase().trim();
     final sub = (record?.subCategory ?? '').toLowerCase().trim();

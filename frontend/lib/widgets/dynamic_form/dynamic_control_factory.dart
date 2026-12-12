@@ -145,6 +145,11 @@ class DynamicControlFactory extends StatelessWidget {
         lower == 'crime spot address') {
       return 'Address';
     }
+    // A field whose database config says field_config {"full_label": true}
+    // always shows its label as saved (not shortened by its card's name)
+    if (fieldDef.fieldConfig?['full_label'] == true) {
+      return fieldDef.fieldLabel;
+    }
     // The card already names the section: "Complainant Age" shows as "Age"
     final label = fieldDef.fieldLabel.trim();
     final secWords = (fieldDef.section ?? '').trim().split(RegExp(r'\s+'));
@@ -487,6 +492,11 @@ class DynamicControlFactory extends StatelessWidget {
 
   /// Optional 10-digit mobile number; the error shows under the field while typing.
   Widget _buildMobileField(BuildContext context) {
+    // Digits allowed come from the field's database config (field_config
+    // {"max_length": N}); the 'mobile' type itself means 10 digits.
+    final cfgLen =
+        int.tryParse(fieldDef.fieldConfig?['max_length']?.toString() ?? '');
+    final digits = (cfgLen != null && cfgLen > 0) ? cfgLen : 10;
     return _buildFieldLayout(
       context,
       TextFormField(
@@ -494,7 +504,12 @@ class DynamicControlFactory extends StatelessWidget {
         readOnly: effectiveReadOnly,
         onChanged: onChanged,
         keyboardType: TextInputType.phone,
-        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        inputFormatters: [
+          FilteringTextInputFormatter.digitsOnly,
+          // Extra digits cannot be typed when the database sets the length
+          if (cfgLen != null && cfgLen > 0)
+            LengthLimitingTextInputFormatter(digits),
+        ],
         autovalidateMode: AutovalidateMode.onUserInteraction,
         style: GoogleFonts.poppins(fontSize: 13, color: AppColors.lightText),
         decoration: _inputDecoration(),
@@ -505,8 +520,8 @@ class DynamicControlFactory extends StatelessWidget {
                 ? '${fieldDef.fieldLabel} is required'
                 : null;
           }
-          if (!RegExp(r'^[0-9]{10}$').hasMatch(value)) {
-            return '${fieldDef.fieldLabel} must be exactly 10 digits';
+          if (!RegExp('^[0-9]{$digits}\$').hasMatch(value)) {
+            return '${fieldDef.fieldLabel} must be exactly $digits digits';
           }
           return null;
         },

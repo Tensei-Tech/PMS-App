@@ -77,6 +77,11 @@ class DynamicFormScreen extends StatefulWidget {
   /// stacked cards (A.D.). Default false keeps every existing form unchanged.
   final bool sectionTabs;
 
+  /// Show only this section of the form (matched with a sub-step's section keys):
+  /// no other step, tab or Previous / Next. The other sections stay built, so the
+  /// case keeps all its data when saved. Null shows the whole form.
+  final String? focusSection;
+
   /// With [sectionTabs]: how many of the first cards make up the
   /// Registration Info step. A.D. has one registration card (default 1);
   /// N.C. has three short ones (NC No., Act and Section, Registered Date).
@@ -114,6 +119,7 @@ class DynamicFormScreen extends StatefulWidget {
     this.sectionColumns = 2,
     this.compactSectionFields = false,
     this.sectionTabs = false,
+    this.focusSection,
     this.registrationTabs = 1,
     this.keepFieldColumnWidth = false,
     this.sectionColumnsFor = const {},
@@ -4232,12 +4238,29 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       for (var i = 0; i < steps.length; i++)
         if (steps[i].isNotEmpty) i,
     ];
-    final step = shownSteps.contains(_formStep)
-        ? _formStep
-        : (shownSteps.isEmpty ? 0 : shownSteps.first);
-    final sub = steps.isEmpty
-        ? 0
-        : _formSub.clamp(0, (steps[step].length - 1).clamp(0, 1 << 20));
+    // A focused form shows only its focus section
+    (int, int)? focusAt;
+    final focus = widget.focusSection?.trim() ?? '';
+    if (focus.isNotEmpty) {
+      for (var i = 0; i < steps.length && focusAt == null; i++) {
+        for (var j = 0; j < steps[i].length; j++) {
+          if (steps[i][j].keys.contains(focus)) {
+            focusAt = (i, j);
+            break;
+          }
+        }
+      }
+    }
+    final step = focusAt != null
+        ? focusAt.$1
+        : shownSteps.contains(_formStep)
+            ? _formStep
+            : (shownSteps.isEmpty ? 0 : shownSteps.first);
+    final sub = focusAt != null
+        ? focusAt.$2
+        : steps.isEmpty
+            ? 0
+            : _formSub.clamp(0, (steps[step].length - 1).clamp(0, 1 << 20));
 
     // Step layout fits the screen: step tabs and sub-step chips on top,
     // the section in the middle (scrolls on its own), and the Previous /
@@ -4260,7 +4283,13 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
               ),
         ],
       );
-      final nav = _buildSubStepNav(steps, shownSteps, step, sub);
+      final nav = focusAt != null
+          ? _buildSubStepNav([
+              [steps[step][sub]]
+            ], const [
+              0
+            ], 0, 0)
+          : _buildSubStepNav(steps, shownSteps, step, sub);
       final pad = isCompact ? 10.0 : AppSpacing.md;
 
       // Step tabs on top, then the section in a panel with folder tabs
@@ -4268,7 +4297,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       final Widget body = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (shownSteps.length > 1)
+          if (shownSteps.length > 1 && focusAt == null)
             Padding(
               padding: EdgeInsets.fromLTRB(
                 isCompact
@@ -4295,8 +4324,11 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                     Flexible(
                       child: steps[step].isEmpty
                           ? SingleChildScrollView(child: sectionArea)
-                          : _buildFolderTabPanel(
-                              steps[step], step, sub, sectionArea),
+                          : focusAt != null
+                              ? _buildFolderTabPanel(
+                                  [steps[step][sub]], step, 0, sectionArea)
+                              : _buildFolderTabPanel(
+                                  steps[step], step, sub, sectionArea),
                     ),
                     if (!isCompact)
                       Padding(

@@ -525,6 +525,8 @@ class DynamicMapPdf {
     required List<Map<String, dynamic>> rows,
     bool prependSerial = true,
     List<String>? columnOrder,
+    Map<String, String>? columnLabels,
+    String? pageLabel,
   }) {
     final doc = pw.Document();
 
@@ -590,7 +592,9 @@ class DynamicMapPdf {
                 ),
               ),
               pw.Text(
-                'Page ${context.pageNumber} of ${context.pagesCount}',
+                (pageLabel ?? 'Page {page} of {pages}')
+                    .replaceAll('{page}', '${context.pageNumber}')
+                    .replaceAll('{pages}', '${context.pagesCount}'),
                 style: const pw.TextStyle(
                   color: PdfColors.white,
                   fontSize: 9,
@@ -604,7 +608,8 @@ class DynamicMapPdf {
             context: context,
             headers: [
               if (effectivePrependSerial) 'Sr. No.',
-              ...effectiveKeys.map(pdfLabelForKey),
+              ...effectiveKeys
+                  .map((k) => columnLabels?[k] ?? pdfLabelForKey(k)),
             ],
             data: [
               for (var i = 0; i < rows.length; i++)

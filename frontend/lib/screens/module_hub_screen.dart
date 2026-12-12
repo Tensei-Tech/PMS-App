@@ -47,6 +47,12 @@ import '../widgets/add_warrant_case_dialog.dart';
 import '../modules/pending/providers/pending_provider.dart';
 import '../modules/pocso/providers/pocso_provider.dart';
 import '../modules/preventive/providers/preventive_provider.dart';
+import '../services/module_list_card_service.dart';
+import '../services/preventive_service.dart';
+import '../utils/preventive_row.dart';
+import '../utils/case_report_pdf_helper.dart';
+import 'preventive_summary_screen.dart';
+import '../widgets/config_row_card.dart';
 import '../modules/preventive/screens/preventive_form_screen.dart';
 import '../modules/preventive/screens/preventive_view_screen.dart';
 import '../modules/sam_warrant/providers/sam_warrant_provider.dart';
@@ -122,6 +128,25 @@ class ModuleHubScreen extends StatefulWidget {
 }
 
 class _ModuleHubScreenState extends State<ModuleHubScreen> {
+  String _preventiveStatusIds = '';
+
+  /// The open extra tab of the Preventive list (My Cases ...), from the backend; null = a standard tab.
+  String? _extraTabKey;
+  Set<String> _loadedRecordIds = {};
+  List<ModuleRecord> _loadedRecords = const [];
+
+  /// The Preventive cards show a status worked out by the backend from the accused.
+  void _syncPreventiveStatuses(List<ModuleRecord> records) {
+    final ids = records.map((r) => r.id).toList();
+    final key = ids.join(',');
+    if (key == _preventiveStatusIds) return;
+    _preventiveStatusIds = key;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await PreventiveService().loadStatuses(ids);
+      if (mounted) setState(() {});
+    });
+  }
+
   /// Edit shows on cases the signed-in officer created, and on every case of
   /// their station for its station head.
   bool _canChange(ModuleRecord record) =>
@@ -176,6 +201,21 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
     if (widget.moduleKey == 'detected' || widget.moduleKey == 'undetected') {
       _filter = 'All';
     }
+    // The Preventive texts and form key come from the database: draw again
+    // once they are here
+    PreventiveService().fetchConfig().then((_) {
+      if (mounted) setState(() {});
+    });
+    // The Preventive list's extra tabs (labels and cases) come from the backend
+    if (widget.moduleKey == 'preventive') {
+      PreventiveService().loadListTabs().then((_) {
+        if (mounted) setState(() {});
+      });
+    }
+    // A module with a list-card config in the database draws its rows from it
+    ModuleListCardService().load(widget.moduleKey).then((_) {
+      if (mounted) setState(() {});
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _readProvider(context).ensureInitialized(forceRefresh: true);
@@ -775,6 +815,26 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
       }
     }
 
+    // An extra tab of the Preventive list shows only the cases the backend put in it
+    // (the first tab, as the backend orders them, is open until another is chosen)
+    final prevTabs =
+        widget.moduleKey == 'preventive' ? PreventiveService().listTabs : null;
+    if (prevTabs != null && prevTabs.isNotEmpty && _extraTabKey == null) {
+      _extraTabKey = prevTabs.first.key;
+    }
+    final extraTab = prevTabs?.where((t) => t.key == _extraTabKey).firstOrNull;
+    final List<ModuleRecord> shown = extraTab == null
+        ? filtered
+        : filtered.where((r) => extraTab.ids.contains(r.id)).toList();
+    // Total / Pending / Disposal count the cases of the selected card
+    if (extraTab != null) {
+      final inTab =
+          allRecords.where((r) => extraTab.ids.contains(r.id)).toList();
+      totalCount = inTab.length;
+      disposalCount = inTab.where(isRecordDisposal).length;
+      pendingCount = totalCount - disposalCount;
+    }
+
     final bool isTheftOrFormIVStyle = widget.moduleKey == 'theft' ||
         widget.moduleLabel == 'Theft' ||
         widget.moduleKey == 'sand_theft' ||
@@ -789,7 +849,9 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
       selectedTab = FormIVStatusTab.total;
     }
 
-    List<ModuleRecord> displayRecords = List<ModuleRecord>.from(filtered);
+    _loadedRecords = allRecords;
+    _loadedRecordIds = {for (final r in allRecords) r.id};
+    List<ModuleRecord> displayRecords = List<ModuleRecord>.from(shown);
     if (isTheftOrFormIVStyle) {
       if (_selectedDateRange != null) {
         final start = DateTime(
@@ -834,6 +896,10 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
           ? displayRecords.where((r) => isAbscondedDisposal(r)).length
           : displayRecords.where(isRecordDisposal).length;
       pendingCount = totalCount - disposalCount;
+    }
+
+    if (widget.moduleKey == 'preventive') {
+      _syncPreventiveStatuses(displayRecords);
     }
 
     final bool showAddButton = !(widget.readOnly ||
@@ -916,7 +982,8 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
                                 ? SliverToBoxAdapter(
                                     child: _buildErrorCard(
                                       _watchProvider(context).errorMessage ??
-                                          'Failed to load records.',
+                                          _listText('load_failed',
+                                              'Failed to load records.'),
                                     ),
                                   )
                                 : SliverToBoxAdapter(
@@ -959,7 +1026,16 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
           ),
         ],
       ),
-      floatingActionButton: null,
+      floatingActionButton: showAddButton &&
+              widget.moduleKey == 'preventive' &&
+              PreventiveService().listTabs.isNotEmpty &&
+              _openTabAllowsAdd
+          ? ModuleHubScreenAppBar.buildAddCaseButton(
+              context: context,
+              label: PreventiveService().of('list', 'add_case'),
+              onPressed: () => _openNewEntryForm(context),
+            )
+          : null,
     );
   }
 
@@ -977,19 +1053,30 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
     final categoryName =
         (widget.subCategory != null && widget.subCategory!.isNotEmpty)
             ? TranslationHelper.translate(context, widget.subCategory!)
-            : transTitle;
+            : widget.moduleKey == 'preventive'
+                ? TranslationHelper.translate(
+                    context, PreventiveService().of('list', 'title'))
+                : transTitle;
     final caseWord = total == 1 ? 'case' : 'cases';
     final transCase = TranslationHelper.translate(context, caseWord);
-    final subtitle = isTheftOrFormIVStyle
-        ? '$categoryName · $total $transCase'
-        : (widget.moduleKey == 'sam_warrant'
-            ? TranslationHelper.translate(context, 'Summons & Warrant Report')
-            : '$total $transRecord $transReg');
+    final bool isPreventiveTabs = widget.moduleKey == 'preventive' &&
+        PreventiveService().listTabs.isNotEmpty;
+    // Preventive (with list tabs): no "N records registered" line
+    final subtitle = isPreventiveTabs
+        ? ''
+        : isTheftOrFormIVStyle
+            ? '$categoryName · $total $transCase'
+            : (widget.moduleKey == 'sam_warrant'
+                ? TranslationHelper.translate(
+                    context, 'Summons & Warrant Report')
+                : '$total $transRecord $transReg');
 
+    // Preventive (with list tabs) has its Add Case at the bottom right instead
     final bool showAddButton = !(widget.readOnly ||
         widget.moduleKey == 'detected' ||
         widget.moduleKey == 'undetected' ||
-        widget.moduleKey == 'disposal');
+        widget.moduleKey == 'disposal' ||
+        isPreventiveTabs);
 
     Widget? actionWidget;
     if (showAddButton) {
@@ -1003,12 +1090,76 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
       title: transTitle,
       subtitle: subtitle,
       actionWidget: actionWidget,
+      trailing: widget.moduleKey == 'preventive' &&
+              PreventiveService().summaryText('button').isNotEmpty
+          ? _buildPreventiveSummaryActions(context)
+          : null,
       backgroundColor: (widget.moduleKey == 'detected' ||
               widget.moduleKey == 'undetected' ||
               widget.moduleKey == 'disposal')
           ? AppColors.navyDark
           : null,
     );
+  }
+
+  /// Preventive header: Excel and Summary of all the module's cases (as on NAFIS).
+  Widget _buildPreventiveSummaryActions(BuildContext context) {
+    final service = PreventiveService();
+    Widget button(String label, Color color, VoidCallback onPressed) =>
+        ElevatedButton.icon(
+          onPressed: onPressed,
+          icon: const Icon(Icons.table_chart_rounded,
+              color: Colors.white, size: 16),
+          label: Text(
+            label,
+            style: GoogleFonts.poppins(
+              fontWeight: FontWeight.w600,
+              fontSize: 12.5,
+              color: Colors.white,
+            ),
+          ),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: color,
+            elevation: 0,
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          ),
+        );
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        button(service.summaryText('excel'), const Color(0xFF107C41), () async {
+          final messenger = ScaffoldMessenger.of(context);
+          final records = List<ModuleRecord>.from(_loadedRecords);
+          if (records.isNotEmpty) await exportPreventiveExcel(records);
+          messenger.showSnackBar(SnackBar(
+            content: Text(service
+                .summaryText(records.isEmpty ? 'excel_empty' : 'excel_done')),
+          ));
+        }),
+        const SizedBox(width: 8),
+        button(service.summaryText('button'), AppColors.navyMid, () {
+          Navigator.push(
+            context,
+            AppTheme.fadeSlideRoute(
+              page: PreventiveSummaryScreen(
+                  records: List<ModuleRecord>.from(_loadedRecords)),
+            ),
+          );
+        }),
+      ],
+    );
+  }
+
+  /// Whether the open view may add a case. The Preventive list asks the database
+  /// which of its tabs does.
+  bool get _openTabAllowsAdd {
+    if (widget.moduleKey != 'preventive') return true;
+    final tabs = PreventiveService().listTabs;
+    return tabs.isEmpty ||
+        PreventiveService().listTabAllowsAdd(_extraTabKey ?? tabs.first.key);
   }
 
   Widget _buildModuleTabs() {
@@ -1900,6 +2051,12 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
     );
   }
 
+  /// A list text: the Preventive one is in its database settings.
+  String _listText(String key, String common) =>
+      widget.moduleKey == 'preventive'
+          ? PreventiveService().of('list', key)
+          : common;
+
   Widget _buildStatsRow(int total, int disposal, int pending) {
     FormIVStatusTab selectedTab;
     if (_filter == CaseStatus.pending) {
@@ -1910,7 +2067,12 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
       selectedTab = FormIVStatusTab.total;
     }
 
-    return FormIVStatusTabBar(
+    final preventive =
+        widget.moduleKey == 'preventive' ? PreventiveService() : null;
+    final statusBar = FormIVStatusTabBar(
+      totalLabel: preventive?.of('list', 'total'),
+      pendingLabel: preventive?.of('list', 'pending'),
+      disposalLabel: preventive?.of('list', 'disposal'),
       selectedTab: selectedTab,
       totalCount: total,
       pendingCount: pending,
@@ -1930,6 +2092,126 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
           }
         });
       },
+    );
+
+    // Preventive: a second row of tabs under the status tabs (My Cases / All Cases /
+    // Other Preventive), defined by the backend with the cases each one holds
+    final tabs =
+        widget.moduleKey == 'preventive' ? PreventiveService().listTabs : null;
+    if (tabs == null || tabs.isEmpty) return statusBar;
+    // Icon names the database's list_tabs config may use
+    const icons = {
+      'person': Icons.person_outline_rounded,
+      'folder': Icons.folder_open_rounded,
+      'shield': Icons.shield_outlined,
+    };
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          child: LayoutBuilder(builder: (context, constraints) {
+            final compact = constraints.maxWidth < 650;
+            return Row(
+              children: [
+                for (int i = 0; i < tabs.length; i++) ...[
+                  if (i > 0) SizedBox(width: compact ? 8 : 14),
+                  Expanded(
+                    child: _preventiveTabCard(
+                      label: tabs[i].label,
+                      count:
+                          tabs[i].ids.where(_loadedRecordIds.contains).length,
+                      icon: icons[tabs[i].icon] ?? Icons.folder_open_rounded,
+                      active: _extraTabKey == tabs[i].key,
+                      compact: compact,
+                      onTap: () => setState(() => _extraTabKey = tabs[i].key),
+                    ),
+                  ),
+                ],
+              ],
+            );
+          }),
+        ),
+        statusBar,
+      ],
+    );
+  }
+
+  /// A card like the DAR screen's metric cards: icon, label and count.
+  Widget _preventiveTabCard({
+    required String label,
+    required int count,
+    required IconData icon,
+    required bool active,
+    required bool compact,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: EdgeInsets.symmetric(
+            horizontal: compact ? 8 : 16, vertical: compact ? 10 : 14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: active ? AppColors.navyMid : const Color(0xFFE2E8F0),
+            width: active ? 2 : 1,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: active
+                  ? AppColors.navyMid.withValues(alpha: 0.10)
+                  : Colors.black.withValues(alpha: 0.03),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: EdgeInsets.all(compact ? 6 : 10),
+              decoration: BoxDecoration(
+                color: AppColors.navyMid.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(compact ? 6 : 8),
+              ),
+              child:
+                  Icon(icon, color: AppColors.navyMid, size: compact ? 16 : 22),
+            ),
+            SizedBox(width: compact ? 6 : 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    TranslationHelper.translate(context, label),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.poppins(
+                      fontSize: compact ? 10.5 : 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.lightSubText,
+                    ),
+                  ),
+                  SizedBox(height: compact ? 1 : 2),
+                  Text(
+                    '$count',
+                    style: GoogleFonts.poppins(
+                      fontSize: compact ? 18 : 22,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.navyDark,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -2044,7 +2326,8 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
             ),
             const SizedBox(height: 14),
             Text(
-              TranslationHelper.translate(context, 'Unable to load records'),
+              TranslationHelper.translate(
+                  context, _listText('error_title', 'Unable to load records')),
               style: GoogleFonts.poppins(
                 fontSize: 16,
                 fontWeight: FontWeight.w600,
@@ -2069,7 +2352,8 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
               icon: const Icon(Icons.refresh_rounded,
                   size: 16, color: Colors.white),
               label: Text(
-                TranslationHelper.translate(context, 'Retry'),
+                TranslationHelper.translate(
+                    context, _listText('retry', 'Retry')),
                 style: GoogleFonts.poppins(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
@@ -2094,9 +2378,10 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
         _searchCtrl.text.trim().isNotEmpty ||
         _selectedDateRange != null;
     final bool showAddButton = !(widget.readOnly ||
-        widget.moduleKey == 'detected' ||
-        widget.moduleKey == 'undetected' ||
-        widget.moduleKey == 'disposal');
+            widget.moduleKey == 'detected' ||
+            widget.moduleKey == 'undetected' ||
+            widget.moduleKey == 'disposal') &&
+        _openTabAllowsAdd;
 
     return Center(
       child: Container(
@@ -2133,7 +2418,7 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
             ),
             const SizedBox(height: 12),
             Text(
-              '${TranslationHelper.translate(context, 'No')} ${TranslationHelper.translate(context, widget.moduleLabel)} ${TranslationHelper.translate(context, 'records yet')}',
+              '${TranslationHelper.translate(context, _listText('empty_no', 'No'))} ${TranslationHelper.translate(context, widget.moduleLabel)} ${TranslationHelper.translate(context, _listText('empty_records_yet', 'records yet'))}',
               textAlign: TextAlign.center,
               style: GoogleFonts.poppins(
                 fontSize: 15,
@@ -2143,11 +2428,13 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
             ),
             const SizedBox(height: 6),
             Text(
-              hasFilter
-                  ? TranslationHelper.translate(
-                      context, 'Try clearing filters to see more results.')
-                  : TranslationHelper.translate(
-                      context, 'No registered entries found in this category.'),
+              TranslationHelper.translate(
+                  context,
+                  hasFilter
+                      ? _listText('empty_filtered',
+                          'Try clearing filters to see more results.')
+                      : _listText('empty_none',
+                          'No registered entries found in this category.')),
               textAlign: TextAlign.center,
               style: GoogleFonts.poppins(
                 fontSize: 12,
@@ -2167,7 +2454,8 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
                 },
                 icon: const Icon(Icons.filter_alt_off_rounded, size: 16),
                 label: Text(
-                  TranslationHelper.translate(context, 'Clear Filters'),
+                  TranslationHelper.translate(
+                      context, _listText('clear_filters', 'Clear Filters')),
                   style: GoogleFonts.poppins(
                       fontSize: 12, fontWeight: FontWeight.w600),
                 ),
@@ -2185,7 +2473,7 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
                 icon: const Icon(Icons.add_rounded,
                     size: 16, color: Colors.white),
                 label: Text(
-                  '${TranslationHelper.translate(context, 'Register')} ${TranslationHelper.translate(context, widget.moduleLabel)}',
+                  '${TranslationHelper.translate(context, _listText('register', 'Register'))} ${TranslationHelper.translate(context, widget.moduleLabel)}',
                   style: GoogleFonts.poppins(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
@@ -2221,6 +2509,35 @@ class _ModuleHubScreenState extends State<ModuleHubScreen> {
         readOnly: widget.readOnly,
         onDelete: () => _confirmDelete(ctx, record),
         index: index,
+      );
+    }
+    final listCard = ModuleListCardService().configFor(widget.moduleKey);
+    if (listCard != null) {
+      return ConfigRowCard(
+        record: record,
+        index: index,
+        config: listCard,
+        onAction: {
+          'edit': () {
+            final page = moduleUsesCommonCrimeForm(record.moduleKey)
+                ? CommonFormScreen(
+                    moduleLabel: record.firestoreCategoryDisplayName,
+                    moduleKey: record.moduleKey,
+                    subCategory: record.subCategory,
+                    existingRecord: record,
+                  )
+                : ModuleFormScreen(
+                    moduleLabel: record.firestoreCategoryDisplayName,
+                    moduleKey: record.moduleKey,
+                    subCategory: record.subCategory,
+                    existingRecord: record,
+                  );
+            Navigator.push(ctx, AppTheme.fadeSlideRoute(page: page));
+          },
+          'view': () => openCaseDetail(ctx, record),
+          'pdf': () => ModulePdfHelper.generatePdf(record, ctx),
+          'delete': () => _confirmDelete(ctx, record),
+        },
       );
     }
     final isDetailFormHistory = record.subCategory == 'Crime Detail Form' ||
@@ -3668,8 +3985,9 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
     Color? valueColor,
     double? width,
   }) {
-    final shown =
-        (value.trim().isEmpty || value.trim() == '-') ? '—' : value.trim();
+    final shown = (value.trim().isEmpty || value.trim() == '-')
+        ? PreventiveService().text('empty_value')
+        : value.trim();
     final content = SizedBox(
       height: 38,
       child: Column(
@@ -3783,296 +4101,21 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final extra = Map<String, dynamic>.from(record.extraFields);
-    final prevMap = extra[kPreventiveFormExtraFieldsKey] is Map
-        ? Map<String, dynamic>.from(extra[kPreventiveFormExtraFieldsKey] as Map)
-        : extra;
+    // The values of the row (the Preventive summary shows the same ones)
+    final row = preventiveRowValues(record);
+    final crNo = row['cr_no']!;
+    final categoryLabel = row['category']!;
+    final sectionAct = row['section_act']!;
+    final accusedName = row['accused_name']!;
+    final arrestDate = row['arrest_date']!;
+    final prevSecAct = row['preventive_section_act']!;
+    final prevNo = row['preventive_no']!;
+    final ioName = row['io_name']!;
 
-    final caseRef = prevMap['caseRef'] is Map
-        ? Map<String, dynamic>.from(prevMap['caseRef'] as Map)
-        : <String, dynamic>{};
-    final sections = prevMap['sections'] is Map
-        ? Map<String, dynamic>.from(prevMap['sections'] as Map)
-        : <String, dynamic>{};
-    final accusedList = prevMap['accusedList'] is List
-        ? (prevMap['accusedList'] as List)
-        : <dynamic>[];
-    final istegasha = prevMap['istegasha'] is Map
-        ? Map<String, dynamic>.from(prevMap['istegasha'] as Map)
-        : <String, dynamic>{};
-
-    // 1. SR. CR. No.
-    String crNo =
-        (caseRef['crimeNo'] ?? prevMap['crimeNo'] ?? record.caseNumber)
-            .toString()
-            .trim();
-    if (crNo.isEmpty) crNo = record.id;
-
-    // 2. Crime Category
-    String categoryLabel = (caseRef['crimeCategory'] ??
-            caseRef['category'] ??
-            prevMap['crimeCategory'] ??
-            prevMap['category'] ??
-            record.subCategory ??
-            record.extraFields['crimeCategory'] ??
-            record.extraFields['category'] ??
-            '')
-        .toString()
-        .trim();
-    if (categoryLabel.isEmpty || categoryLabel.toLowerCase() == 'preventive') {
-      if (record.subCategory != null &&
-          record.subCategory!.trim().isNotEmpty &&
-          record.subCategory!.trim().toLowerCase() != 'preventive') {
-        categoryLabel = record.subCategory!.trim();
-      } else if (record.firestoreCategoryDisplayName.isNotEmpty &&
-          record.firestoreCategoryDisplayName.toLowerCase() != 'preventive') {
-        categoryLabel = record.firestoreCategoryDisplayName;
-      } else {
-        final fallback = (record.extraFields['crimeCategory'] ??
-                record.extraFields['category'] ??
-                '')
-            .toString()
-            .trim();
-        if (fallback.isNotEmpty && fallback.toLowerCase() != 'preventive') {
-          categoryLabel = fallback;
-        } else {
-          categoryLabel = '';
-        }
-      }
-    }
-
-    // 3. Sec. Act
-    String sectionAct = '';
-    final secList = sections['selectedSections'] is List
-        ? (sections['selectedSections'] as List).join(', ')
-        : (sections['selectedSections']?.toString() ?? '');
-    final act = (sections['act'] ?? prevMap['act'] ?? '').toString().trim();
-    if (secList.isNotEmpty && act.isNotEmpty) {
-      sectionAct = '$secList $act';
-    } else if (secList.isNotEmpty) {
-      sectionAct = secList;
-    } else if (act.isNotEmpty) {
-      sectionAct = act;
-    } else if (record.description.trim().isNotEmpty) {
-      sectionAct = record.description.trim();
-    } else if (sections['ipcSections'] != null &&
-        sections['ipcSections'].toString().trim().isNotEmpty) {
-      sectionAct = '$secList $act';
-    } else if (sections['otherSections'] != null &&
-        sections['otherSections'].toString().trim().isNotEmpty) {
-      sectionAct = sections['otherSections'].toString().trim();
-    } else if (prevMap['otherSections'] != null &&
-        prevMap['otherSections'].toString().trim().isNotEmpty) {
-      sectionAct = prevMap['otherSections'].toString().trim();
-    } else {
-      sectionAct = '—';
-    }
-    if (sectionAct.isEmpty || sectionAct == '—') {
-      final charges = extra['charges'] ?? prevMap['charges'];
-      if (charges is List && charges.isNotEmpty) {
-        final secParts = <String>[];
-        for (final item in charges) {
-          if (item is Map) {
-            final a = (item['act'] ?? '').toString().trim();
-            final s = (item['section'] ??
-                    item['section_number'] ??
-                    item['sections'] ??
-                    '')
-                .toString()
-                .trim();
-            if (s.isNotEmpty && a.isNotEmpty) {
-              secParts.add('$s $a');
-            } else if (s.isNotEmpty) {
-              secParts.add(s);
-            }
-          } else if (item is String && item.trim().isNotEmpty) {
-            secParts.add(item.trim());
-          }
-        }
-        if (secParts.isNotEmpty) sectionAct = secParts.join(', ');
-      } else if (charges is Map && charges.isNotEmpty) {
-        final secParts = <String>[];
-        for (final val in charges.values) {
-          if (val is Map) {
-            final a = (val['act'] ?? '').toString().trim();
-            final s = val['sections'];
-            if (s is List && s.isNotEmpty) {
-              secParts.add('$a ${s.join(', ')}');
-            } else if (s != null && s.toString().trim().isNotEmpty) {
-              secParts.add('$a $s');
-            }
-          }
-        }
-        if (secParts.isNotEmpty) sectionAct = secParts.join(', ');
-      }
-    }
-    if (sectionAct.isEmpty || sectionAct == '—') {
-      final rawActsSec = extra['acts_sections'] ??
-          (extra['commonForm'] is Map
-              ? (extra['commonForm'] as Map)['acts_sections']
-              : null);
-      if (rawActsSec is List && rawActsSec.isNotEmpty) {
-        final parts = <String>[];
-        for (final item in rawActsSec) {
-          if (item is Map) {
-            final a = (item['act'] ?? '').toString().trim();
-            final s = (item['section'] ??
-                    item['section_number'] ??
-                    item['sections'] ??
-                    '')
-                .toString()
-                .trim();
-            if (s.isNotEmpty && a.isNotEmpty) {
-              parts.add('$s $a');
-            } else if (s.isNotEmpty) {
-              parts.add(s);
-            } else if (a.isNotEmpty) {
-              parts.add(a);
-            }
-          } else if (item is String && item.trim().isNotEmpty) {
-            parts.add(item.trim());
-          }
-        }
-        if (parts.isNotEmpty) sectionAct = parts.join(', ');
-      }
-    }
-
-    // 4. Accused Name
-    String accusedName = record.accused.trim();
-    if (accusedName.isEmpty) {
-      final rawAccused = prevMap['accusedNames'] ?? prevMap['accused'];
-      if (rawAccused != null && rawAccused.toString().trim().isNotEmpty) {
-        accusedName = rawAccused.toString().trim();
-      } else if (accusedList.isNotEmpty) {
-        final names = accusedList
-            .map((a) => a is Map ? (a['name']?.toString() ?? '') : a.toString())
-            .where((n) => n.trim().isNotEmpty)
-            .toList();
-        if (names.isNotEmpty) {
-          accusedName = names.join(', ');
-        }
-      }
-    }
-    if (accusedName.isEmpty) accusedName = '—';
-
-    // 5. Arrest Date
-    String arrestDate = '';
-    final regDate = caseRef['regDate'] ?? prevMap['regDate'];
-    if (regDate != null && regDate.toString().trim().isNotEmpty) {
-      arrestDate = regDate.toString().trim();
-    } else if (accusedList.isNotEmpty &&
-        accusedList.first is Map &&
-        accusedList.first['arrestDate'] != null &&
-        accusedList.first['arrestDate'].toString().trim().isNotEmpty) {
-      arrestDate = accusedList.first['arrestDate'].toString().trim();
-    } else if (extra['arrest_datetime'] != null &&
-        extra['arrest_datetime'].toString().trim().isNotEmpty) {
-      arrestDate = extra['arrest_datetime'].toString().trim();
-    } else if (extra['arrest_date'] != null &&
-        extra['arrest_date'].toString().trim().isNotEmpty) {
-      arrestDate = extra['arrest_date'].toString().trim();
-    } else {
-      arrestDate = DateFormat('dd/MM/yyyy').format(record.incidentDate);
-    }
-
-    // 6. Preventive Sec. Act
-    String prevSecAct = '';
-    dynamic prevAct = istegasha['preventiveSectionAct'] ??
-        prevMap['preventiveSectionAct'] ??
-        extra['preventiveSectionAct'] ??
-        extra['preventiveSecAct'] ??
-        extra['preventive_action_type'] ??
-        extra['preventiveActionType'] ??
-        istegasha['act'] ??
-        prevMap['preventiveAct'] ??
-        prevMap['preventiveSecAct'] ??
-        prevMap['act'];
-
-    if ((prevAct == null || prevAct.toString().trim().isEmpty) &&
-        extra['preventive_actions'] is List &&
-        (extra['preventive_actions'] as List).isNotEmpty) {
-      final firstPa = (extra['preventive_actions'] as List).first;
-      if (firstPa is Map) {
-        prevAct = firstPa['action'] ?? firstPa['action_type'];
-      }
-    }
-    if ((prevAct == null || prevAct.toString().trim().isEmpty) &&
-        extra['preventive_action_items'] is List &&
-        (extra['preventive_action_items'] as List).isNotEmpty) {
-      final firstPa = (extra['preventive_action_items'] as List).first;
-      if (firstPa is Map) {
-        prevAct = firstPa['action_type'] ?? firstPa['action'];
-      }
-    }
-
-    if (prevAct != null && prevAct.toString().trim().isNotEmpty) {
-      prevSecAct = prevAct.toString().trim();
-    } else {
-      prevSecAct = '—';
-    }
-
-    // 7. Preventive No.
-    String prevNo = (istegasha['preventiveNo'] ??
-            prevMap['preventiveNo'] ??
-            extra['preventiveNo'] ??
-            extra['preventive_no'] ??
-            extra['preventive_outward_no'] ??
-            '')
-        .toString()
-        .trim();
-
-    if (prevNo.isEmpty &&
-        extra['preventive_actions'] is List &&
-        (extra['preventive_actions'] as List).isNotEmpty) {
-      final firstPa = (extra['preventive_actions'] as List).first;
-      if (firstPa is Map) {
-        prevNo = (firstPa['preventiveNumber'] ??
-                firstPa['preventive_number'] ??
-                firstPa['outwardNumber'] ??
-                firstPa['outward_number'] ??
-                '')
-            .toString()
-            .trim();
-      }
-    }
-    if (prevNo.isEmpty &&
-        extra['preventive_action_items'] is List &&
-        (extra['preventive_action_items'] as List).isNotEmpty) {
-      final firstPa = (extra['preventive_action_items'] as List).first;
-      if (firstPa is Map) {
-        prevNo = (firstPa['preventive_number'] ??
-                firstPa['preventiveNumber'] ??
-                firstPa['outward_number'] ??
-                firstPa['outwardNumber'] ??
-                '')
-            .toString()
-            .trim();
-      }
-    }
-    if (prevNo.isEmpty) prevNo = '—';
-
-    // 8. IO Name
-    String ioName = (istegasha['ioName'] ??
-            prevMap['ioName'] ??
-            extra['io_name'] ??
-            extra['investigating_officer'] ??
-            prevMap['assignedOfficer'] ??
-            record.assignedOfficer)
-        .toString()
-        .trim();
-    if (ioName.isEmpty) ioName = '—';
-
-    // Status Color (Disposal = Green, Pending/Other = Amber)
-    final isDisposal = record.status.toLowerCase() == 'disposal' ||
-        record.status.toLowerCase() == 'closed' ||
-        record.status.toLowerCase() == 'resolved' ||
-        record.status.toLowerCase().contains('completed');
-    final Color statusColor =
-        isDisposal ? const Color(0xFF16A34A) : const Color(0xFFD97706);
-    final Color statusBg =
-        isDisposal ? const Color(0xFFF0FDF4) : const Color(0xFFFFFBEB);
-    final Color statusBorder =
-        isDisposal ? const Color(0xFFBBF7D0) : const Color(0xFFFDE68A);
+    // Status colors: the app's theme color, like the other cards
+    const Color statusColor = AppColors.navyMid;
+    final Color statusBg = AppColors.navyMid.withValues(alpha: 0.06);
+    final Color statusBorder = AppColors.navyMid.withValues(alpha: 0.25);
 
     Widget buildRowContent(bool isExpandedMode) {
       final divMargin = isExpandedMode ? 8.0 : 4.0;
@@ -4091,7 +4134,7 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
               ),
               alignment: Alignment.center,
               child: Text(
-                'Sr. $index',
+                PreventiveService().of('card', 'sr', {'n': '$index'}),
                 style: GoogleFonts.poppins(
                   fontWeight: FontWeight.w700,
                   fontSize: 12,
@@ -4118,7 +4161,8 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Text(
-                  TranslationHelper.translate(context, 'CR No.'),
+                  TranslationHelper.translate(
+                      context, PreventiveService().of('card', 'cr_no')),
                   style: GoogleFonts.poppins(
                     fontSize: 9,
                     fontWeight: FontWeight.w600,
@@ -4163,7 +4207,8 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Text(
-                    TranslationHelper.translate(context, 'Category'),
+                    TranslationHelper.translate(
+                        context, PreventiveService().of('card', 'category')),
                     style: GoogleFonts.poppins(
                       fontSize: 9,
                       fontWeight: FontWeight.w600,
@@ -4199,7 +4244,7 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
                   flex: 3,
                   child: _buildFieldColumn(
                     context: context,
-                    label: 'Section & Act',
+                    label: PreventiveService().of('card', 'section_act'),
                     value: sectionAct,
                     icon: Icons.gavel_rounded,
                   ),
@@ -4207,7 +4252,7 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
               : _buildFieldColumn(
                   context: context,
                   width: 105,
-                  label: 'Section & Act',
+                  label: PreventiveService().of('card', 'section_act'),
                   value: sectionAct,
                   icon: Icons.gavel_rounded,
                 ),
@@ -4220,7 +4265,7 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
                   flex: 4,
                   child: _buildFieldColumn(
                     context: context,
-                    label: 'Accused Name',
+                    label: PreventiveService().of('card', 'accused_name'),
                     value: accusedName,
                     icon: Icons.person_outline_rounded,
                   ),
@@ -4228,7 +4273,7 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
               : _buildFieldColumn(
                   context: context,
                   width: 130,
-                  label: 'Accused Name',
+                  label: PreventiveService().of('card', 'accused_name'),
                   value: accusedName,
                   icon: Icons.person_outline_rounded,
                 ),
@@ -4241,7 +4286,7 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
                   flex: 3,
                   child: _buildFieldColumn(
                     context: context,
-                    label: 'Arrest Date',
+                    label: PreventiveService().of('card', 'arrest_date'),
                     value: arrestDate,
                     icon: Icons.calendar_today_outlined,
                   ),
@@ -4249,7 +4294,7 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
               : _buildFieldColumn(
                   context: context,
                   width: 95,
-                  label: 'Arrest Date',
+                  label: PreventiveService().of('card', 'arrest_date'),
                   value: arrestDate,
                   icon: Icons.calendar_today_outlined,
                 ),
@@ -4262,7 +4307,8 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
                   flex: 4,
                   child: _buildFieldColumn(
                     context: context,
-                    label: 'Preventive Section Act',
+                    label: PreventiveService()
+                        .of('card', 'preventive_section_act'),
                     value: prevSecAct,
                     icon: Icons.shield_outlined,
                     iconColor: AppColors.navyMid,
@@ -4272,7 +4318,8 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
               : _buildFieldColumn(
                   context: context,
                   width: 135,
-                  label: 'Preventive Section Act',
+                  label:
+                      PreventiveService().of('card', 'preventive_section_act'),
                   value: prevSecAct,
                   icon: Icons.shield_outlined,
                   iconColor: AppColors.navyMid,
@@ -4287,7 +4334,7 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
                   flex: 3,
                   child: _buildFieldColumn(
                     context: context,
-                    label: 'Preventive No.',
+                    label: PreventiveService().of('card', 'preventive_no'),
                     value: prevNo,
                     icon: Icons.tag_rounded,
                   ),
@@ -4295,76 +4342,113 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
               : _buildFieldColumn(
                   context: context,
                   width: 95,
-                  label: 'Preventive No.',
+                  label: PreventiveService().of('card', 'preventive_no'),
                   value: prevNo,
                   icon: Icons.tag_rounded,
                 ),
 
           _buildDivider(margin: divMargin),
 
-          // 8. Investigating Officer
-          isExpandedMode
-              ? Expanded(
-                  flex: 4,
-                  child: _buildFieldColumn(
+          // 8. Investigating Officer (left out when the database lists it
+          // under list_hidden_columns in the Preventive configuration)
+          if (!PreventiveService()
+              .listHiddenColumns
+              .contains('investigating_officer')) ...[
+            isExpandedMode
+                ? Expanded(
+                    flex: 4,
+                    child: _buildFieldColumn(
+                      context: context,
+                      label: PreventiveService().of('card', 'io_name'),
+                      value: ioName,
+                      icon: Icons.badge_outlined,
+                    ),
+                  )
+                : _buildFieldColumn(
                     context: context,
-                    label: 'Investigating Officer',
+                    width: 135,
+                    label: PreventiveService().of('card', 'io_name'),
                     value: ioName,
                     icon: Icons.badge_outlined,
                   ),
-                )
-              : _buildFieldColumn(
-                  context: context,
-                  width: 135,
-                  label: 'Investigating Officer',
-                  value: ioName,
-                  icon: Icons.badge_outlined,
-                ),
-
-          _buildDivider(margin: divMargin),
+            _buildDivider(margin: divMargin),
+          ],
 
           // 9. Status Badge (Disposal / Pending in last before actions)
-          Container(
-            height: 34,
-            width: isExpandedMode ? 140 : 120,
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: statusBg,
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: statusBorder),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Container(
-                  width: 6,
-                  height: 6,
-                  decoration: BoxDecoration(
-                    color: statusColor,
-                    shape: BoxShape.circle,
+          // The status chip; its top right corner shows how many accused still have
+          // no preventive action (the backend gives the number)
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Container(
+                height: 34,
+                width: isExpandedMode ? 140 : 120,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: statusBg,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: statusBorder),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: const BoxDecoration(
+                        color: statusColor,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        TranslationHelper.translate(
+                          context,
+                          PreventiveService().statusLabel(record.id) ??
+                              record.status,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.poppins(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: statusColor,
+                          height: 1.0,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (PreventiveService().statusBadge(record.id) != null)
+                Positioned(
+                  top: -7,
+                  right: -7,
+                  child: Container(
+                    constraints:
+                        const BoxConstraints(minWidth: 18, minHeight: 18),
+                    padding: const EdgeInsets.symmetric(horizontal: 5),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: AppColors.dangerRed,
+                      borderRadius: BorderRadius.circular(9),
+                      border: Border.all(color: Colors.white, width: 1.5),
+                    ),
+                    child: Text(
+                      '${PreventiveService().statusBadge(record.id)}',
+                      style: GoogleFonts.poppins(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                        height: 1.1,
+                      ),
+                    ),
                   ),
                 ),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    TranslationHelper.translate(
-                      context,
-                      record.status,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.poppins(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: statusColor,
-                      height: 1.0,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+            ],
           ),
 
           _buildDivider(margin: divMargin),
@@ -4373,6 +4457,34 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
+              // Remind the Investigating Officer (the label comes from the database)
+              if (!readOnly &&
+                  PreventiveService().text('remind').isNotEmpty) ...[
+                _buildCompactActionButton(
+                  context: context,
+                  icon: Icons.notifications_active_outlined,
+                  label: PreventiveService().text('remind'),
+                  onTap: () async {
+                    final res =
+                        await PreventiveService().sendReminder(record.id);
+                    if (!context.mounted) return;
+                    final data = res.data is Map ? res.data as Map : const {};
+                    final message = res.isSuccess
+                        ? data['message']?.toString() ?? ''
+                        : (data['error']?.toString() ?? res.errorMessage ?? '');
+                    if (message.isEmpty) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(message, style: GoogleFonts.poppins()),
+                        backgroundColor: res.isSuccess
+                            ? AppColors.successGreen
+                            : AppColors.dangerRed,
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(width: 6),
+              ],
               if (!readOnly &&
                   PoliceRbacHelper.canEditRecord(
                     record,
@@ -4381,7 +4493,7 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
                 _buildCompactActionButton(
                   context: context,
                   icon: Icons.edit_outlined,
-                  label: 'Edit',
+                  label: PreventiveService().of('card', 'edit'),
                   onTap: () {
                     final isStandalone = record.moduleKey == 'preventive' ||
                         record.extraFields[kPreventiveFormExtraFieldsKey] !=
@@ -4404,6 +4516,9 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
                               moduleKey: record.moduleKey,
                               subCategory: record.subCategory,
                               existingRecord: record,
+                              // Edit opens only the Preventive Action section
+                              focusSection:
+                                  PreventiveService().editFocusSection,
                             )
                           : ModuleFormScreen(
                               moduleLabel: record.firestoreCategoryDisplayName,
@@ -4421,7 +4536,7 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
               _buildCompactActionButton(
                 context: context,
                 icon: Icons.visibility_outlined,
-                label: 'View',
+                label: PreventiveService().of('card', 'view'),
                 onTap: () {
                   final isStandalone = record.moduleKey == 'preventive' ||
                       record.extraFields[kPreventiveFormExtraFieldsKey] != null;
@@ -4444,9 +4559,16 @@ class _PreventiveModuleCaseCard extends StatelessWidget {
               _buildCompactActionButton(
                 context: context,
                 icon: Icons.picture_as_pdf_outlined,
-                label: 'PDF',
+                label: PreventiveService().of('card', 'pdf'),
                 onTap: () {
-                  ModulePdfHelper.generatePdf(record, context);
+                  // The short report of a Preventive case (its fields: database)
+                  CaseReportPdfHelper.download(context, record,
+                      report: 'preventive',
+                      generating:
+                          PreventiveService().of('card', 'pdf_generating'),
+                      failed: PreventiveService().of('card', 'pdf_failed'),
+                      title: PreventiveService()
+                          .text('pdf_title', {'crime_no': record.caseNumber}));
                 },
               ),
             ],

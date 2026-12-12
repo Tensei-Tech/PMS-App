@@ -10,6 +10,8 @@ from apps.crimetab.models.common_form import ArrestReleaseStatus, CaseForensics,
 class FetchingRulesTests(TestCase):
 
     def setUp(self):
+        from apps.crimetab.tests.tadipar_settings import seed_tadipar_settings
+        seed_tadipar_settings()
         self.ctx = TenantContext('maharashtra')
         self.ctx.__enter__()
 

@@ -469,7 +469,9 @@ class CaseService {
 
   /// The case as a server-made PDF in the RTI report style:
   /// GET /api/cases/{id}/report-pdf/
-  Future<Uint8List?> fetchCaseReportPdfBytes(String caseId) async {
+  /// [report] picks another report of the case (e.g. 'preventive').
+  Future<Uint8List?> fetchCaseReportPdfBytes(String caseId,
+      {String? report}) async {
     if (caseId.trim().isEmpty) return null;
     try {
       final token = await _api.getAuthToken();
@@ -477,7 +479,8 @@ class CaseService {
       if (token != null && token.isNotEmpty) {
         headers['Authorization'] = 'Bearer $token';
       }
-      final uri = Uri.parse('${ApiConfig.cases}$caseId/report-pdf/');
+      final uri = Uri.parse('${ApiConfig.cases}$caseId/report-pdf/'
+          '${report == null ? '' : '?report=$report'}');
       final response =
           await ApiService.activeHttpClient.get(uri, headers: headers);
       if (response.statusCode == 200) {

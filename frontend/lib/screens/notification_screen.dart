@@ -24,6 +24,18 @@ class NotificationScreen extends StatefulWidget {
 }
 
 class _NotificationScreenState extends State<NotificationScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // Fresh reminders whenever the screen opens
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final provider = context.read<NotificationProvider>();
+      provider.loadRtiReminders();
+      provider.loadPreventiveReminders();
+    });
+  }
+
   Stream<List<Map<String, dynamic>>>? _remindersStream;
   String? _lastStreamKey;
   bool _openingCase = false;
@@ -104,7 +116,8 @@ class _NotificationScreenState extends State<NotificationScreen> {
     final firestore = FirestoreService();
     final reminderCount = provider.caseReminders.length +
         provider.rtiReminders.length +
-        provider.detentionReminders.length;
+        provider.detentionReminders.length +
+        provider.preventiveReminders.length;
 
     return DefaultTabController(
       length: 2,
@@ -308,6 +321,11 @@ class _NotificationScreenState extends State<NotificationScreen> {
                             _buildReminderSection(
                               provider.rtiReminders,
                               provider.rtiReminderLabel,
+                            ),
+                          if (provider.preventiveReminders.isNotEmpty)
+                            _buildReminderSection(
+                              provider.preventiveReminders,
+                              provider.preventiveReminderLabel,
                             ),
                           if (provider.detentionReminders.isNotEmpty)
                             _buildDetentionReminders(provider),

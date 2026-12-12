@@ -7,13 +7,15 @@ import 'package:provider/provider.dart';
 
 import '../../../modules/core/models/base_record.dart';
 import '../../../providers/auth_provider.dart';
+import '../../../services/preventive_service.dart';
 import '../../../theme/app_theme.dart';
 import '../../../widgets/custom_pdf_preview_dialog.dart';
 import '../providers/preventive_provider.dart';
 import '../utils/preventive_form_pdf.dart';
 import '../widgets/preventive_form.dart';
 
-const String kPreventiveFormExtraFieldsKey = 'preventiveForm';
+/// The key the form document is saved under, from the database (module_settings preventive / config).
+String get kPreventiveFormExtraFieldsKey => PreventiveService().formKey;
 
 class PreventiveFormScreen extends StatefulWidget {
   final dynamic categoryId;
@@ -40,11 +42,19 @@ class _PreventiveFormScreenState extends State<PreventiveFormScreen> {
       GlobalKey<PreventiveFormState>();
   bool _isSaving = false;
 
+  // Every text and default comes from the database (module_settings preventive / config)
+  String _tx(String key, [Map<String, String>? args]) =>
+      PreventiveService().text(key, args);
+
   bool get _isEdit => widget.existingRecord != null;
 
   @override
   void initState() {
     super.initState();
+    // The texts come with the configuration: draw again once it is here
+    PreventiveService().fetchConfig().then((_) {
+      if (mounted) setState(() {});
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final auth = context.read<AuthProvider>();
@@ -84,8 +94,8 @@ class _PreventiveFormScreenState extends State<PreventiveFormScreen> {
 
     final crimeNo = doc['crimeNo']?.toString().trim() ?? '';
     final title = crimeNo.isNotEmpty
-        ? 'Preventive Report - $crimeNo'
-        : 'Preventive Action Report';
+        ? _tx('pdf_title', {'crime_no': crimeNo})
+        : _tx('pdf_subtitle');
 
     try {
       await CustomPdfPreviewDialog.show(
@@ -103,8 +113,8 @@ class _PreventiveFormScreenState extends State<PreventiveFormScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Failed to open PDF preview: $e'),
-          backgroundColor: Colors.red,
+          content: Text(_tx('pdf_preview_failed', {'error': '$e'})),
+          backgroundColor: AppColors.dangerRed,
         ),
       );
     }
@@ -124,10 +134,10 @@ class _PreventiveFormScreenState extends State<PreventiveFormScreen> {
 
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Downloading Preventive Report PDF...'),
-          duration: Duration(seconds: 2),
-          backgroundColor: Color(0xFF0EA5E9),
+        SnackBar(
+          content: Text(_tx('pdf_downloading')),
+          duration: const Duration(seconds: 2),
+          backgroundColor: AppColors.navyMid,
         ),
       );
     }
@@ -142,8 +152,8 @@ class _PreventiveFormScreenState extends State<PreventiveFormScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Failed to generate PDF: $e'),
-          backgroundColor: Colors.red,
+          content: Text(_tx('pdf_failed', {'error': '$e'})),
+          backgroundColor: AppColors.dangerRed,
         ),
       );
     }
@@ -160,10 +170,9 @@ class _PreventiveFormScreenState extends State<PreventiveFormScreen> {
 
     if (crimeNo.isEmpty && preventiveNo.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-              'Please enter Crime No. / FIR No. / NC No. or Preventive No.'),
-          backgroundColor: Colors.red,
+        SnackBar(
+          content: Text(_tx('need_crime_or_prev_no')),
+          backgroundColor: AppColors.dangerRed,
         ),
       );
       return;
@@ -186,11 +195,9 @@ class _PreventiveFormScreenState extends State<PreventiveFormScreen> {
 
     if (stationName.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'No valid police station assigned to the current user or session. Please select or switch to a police station before saving.',
-          ),
-          backgroundColor: Colors.red,
+        SnackBar(
+          content: Text(_tx('no_station')),
+          backgroundColor: AppColors.dangerRed,
         ),
       );
       return;
@@ -212,10 +219,14 @@ class _PreventiveFormScreenState extends State<PreventiveFormScreen> {
 
     final accusedNames = (docMap['accusedNames']?.toString() ?? '').trim();
     final title = accusedNames.isNotEmpty
-        ? '$accusedNames ${crimeNo.isNotEmpty ? '(Crime: $crimeNo)' : ''}'
+        ? (crimeNo.isNotEmpty
+            ? _tx('record_title_with_crime',
+                {'accused': accusedNames, 'crime_no': crimeNo})
+            : accusedNames)
         : (crimeNo.isNotEmpty
-            ? 'Crime #$crimeNo (Prev No: $preventiveNo)'
-            : 'Preventive Action #$preventiveNo');
+            ? _tx('record_title_crime',
+                {'crime_no': crimeNo, 'prev_no': preventiveNo})
+            : _tx('record_title_prev', {'prev_no': preventiveNo}));
 
     DateTime incidentDate = DateTime.now();
     final regDateStr = docMap['caseRef']?['regDate']?.toString().trim() ?? '';
@@ -237,11 +248,15 @@ class _PreventiveFormScreenState extends State<PreventiveFormScreen> {
       id: _isEdit
           ? widget.existingRecord!.id
           : '${DateTime.now().millisecondsSinceEpoch}',
-      moduleKey: 'preventive',
+      moduleKey: provider.moduleKey,
       title: title,
       caseNumber: crimeNo.isNotEmpty ? crimeNo : preventiveNo,
-      description:
-          'Preventive / Istegasha: ${docMap['preventiveNo'] ?? '—'} | Category: ${docMap['caseRef']?['crimeCategory'] ?? '—'} | Action: ${docMap['actionStatus'] ?? '—'}',
+      description: _tx('record_description', {
+        'prev_no': docMap['preventiveNo']?.toString() ?? _tx('empty_value'),
+        'category': docMap['caseRef']?['crimeCategory']?.toString() ??
+            _tx('empty_value'),
+        'action': docMap['actionStatus']?.toString() ?? _tx('empty_value'),
+      }),
       complainant:
           (docMap['caseRef']?['crimeCategory']?.toString().isNotEmpty ?? false)
               ? docMap['caseRef']!['crimeCategory']!.toString()
@@ -250,8 +265,12 @@ class _PreventiveFormScreenState extends State<PreventiveFormScreen> {
       location: docMap['assignedOfficer']?.toString() ?? '',
       incidentDate:
           _isEdit ? widget.existingRecord!.incidentDate : incidentDate,
-      priority: docMap['priority']?.toString() ?? 'Standard',
-      status: docMap['status']?.toString() ?? 'Under Investigation',
+      priority: docMap['priority']?.toString() ??
+          PreventiveService().defaults['record_priority']?.toString() ??
+          '',
+      status: docMap['status']?.toString() ??
+          PreventiveService().defaults['record_status']?.toString() ??
+          '',
       assignedOfficer:
           docMap['assignedOfficer']?.toString() ?? auth.displayName,
       subCategory: widget.subCategory,
@@ -276,9 +295,7 @@ class _PreventiveFormScreenState extends State<PreventiveFormScreen> {
 
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(
-          _isEdit
-              ? 'Preventive record updated successfully!'
-              : 'Preventive record registered successfully!',
+          _isEdit ? _tx('saved_edit') : _tx('saved_new'),
           style: GoogleFonts.poppins(),
         ),
         backgroundColor: AppColors.successGreen,
@@ -288,9 +305,9 @@ class _PreventiveFormScreenState extends State<PreventiveFormScreen> {
       if (!mounted) return;
       setState(() => _isSaving = false);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content:
-            Text('Failed to save record: $e', style: GoogleFonts.poppins()),
-        backgroundColor: Colors.red,
+        content: Text(_tx('save_failed', {'error': '$e'}),
+            style: GoogleFonts.poppins()),
+        backgroundColor: AppColors.dangerRed,
       ));
     }
   }
@@ -312,10 +329,10 @@ class _PreventiveFormScreenState extends State<PreventiveFormScreen> {
           children: [
             Text(
               widget.readOnly
-                  ? 'View Preventive Entry'
+                  ? _tx('screen_title_view')
                   : (_isEdit
-                      ? 'Edit Preventive Entry'
-                      : 'New Preventive Entry'),
+                      ? _tx('screen_title_edit')
+                      : _tx('screen_title_new')),
               style: GoogleFonts.poppins(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
@@ -323,7 +340,7 @@ class _PreventiveFormScreenState extends State<PreventiveFormScreen> {
               ),
             ),
             Text(
-              'Preventative Action · Istegasha Record (प्रतिबंधक कारवाई / इस्तेगाशा नोंद)',
+              _tx('screen_subtitle'),
               style: GoogleFonts.poppins(
                 fontSize: 11,
                 fontWeight: FontWeight.w500,
@@ -332,6 +349,59 @@ class _PreventiveFormScreenState extends State<PreventiveFormScreen> {
             ),
           ],
         ),
+        actions: [
+          if (!widget.readOnly) ...[
+            IconButton(
+              tooltip: _tx('clear'),
+              icon: const Icon(Icons.refresh_rounded,
+                  color: AppColors.navyMid, size: 20),
+              onPressed: () => _formKey.currentState?.clearForm(),
+            ),
+            IconButton(
+              tooltip: _tx('save_draft'),
+              icon: const Icon(Icons.save_as_rounded,
+                  color: AppColors.navyMid, size: 20),
+              onPressed: () => _formKey.currentState?.saveDraft(),
+            ),
+          ],
+          IconButton(
+            tooltip: _tx('pdf_preview'),
+            icon: const Icon(Icons.picture_as_pdf_rounded,
+                color: AppColors.navyMid, size: 20),
+            onPressed: _previewPdf,
+          ),
+          IconButton(
+            tooltip: _tx('generate_pdf'),
+            icon: const Icon(Icons.download_rounded,
+                color: AppColors.navyMid, size: 20),
+            onPressed: _downloadPdf,
+          ),
+          if (_tx('badge').isNotEmpty)
+            Container(
+              margin: const EdgeInsets.only(left: 6, right: 16),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: AppColors.warningOrange.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.auto_awesome_rounded,
+                      size: 14, color: AppColors.navyMid),
+                  const SizedBox(width: 6),
+                  Text(
+                    _tx('badge').toUpperCase(),
+                    style: GoogleFonts.poppins(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.navyMid,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
           child: Container(color: AppColors.lightBorder, height: 1),
@@ -339,105 +409,11 @@ class _PreventiveFormScreenState extends State<PreventiveFormScreen> {
       ),
       body: PreventiveForm(
         key: _formKey,
-        categoryId: widget.categoryId ?? widget.subCategory ?? 'Preventive',
+        categoryId: widget.categoryId ?? widget.subCategory,
         onSave: _submit,
         onExportPdf: _downloadPdf,
         readOnly: widget.readOnly,
-      ),
-      bottomNavigationBar: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          border: Border(top: BorderSide(color: AppColors.lightBorder)),
-          boxShadow: [
-            BoxShadow(
-              color: Color(0x0A000000),
-              blurRadius: 10,
-              offset: Offset(0, -4),
-            ),
-          ],
-        ),
-        child: SafeArea(
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              OutlinedButton.icon(
-                onPressed: () => Navigator.pop(context),
-                icon: const Icon(Icons.close_rounded,
-                    size: 16, color: AppColors.lightSubText),
-                label: Text(
-                  'Cancel',
-                  style: GoogleFonts.poppins(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.lightSubText,
-                  ),
-                ),
-                style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: AppColors.lightBorder),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(AppRadius.md)),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-                ),
-              ),
-              const SizedBox(width: 12),
-              OutlinedButton.icon(
-                onPressed: _previewPdf,
-                icon: const Icon(Icons.picture_as_pdf_rounded,
-                    size: 16, color: AppColors.navyMid),
-                label: Text(
-                  'PDF Preview',
-                  style: GoogleFonts.poppins(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.navyMid,
-                  ),
-                ),
-                style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: AppColors.navyMid),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(AppRadius.md)),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-                ),
-              ),
-              if (!widget.readOnly) ...[
-                const SizedBox(width: 12),
-                ElevatedButton.icon(
-                  onPressed: _isSaving ? null : _submit,
-                  icon: _isSaving
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                              strokeWidth: 2, color: Colors.white),
-                        )
-                      : const Icon(Icons.check_circle_rounded,
-                          size: 16, color: Colors.white),
-                  label: Text(
-                    _isSaving
-                        ? 'Saving...'
-                        : (_isEdit ? 'Update Record' : 'Done / Save Record'),
-                    style: GoogleFonts.poppins(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                    ),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.navyDark,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(AppRadius.md)),
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 22, vertical: 12),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
+        isSaving: _isSaving,
       ),
     );
   }

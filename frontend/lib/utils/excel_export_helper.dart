@@ -168,6 +168,18 @@ class ExcelExportHelper {
 
   /// Exports NAFIS cases to CSV/Excel format with requested columns:
   /// Sr. No., Accused Name, CR No., Section/Act, Head, IO Name, Status, Action
+  /// A table whose headings and file name the caller gives (from the database).
+  static void exportTableToExcel({
+    required List<String> headers,
+    required List<List<String>> rows,
+    required String filename,
+  }) {
+    final csvContent = const ListToCsvConverter().convert([headers, ...rows]);
+    // Add UTF-8 BOM so Excel opens Hindi, Marathi, and special symbols correctly
+    final bytes = [0xEF, 0xBB, 0xBF, ...utf8.encode(csvContent)];
+    platformDownloadBytes(bytes, filename, 'text/csv;charset=utf-8');
+  }
+
   static void exportNafisToExcel({
     required List<Map<String, dynamic>> dataset,
     String filename = 'NAFIS_Cases.csv',

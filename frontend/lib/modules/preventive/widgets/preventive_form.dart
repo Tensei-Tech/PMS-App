@@ -11,10 +11,9 @@ import '../../../services/case_service.dart';
 import '../../../services/dynamic_options_service.dart';
 import '../../../services/preventive_service.dart';
 import '../../../theme/app_theme.dart';
-import '../../../widgets/common_form/pocso_voice_banner.dart';
+import '../../../utils/translation_helper.dart';
 import '../../../widgets/dynamic_form/dynamic_control_factory.dart';
 import '../../../widgets/dynamic_form/dynamic_field_model.dart';
-import '../../../widgets/voice_dictation_button.dart';
 
 // ── Palette matching PMS standard design system ──────────────────────────────
 const Color _kDark = AppColors.navyDark;
@@ -24,6 +23,9 @@ const Color _kRed = AppColors.dangerRed;
 const Color _kSec = AppColors.lightSubText;
 const Color _kBorder = AppColors.lightBorder;
 const Color _kPageBg = AppColors.lightBg;
+
+/// Width of the form, like the other forms' step layout
+const double _kFormWidth = 1214;
 
 /// Accused entry model for Preventive Form
 class PreventiveAccusedEntry {
@@ -35,10 +37,12 @@ class PreventiveAccusedEntry {
   PreventiveAccusedEntry(
       {String? defaultActionType, String? defaultBondTaken}) {
     actionType = defaultActionType ??
+        PreventiveService().defaults['accused_action_type']?.toString() ??
         (PreventiveService().accusedActionTypes.isNotEmpty
             ? PreventiveService().accusedActionTypes.first
             : '');
     bondTaken = defaultBondTaken ??
+        PreventiveService().defaults['bond_taken']?.toString() ??
         (PreventiveService().yesNoOptions.isNotEmpty
             ? PreventiveService().yesNoOptions.last
             : '');
@@ -52,10 +56,12 @@ class PreventiveAccusedEntry {
   void clear([String? defaultActionType, String? defaultBondTaken]) {
     name.clear();
     actionType = defaultActionType ??
+        PreventiveService().defaults['accused_action_type']?.toString() ??
         (PreventiveService().accusedActionTypes.isNotEmpty
             ? PreventiveService().accusedActionTypes.first
             : '');
     bondTaken = defaultBondTaken ??
+        PreventiveService().defaults['bond_taken']?.toString() ??
         (PreventiveService().yesNoOptions.isNotEmpty
             ? PreventiveService().yesNoOptions.last
             : '');
@@ -74,10 +80,12 @@ class PreventiveAccusedEntry {
   void fromMap(Map<String, dynamic> m) {
     name.text = m['name']?.toString() ?? '';
     actionType = m['actionType']?.toString() ??
+        PreventiveService().defaults['accused_action_type']?.toString() ??
         (PreventiveService().accusedActionTypes.isNotEmpty
             ? PreventiveService().accusedActionTypes.first
             : '');
     bondTaken = m['bondTaken']?.toString() ??
+        PreventiveService().defaults['bond_taken']?.toString() ??
         (PreventiveService().yesNoOptions.isNotEmpty
             ? PreventiveService().yesNoOptions.last
             : '');
@@ -90,6 +98,7 @@ class PreventiveForm extends StatefulWidget {
   final VoidCallback? onSave;
   final VoidCallback? onExportPdf;
   final bool readOnly;
+  final bool isSaving;
 
   const PreventiveForm({
     super.key,
@@ -97,6 +106,7 @@ class PreventiveForm extends StatefulWidget {
     this.onSave,
     this.onExportPdf,
     this.readOnly = false,
+    this.isSaving = false,
   });
 
   @override
@@ -104,12 +114,26 @@ class PreventiveForm extends StatefulWidget {
 }
 
 class PreventiveFormState extends State<PreventiveForm> {
+  // Every text, label, hint and compared word comes from the database
+  // (module_settings preventive / config), through PreventiveService
+  String _tx(String key, [Map<String, String>? args]) =>
+      PreventiveService().text(key, args);
+  String _lb(String key, [Map<String, String>? args]) =>
+      PreventiveService().label(key, args);
+  String _hn(String key, [Map<String, String>? args]) =>
+      PreventiveService().hint(key, args);
+  String _vl(String key) => PreventiveService().value(key);
+  String _st(String key) =>
+      _formDef?.sectionTitles[key] ?? PreventiveService().cardTitle(key);
+  String _sm(String key) => PreventiveService().sectionMarathiTitle(key);
+  DateFormat get _dateFmt => DateFormat(_vl('date_format'));
+
   late final ScrollController _scroll = ScrollController();
   final ValueNotifier<double> scrollProgress = ValueNotifier(0);
-  String saveBarText = 'All changes unsaved';
+  String saveBarText = '';
 
-  // Accordion state: by default, all sections are expanded
-  final Set<String> _expandedSections = {'1', '2', '3', '4', '5', '6'};
+  // The section shown now (one section per tab, like the other forms)
+  int _step = 0;
 
   // ── Dynamic State & Definitions ───────────────────────────────────────────
   bool _isLoading = true;
@@ -156,7 +180,7 @@ class PreventiveFormState extends State<PreventiveForm> {
   ];
 
   // 4. Preventive / Istegasha Details
-  String _hasPreventiveNo = 'No';
+  String _hasPreventiveNo = '';
   String _preventiveSectionAct = '';
   final _customPreventiveSectionActCtrl = TextEditingController();
   final _preventiveNoCtrl = TextEditingController();
@@ -170,27 +194,10 @@ class PreventiveFormState extends State<PreventiveForm> {
       _actionStatuses.isNotEmpty ? _actionStatuses.first : '';
   final _remarksCtrl = TextEditingController();
 
-  // Active Voice Dictation State
-  String? _activeVoiceFieldLabel = 'Crime No. / FIR No. / NC no. *';
-  TextEditingController? _activeVoiceController;
-  String? _activeVoiceSectionName = 'Case & Crime Reference';
-
-  void _setActiveVoiceField(String label, TextEditingController ctrl,
-      {String? section}) {
-    if (_activeVoiceController != ctrl || _activeVoiceFieldLabel != label) {
-      setState(() {
-        _activeVoiceFieldLabel = label;
-        _activeVoiceController = ctrl;
-        if (section != null) _activeVoiceSectionName = section;
-      });
-    }
-  }
-
   @override
   void initState() {
     super.initState();
 
-    _activeVoiceController = _crimeNoCtrl;
     _scroll.addListener(() {
       if (!_scroll.hasClients) return;
       final max = _scroll.position.maxScrollExtent;
@@ -232,17 +239,18 @@ class PreventiveFormState extends State<PreventiveForm> {
     });
 
     try {
-      final catId = widget.categoryId ?? 'Preventive';
+      // 1. Fetch preventive configuration from dedicated endpoint /api/preventive/config/
+      final prevConfig =
+          await PreventiveService().fetchConfig(forceRefresh: forceRefresh);
+      final catId = widget.categoryId ?? _vl('category_lookup');
 
-      // 1. Fetch form definition from backend API (GET /api/categories/{id}/form-definition/)
+      // 2. Fetch form definition from backend API (GET /api/categories/{id}/form-definition/)
       final def = await CaseService().fetchFormDefinition(
         catId,
         forceRefresh: forceRefresh,
       );
-
-      // 2. Fetch preventive configuration from dedicated endpoint /api/preventive/config/
-      final prevConfig =
-          await PreventiveService().fetchConfig(forceRefresh: forceRefresh);
+      saveBarText = _tx('save_bar_unsaved');
+      if (_hasPreventiveNo.isEmpty) _hasPreventiveNo = _vl('no');
 
       // 3. Fetch master categories from backend API (GET /api/categories/)
       final allCategories = await CaseService().fetchAllCategories(
@@ -291,15 +299,15 @@ class PreventiveFormState extends State<PreventiveForm> {
           _preventiveActsList = List<String>.from(formDef.preventiveItems);
         } else {
           final prevOpts = await DynamicOptionsService().fetchOptions(
-            '/api/options/preventive_action_types/',
+            _vl('action_types_route'),
             forceRefresh: forceRefresh,
           );
           if (prevOpts.isNotEmpty) {
             _preventiveActsList = List<String>.from(prevOpts);
           }
         }
-        if (!_preventiveActsList.contains('Other')) {
-          _preventiveActsList.add('Other');
+        if (!_preventiveActsList.contains(_vl('other'))) {
+          _preventiveActsList.add(_vl('other'));
         }
 
         // Dynamic Crime Categories from backend database categories
@@ -307,15 +315,15 @@ class PreventiveFormState extends State<PreventiveForm> {
           final catNames = allCategories
               .map((c) =>
                   (c['category_name'] ?? c['name'] ?? '').toString().trim())
-              .where((n) => n.isNotEmpty && n != 'Preventive')
+              .where((n) => n.isNotEmpty && n != _vl('excluded_category'))
               .toSet()
               .toList();
           if (catNames.isNotEmpty) {
             _crimeCategories = catNames;
           }
         }
-        if (!_crimeCategories.contains('Other')) {
-          _crimeCategories.add('Other');
+        if (!_crimeCategories.contains(_vl('other'))) {
+          _crimeCategories.add(_vl('other'));
         }
 
         // Dynamic dropdown options from backend config / OptionValue
@@ -391,10 +399,11 @@ class PreventiveFormState extends State<PreventiveForm> {
         if (defs['date_default'] == 'current_date') {
           final now = DateTime.now();
           if (_regDateCtrl.text.isEmpty) {
-            _regDateCtrl.text = DateFormat('dd/MM/yyyy').format(now);
+            _regDateCtrl.text = _dateFmt.format(now);
           }
-          if (_preventiveDateCtrl.text.isEmpty && _hasPreventiveNo == 'Yes') {
-            _preventiveDateCtrl.text = DateFormat('dd/MM/yyyy').format(now);
+          if (_preventiveDateCtrl.text.isEmpty &&
+              _hasPreventiveNo == _vl('yes')) {
+            _preventiveDateCtrl.text = _dateFmt.format(now);
           }
         }
 
@@ -427,15 +436,14 @@ class PreventiveFormState extends State<PreventiveForm> {
       } else {
         setState(() {
           _isLoading = false;
-          _errorMessage =
-              'Failed to retrieve Preventive form definition from backend database.';
+          _errorMessage = _tx('load_failed_message');
         });
       }
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _isLoading = false;
-        _errorMessage = 'Error loading Preventive form definition: $e';
+        _errorMessage = _tx('load_failed_error', {'error': '$e'});
       });
     }
   }
@@ -459,19 +467,19 @@ class PreventiveFormState extends State<PreventiveForm> {
   }
 
   void _markUnsaved() {
-    if (saveBarText != 'All changes unsaved') {
-      setState(() => saveBarText = 'All changes unsaved');
+    if (saveBarText != _tx('save_bar_unsaved')) {
+      setState(() => saveBarText = _tx('save_bar_unsaved'));
     }
   }
 
   // ── Public Data Serialization & Hydration ──────────────────────────────────
   Map<String, dynamic> buildDocumentMap() {
-    final effectiveCategory = _crimeCategory == 'Other' &&
+    final effectiveCategory = _crimeCategory == _vl('other') &&
             _customCrimeCategoryCtrl.text.trim().isNotEmpty
         ? _customCrimeCategoryCtrl.text.trim()
         : _crimeCategory;
 
-    final effectivePrevSectionAct = _preventiveSectionAct == 'Other' &&
+    final effectivePrevSectionAct = _preventiveSectionAct == _vl('other') &&
             _customPreventiveSectionActCtrl.text.trim().isNotEmpty
         ? _customPreventiveSectionActCtrl.text.trim()
         : _preventiveSectionAct;
@@ -588,7 +596,7 @@ class PreventiveFormState extends State<PreventiveForm> {
           _crimeCategory = cat;
           _customCrimeCategoryCtrl.clear();
         } else {
-          _crimeCategory = 'Other';
+          _crimeCategory = _vl('other');
           _customCrimeCategoryCtrl.text = cat;
         }
       } else if (_crimeCategories.isNotEmpty) {
@@ -617,7 +625,7 @@ class PreventiveFormState extends State<PreventiveForm> {
           _preventiveSectionAct = psa;
           _customPreventiveSectionActCtrl.clear();
         } else {
-          _preventiveSectionAct = 'Other';
+          _preventiveSectionAct = _vl('other');
           _customPreventiveSectionActCtrl.text = psa;
         }
       } else if (_preventiveActsList.isNotEmpty) {
@@ -659,7 +667,7 @@ class PreventiveFormState extends State<PreventiveForm> {
       _hasPreventiveNo = istegasha['hasPreventiveNo']?.toString() ??
           doc['has_preventive_no']?.toString() ??
           _backendDefaults['has_preventive_no']?.toString() ??
-          (_yesNoOptions.isNotEmpty ? _yesNoOptions.first : 'No');
+          (_yesNoOptions.isNotEmpty ? _yesNoOptions.first : _vl('no'));
       _preventiveNoCtrl.text = istegasha['preventiveNo']?.toString() ??
           doc['preventive_no']?.toString() ??
           doc['preventiveNo']?.toString() ??
@@ -729,7 +737,7 @@ class PreventiveFormState extends State<PreventiveForm> {
         }
       }
 
-      saveBarText = 'Saved';
+      saveBarText = _tx('save_bar_saved');
     });
   }
 
@@ -738,7 +746,7 @@ class PreventiveFormState extends State<PreventiveForm> {
     setState(() {
       _crimeNoCtrl.clear();
       if (_backendDefaults['date_default'] == 'current_date') {
-        _regDateCtrl.text = DateFormat('dd/MM/yyyy').format(DateTime.now());
+        _regDateCtrl.text = _dateFmt.format(DateTime.now());
       } else {
         _regDateCtrl.clear();
       }
@@ -775,12 +783,11 @@ class PreventiveFormState extends State<PreventiveForm> {
       _accusedEntries.add(PreventiveAccusedEntry());
 
       _hasPreventiveNo = _backendDefaults['has_preventive_no']?.toString() ??
-          (_yesNoOptions.isNotEmpty ? _yesNoOptions.last : 'No');
+          (_yesNoOptions.isNotEmpty ? _yesNoOptions.last : _vl('no'));
       _preventiveNoCtrl.clear();
-      if (_hasPreventiveNo == 'Yes' &&
+      if (_hasPreventiveNo == _vl('yes') &&
           _backendDefaults['date_default'] == 'current_date') {
-        _preventiveDateCtrl.text =
-            DateFormat('dd/MM/yyyy').format(DateTime.now());
+        _preventiveDateCtrl.text = _dateFmt.format(DateTime.now());
       } else {
         _preventiveDateCtrl.clear();
       }
@@ -801,7 +808,7 @@ class PreventiveFormState extends State<PreventiveForm> {
       for (final c in _dynamicFieldControllers.values) {
         c.clear();
       }
-      saveBarText = 'Form cleared';
+      saveBarText = _tx('form_cleared');
     });
   }
 
@@ -843,7 +850,7 @@ class PreventiveFormState extends State<PreventiveForm> {
 
     if (picked != null) {
       setState(() {
-        ctrl.text = DateFormat('dd/MM/yyyy').format(picked);
+        ctrl.text = _dateFmt.format(picked);
         _markUnsaved();
       });
     }
@@ -864,7 +871,7 @@ class PreventiveFormState extends State<PreventiveForm> {
               ),
               const SizedBox(height: 16),
               Text(
-                'Loading Preventive form definition from server...',
+                _tx('loading_title'),
                 style: GoogleFonts.inter(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
@@ -873,7 +880,7 @@ class PreventiveFormState extends State<PreventiveForm> {
               ),
               const SizedBox(height: 6),
               Text(
-                'Fetching statutory sections, legal provisions, and template configuration',
+                _tx('loading_subtitle'),
                 style: GoogleFonts.inter(fontSize: 11, color: _kSec),
               ),
             ],
@@ -899,7 +906,7 @@ class PreventiveFormState extends State<PreventiveForm> {
                   const Icon(Icons.cloud_off_rounded, size: 48, color: _kRed),
                   const SizedBox(height: 12),
                   Text(
-                    'Form Definition Load Failed',
+                    _tx('load_failed_title'),
                     style: GoogleFonts.poppins(
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
@@ -916,7 +923,7 @@ class PreventiveFormState extends State<PreventiveForm> {
                   ElevatedButton.icon(
                     onPressed: () => _loadFormDefinition(forceRefresh: true),
                     icon: const Icon(Icons.refresh_rounded, size: 16),
-                    label: const Text('Retry'),
+                    label: Text(_tx('retry')),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: _kTeal,
                       foregroundColor: Colors.white,
@@ -952,7 +959,7 @@ class PreventiveFormState extends State<PreventiveForm> {
                       size: 44, color: _kSec),
                   const SizedBox(height: 12),
                   Text(
-                    'No Form Definition Available',
+                    _tx('empty_title'),
                     style: GoogleFonts.poppins(
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
@@ -961,7 +968,7 @@ class PreventiveFormState extends State<PreventiveForm> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'The server returned an empty form definition for the Preventive module.',
+                    _tx('empty_message'),
                     textAlign: TextAlign.center,
                     style: GoogleFonts.inter(fontSize: 12, color: _kSec),
                   ),
@@ -969,7 +976,7 @@ class PreventiveFormState extends State<PreventiveForm> {
                   OutlinedButton.icon(
                     onPressed: () => _loadFormDefinition(forceRefresh: true),
                     icon: const Icon(Icons.refresh_rounded, size: 16),
-                    label: const Text('Refresh'),
+                    label: Text(_tx('refresh')),
                   ),
                 ],
               ),
@@ -981,110 +988,8 @@ class PreventiveFormState extends State<PreventiveForm> {
 
     return Column(
       children: [
-        PocsoVoiceBanner(
-          activeFieldLabel: _activeVoiceFieldLabel,
-          activeController: _activeVoiceController,
-          activeSectionName: _activeVoiceSectionName,
-        ),
-        // Top Progress Bar
-        ValueListenableBuilder<double>(
-          valueListenable: scrollProgress,
-          builder: (_, p, __) => LinearProgressIndicator(
-            value: p,
-            minHeight: 3,
-            backgroundColor: _kBorder,
-            valueColor: const AlwaysStoppedAnimation<Color>(_kTeal),
-          ),
-        ),
-
-        // Sub-Header Bar (Save state + Quick Action buttons)
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          color: Colors.white,
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  saveBarText,
-                  style: GoogleFonts.poppins(
-                    fontSize: 12,
-                    color: AppColors.lightSubText,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                if (!widget.readOnly) ...[
-                  OutlinedButton.icon(
-                    onPressed: clearForm,
-                    icon: const Icon(Icons.refresh_rounded,
-                        size: 14, color: AppColors.lightSubText),
-                    label: Text('Clear',
-                        style: GoogleFonts.poppins(
-                            fontSize: 12,
-                            color: AppColors.lightSubText,
-                            fontWeight: FontWeight.w500)),
-                    style: OutlinedButton.styleFrom(
-                      side: const BorderSide(color: AppColors.lightBorder),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(AppRadius.md)),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 6),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  OutlinedButton.icon(
-                    onPressed: () {
-                      setState(() => saveBarText = 'Draft saved locally');
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Draft saved locally'),
-                          duration: Duration(seconds: 1),
-                        ),
-                      );
-                    },
-                    icon: const Icon(Icons.save_as_rounded,
-                        size: 14, color: AppColors.navyMid),
-                    label: Text('Save Draft',
-                        style: GoogleFonts.poppins(
-                            fontSize: 12,
-                            color: AppColors.navyMid,
-                            fontWeight: FontWeight.w600)),
-                    style: OutlinedButton.styleFrom(
-                      side: const BorderSide(color: AppColors.navyMid),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(AppRadius.md)),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 6),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                ],
-                OutlinedButton.icon(
-                  onPressed: widget.onExportPdf,
-                  icon: const Icon(Icons.picture_as_pdf_rounded,
-                      size: 14, color: AppColors.navyMid),
-                  label: Text('Generate Preventive Form PDF',
-                      style: GoogleFonts.poppins(
-                          fontSize: 12,
-                          color: AppColors.navyMid,
-                          fontWeight: FontWeight.w600)),
-                  style: OutlinedButton.styleFrom(
-                    side:
-                        const BorderSide(color: AppColors.navyMid, width: 1.2),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(AppRadius.md)),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-
-        const Divider(height: 1, color: AppColors.lightBorder),
+        // One tab per section, like the other forms
+        _buildStepTabs(),
 
         // Scrollable Form Content
         Expanded(
@@ -1095,17 +1000,16 @@ class PreventiveFormState extends State<PreventiveForm> {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
               child: Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1000),
+                  constraints: const BoxConstraints(maxWidth: _kFormWidth),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
+                    children: _stepOnly([
                       // Section 1: Case & Crime Reference
                       _buildCard(
                         secNum: '1',
                         fieldCount: 4,
-                        title: _formDef?.sectionTitles['case_ref'] ??
-                            'Case & Crime Reference',
-                        marathiTitle: 'गुन्हा व खटला संदर्भ',
+                        title: _st('case_ref'),
+                        marathiTitle: _sm('case_ref'),
                         icon: Icons.folder_copy_rounded,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1116,8 +1020,8 @@ class PreventiveFormState extends State<PreventiveForm> {
                                 Expanded(
                                   flex: 3,
                                   child: _buildTextField(
-                                    label: 'Crime No. / FIR No. / NC no. *',
-                                    hint: 'e.g. 142/2026 or NC 88/2026',
+                                    label: _lb('crime_no'),
+                                    hint: _hn('crime_no'),
                                     controller: _crimeNoCtrl,
                                     required: true,
                                   ),
@@ -1126,7 +1030,7 @@ class PreventiveFormState extends State<PreventiveForm> {
                                 Expanded(
                                   flex: 2,
                                   child: _buildDateField(
-                                    label: 'Arrest Date (अटक तारीख) *',
+                                    label: _lb('reg_date'),
                                     controller: _regDateCtrl,
                                     onTap: () => _pickDate(_regDateCtrl),
                                   ),
@@ -1140,8 +1044,7 @@ class PreventiveFormState extends State<PreventiveForm> {
                                 Expanded(
                                   flex: 3,
                                   child: _buildDropdownField(
-                                    label:
-                                        'Crime Category (गुन्ह्याचा प्रकार) *',
+                                    label: _lb('crime_category'),
                                     value: _crimeCategories
                                             .contains(_crimeCategory)
                                         ? _crimeCategory
@@ -1167,8 +1070,7 @@ class PreventiveFormState extends State<PreventiveForm> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      _buildLabel(
-                                          'Case Status (खटल्याची स्थिती)'),
+                                      _buildLabel(_lb('case_status')),
                                       const SizedBox(height: 5),
                                       Wrap(
                                         spacing: 8,
@@ -1214,11 +1116,11 @@ class PreventiveFormState extends State<PreventiveForm> {
                                 ),
                               ],
                             ),
-                            if (_crimeCategory == 'Other') ...[
+                            if (_crimeCategory == _vl('other')) ...[
                               const SizedBox(height: 10),
                               _buildTextField(
-                                label: 'Specify Other Category',
-                                hint: 'Enter crime category',
+                                label: _lb('custom_category'),
+                                hint: _hn('custom_category'),
                                 controller: _customCrimeCategoryCtrl,
                               ),
                             ],
@@ -1232,14 +1134,14 @@ class PreventiveFormState extends State<PreventiveForm> {
                       _buildCard(
                         secNum: '2',
                         fieldCount: 3,
-                        title: 'Sections & Acts (filter by section)',
-                        marathiTitle: 'कलमे व कायदे (BNS / इतर कायदे)',
+                        title: _st('sections'),
+                        marathiTitle: _sm('sections'),
                         icon: Icons.gavel_rounded,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             // Act Selector Chips from backend DB
-                            _buildLabel('Select Act / कायदे निवडा'),
+                            _buildLabel(_lb('select_act')),
                             const SizedBox(height: 6),
                             if (_activeActsData.isEmpty)
                               Padding(
@@ -1251,7 +1153,7 @@ class PreventiveFormState extends State<PreventiveForm> {
                                         size: 16, color: AppColors.dangerRed),
                                     const SizedBox(width: 6),
                                     Text(
-                                      'Error: Failed to load acts and sections from server.',
+                                      _tx('acts_load_error'),
                                       style: GoogleFonts.poppins(
                                           fontSize: 12,
                                           color: AppColors.dangerRed,
@@ -1310,9 +1212,9 @@ class PreventiveFormState extends State<PreventiveForm> {
 
                             // Filter / Search section
                             _buildTextField(
-                              label: 'Search Sections in $_selectedAct',
-                              hint:
-                                  'Type section number or name to filter (e.g. 100, 303, hurt)...',
+                              label:
+                                  _lb('search_sections', {'act': _selectedAct}),
+                              hint: _hn('search_sections'),
                               controller: _sectionSearchCtrl,
                               onChanged: (_) => setState(() {}),
                               prefixIcon: Icons.search_rounded,
@@ -1325,7 +1227,7 @@ class PreventiveFormState extends State<PreventiveForm> {
 
                             // Selected Sections Badges
                             if (_selectedSections.isNotEmpty) ...[
-                              _buildLabel('Selected Sections:'),
+                              _buildLabel(_lb('selected_sections')),
                               const SizedBox(height: 6),
                               Wrap(
                                 spacing: 6,
@@ -1366,9 +1268,8 @@ class PreventiveFormState extends State<PreventiveForm> {
 
                             // Other Acts / Custom Sections textfield
                             _buildTextField(
-                              label: 'Other Acts / Custom Sections (इतर कलमे)',
-                              hint:
-                                  'e.g. Sec 110/117 BNSS, Sec 107 CrPC, Sec 56/57 MP Act',
+                              label: _lb('other_sections'),
+                              hint: _hn('other_sections'),
                               controller: _otherSectionsCtrl,
                             ),
                           ],
@@ -1381,9 +1282,8 @@ class PreventiveFormState extends State<PreventiveForm> {
                       _buildCard(
                         secNum: '3',
                         fieldCount: _accusedEntries.length,
-                        title: _formDef?.sectionTitles['accused'] ??
-                            'Accused & Preventive Action Details',
-                        marathiTitle: 'आरोपी व प्रतिबंधक कारवाई तपशील',
+                        title: _st('accused'),
+                        marathiTitle: _sm('accused'),
                         icon: Icons.people_alt_rounded,
                         trailing: widget.readOnly
                             ? null
@@ -1392,7 +1292,7 @@ class PreventiveFormState extends State<PreventiveForm> {
                                 icon: const Icon(Icons.person_add_alt_1_rounded,
                                     size: 14, color: Colors.white),
                                 label: Text(
-                                  '+ Add Accused',
+                                  _tx('add_accused'),
                                   style: GoogleFonts.poppins(
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.w600,
@@ -1423,9 +1323,8 @@ class PreventiveFormState extends State<PreventiveForm> {
                       _buildCard(
                         secNum: '4',
                         fieldCount: 6,
-                        title: _formDef?.sectionTitles['istegasha'] ??
-                            'Preventive & Istegasha Details',
-                        marathiTitle: 'प्रतिबंधक / इस्तेगाशा तपशील',
+                        title: _st('istegasha'),
+                        marathiTitle: _sm('istegasha'),
                         icon: Icons.shield_outlined,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1436,8 +1335,7 @@ class PreventiveFormState extends State<PreventiveForm> {
                                 Expanded(
                                   flex: 4,
                                   child: _buildDropdownField(
-                                    label:
-                                        'Preventive Section Act (प्रतिबंधक कलम / कायदा) *',
+                                    label: _lb('preventive_section_act'),
                                     value: _activePreventiveSectionActs
                                             .contains(_preventiveSectionAct)
                                         ? _preventiveSectionAct
@@ -1463,7 +1361,7 @@ class PreventiveFormState extends State<PreventiveForm> {
                                 Expanded(
                                   flex: 2,
                                   child: _buildDropdownField(
-                                    label: 'Has Prev No.? *',
+                                    label: _lb('has_preventive_no'),
                                     value: _hasPreventiveNo,
                                     items: _yesNoOptions,
                                     required: true,
@@ -1475,7 +1373,7 @@ class PreventiveFormState extends State<PreventiveForm> {
                                                 ?.toString() ??
                                             (_yesNoOptions.isNotEmpty
                                                 ? _yesNoOptions.first
-                                                : 'No');
+                                                : _vl('no'));
                                       });
                                     },
                                   ),
@@ -1484,20 +1382,19 @@ class PreventiveFormState extends State<PreventiveForm> {
                                 Expanded(
                                   flex: 4,
                                   child: _buildTextField(
-                                    label: 'Preventive No. / इस्तेगाशा नंबर *',
-                                    hint: 'e.g. IST/04/2026 or Prev No. 12',
+                                    label: _lb('preventive_no'),
+                                    hint: _hn('preventive_no'),
                                     controller: _preventiveNoCtrl,
-                                    required: _hasPreventiveNo == 'Yes',
+                                    required: _hasPreventiveNo == _vl('yes'),
                                   ),
                                 ),
                               ],
                             ),
-                            if (_preventiveSectionAct == 'Other') ...[
+                            if (_preventiveSectionAct == _vl('other')) ...[
                               const SizedBox(height: 12),
                               _buildTextField(
-                                label:
-                                    'Specify Preventive Section Act (इतर प्रतिबंधक कलम / कायदा) *',
-                                hint: 'Enter custom section act e.g. 107 CrPC',
+                                label: _lb('custom_preventive_section_act'),
+                                hint: _hn('custom_preventive_section_act'),
                                 controller: _customPreventiveSectionActCtrl,
                                 required: true,
                               ),
@@ -1508,8 +1405,7 @@ class PreventiveFormState extends State<PreventiveForm> {
                               children: [
                                 Expanded(
                                   child: _buildDateField(
-                                    label:
-                                        'Date of Preventive (प्रतिबंधक तारीख) *',
+                                    label: _lb('preventive_date'),
                                     controller: _preventiveDateCtrl,
                                     onTap: () => _pickDate(_preventiveDateCtrl),
                                   ),
@@ -1517,8 +1413,8 @@ class PreventiveFormState extends State<PreventiveForm> {
                                 const SizedBox(width: 12),
                                 Expanded(
                                   child: _buildTextField(
-                                    label: 'Outward Number (जावक क्रमांक)',
-                                    hint: 'e.g. OW/PS/452/2026',
+                                    label: _lb('outward_no'),
+                                    hint: _hn('outward_no'),
                                     controller: _outwardNoCtrl,
                                   ),
                                 ),
@@ -1526,12 +1422,9 @@ class PreventiveFormState extends State<PreventiveForm> {
                             ),
                             const SizedBox(height: 14),
                             _buildTextField(
-                              label: 'Investigating Officer (IO) / अमलदार',
-                              hint: 'e.g. PSI Patil / ASI Deshmukh',
+                              label: _lb('io_name'),
+                              hint: _hn('io_name'),
                               controller: _ioNameCtrl,
-                              suffix: VoiceDictationButton(
-                                controller: _ioNameCtrl,
-                              ),
                             ),
                           ],
                         ),
@@ -1543,40 +1436,24 @@ class PreventiveFormState extends State<PreventiveForm> {
                       _buildCard(
                         secNum: '5',
                         fieldCount: 3,
-                        title: _formDef?.sectionTitles['risk_status'] ??
-                            'Risk Flag & Preventive Action Status',
-                        marathiTitle: 'जोखीम ध्वज व कारवाई स्थिती',
+                        title: _st('risk_status'),
+                        marathiTitle: _sm('risk_status'),
                         icon: Icons.warning_amber_rounded,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             // Dynamic Risk Flag Chips from backend
-                            _buildLabel('Risk Flag (जोखीम वर्ग)'),
+                            _buildLabel(_lb('risk_flag')),
                             const SizedBox(height: 6),
                             Wrap(
                               spacing: 8,
                               runSpacing: 8,
                               children: _riskFlags.map((flag) {
                                 final isSelected = _riskFlag == flag;
-                                final isHigh = flag.contains('High');
-                                final isSensitive = flag.contains('Sensitive');
-
-                                Color activeBg =
+                                final Color activeBg =
                                     AppColors.navyMid.withValues(alpha: 0.10);
-                                Color activeBorder = AppColors.navyMid;
-                                Color activeText = AppColors.navyDark;
-
-                                if (isHigh) {
-                                  activeBg = AppColors.dangerRed
-                                      .withValues(alpha: 0.10);
-                                  activeBorder = AppColors.dangerRed;
-                                  activeText = AppColors.dangerRed;
-                                } else if (isSensitive) {
-                                  activeBg = AppColors.warningOrange
-                                      .withValues(alpha: 0.12);
-                                  activeBorder = AppColors.warningOrange;
-                                  activeText = AppColors.warningOrange;
-                                }
+                                const Color activeBorder = AppColors.navyMid;
+                                const Color activeText = AppColors.navyDark;
 
                                 return ChoiceChip(
                                   label: Text(flag),
@@ -1614,46 +1491,19 @@ class PreventiveFormState extends State<PreventiveForm> {
                             const SizedBox(height: 16),
 
                             // Dynamic Action Status Options from backend
-                            _buildLabel(
-                                'Preventive Action Status (कारवाई स्थिती)'),
+                            _buildLabel(_lb('action_status')),
                             const SizedBox(height: 6),
                             Column(
                               children: _actionStatuses.map((actionSt) {
                                 final isSelected =
                                     _preventiveActionStatus == actionSt;
-                                final isCompleted =
-                                    actionSt.contains('Completed');
-                                final isPartial =
-                                    actionSt.contains('Partially');
-                                final isNoAction =
-                                    actionSt.contains('No Preventive');
-
-                                Color borderColor = AppColors.lightBorder;
-                                Color bg = Colors.white;
-                                Color accentColor = AppColors.navyMid;
-                                if (isSelected) {
-                                  if (isCompleted) {
-                                    borderColor = AppColors.successGreen;
-                                    bg = AppColors.successGreen
-                                        .withValues(alpha: 0.05);
-                                    accentColor = AppColors.successGreen;
-                                  } else if (isPartial) {
-                                    borderColor = AppColors.warningOrange;
-                                    bg = AppColors.warningOrange
-                                        .withValues(alpha: 0.05);
-                                    accentColor = AppColors.warningOrange;
-                                  } else if (isNoAction) {
-                                    borderColor = AppColors.dangerRed;
-                                    bg = AppColors.dangerRed
-                                        .withValues(alpha: 0.05);
-                                    accentColor = AppColors.dangerRed;
-                                  } else {
-                                    borderColor = AppColors.navyMid;
-                                    bg = AppColors.navyMid
-                                        .withValues(alpha: 0.05);
-                                    accentColor = AppColors.navyMid;
-                                  }
-                                }
+                                final Color borderColor = isSelected
+                                    ? AppColors.navyMid
+                                    : AppColors.lightBorder;
+                                final Color bg = isSelected
+                                    ? AppColors.navyMid.withValues(alpha: 0.05)
+                                    : Colors.white;
+                                const Color accentColor = AppColors.navyMid;
 
                                 return Padding(
                                   padding: const EdgeInsets.only(bottom: 8),
@@ -1722,15 +1572,10 @@ class PreventiveFormState extends State<PreventiveForm> {
 
                             // Remarks
                             _buildTextField(
-                              label:
-                                  'Remarks / Action Summary (तपशील व टिप्पण्या)',
-                              hint:
-                                  'Enter preventive order details, court hearing or bond conditions...',
+                              label: _lb('remarks'),
+                              hint: _hn('remarks'),
                               controller: _remarksCtrl,
                               maxLines: 3,
-                              suffix: VoiceDictationButton(
-                                controller: _remarksCtrl,
-                              ),
                             ),
                           ],
                         ),
@@ -1740,24 +1585,9 @@ class PreventiveFormState extends State<PreventiveForm> {
                       Builder(builder: (context) {
                         final unhandledFields = _templateFields.where((f) {
                           final k = f.fieldKey.toLowerCase();
-                          return !const {
-                            'crime_no',
-                            'reg_date',
-                            'crime_category',
-                            'case_status',
-                            'act',
-                            'sections',
-                            'other_sections',
-                            'preventive_section_act',
-                            'has_preventive_no',
-                            'preventive_no',
-                            'preventive_date',
-                            'outward_no',
-                            'io_name',
-                            'risk_flag',
-                            'preventive_action_status',
-                            'remarks'
-                          }.contains(k);
+                          return !PreventiveService()
+                              .knownFieldKeys
+                              .contains(k);
                         }).toList();
 
                         if (unhandledFields.isEmpty) {
@@ -1769,8 +1599,8 @@ class PreventiveFormState extends State<PreventiveForm> {
                           child: _buildCard(
                             secNum: '6',
                             fieldCount: unhandledFields.length,
-                            title: 'Additional Information',
-                            marathiTitle: 'अतिरिक्त माहिती',
+                            title: _st('additional'),
+                            marathiTitle: _sm('additional'),
                             icon: Icons.more_horiz_rounded,
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1796,15 +1626,14 @@ class PreventiveFormState extends State<PreventiveForm> {
                           ),
                         );
                       }),
-
-                      const SizedBox(height: 30),
-                    ],
+                    ]),
                   ),
                 ),
               ),
             ),
           ),
         ),
+        _buildStepBar(),
       ],
     );
   }
@@ -1834,7 +1663,7 @@ class PreventiveFormState extends State<PreventiveForm> {
                       color: AppColors.navyMid.withValues(alpha: 0.2)),
                 ),
                 child: Text(
-                  'Accused ${index + 1}',
+                  _tx('accused_n', {'n': '${index + 1}'}),
                   style: GoogleFonts.poppins(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w700,
@@ -1848,7 +1677,7 @@ class PreventiveFormState extends State<PreventiveForm> {
                   onPressed: () => _removeAccused(index),
                   icon: const Icon(Icons.delete_outline_rounded,
                       size: 18, color: AppColors.dangerRed),
-                  tooltip: 'Remove Accused',
+                  tooltip: _tx('remove_accused'),
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(),
                 ),
@@ -1858,13 +1687,10 @@ class PreventiveFormState extends State<PreventiveForm> {
 
           // Accused Name
           _buildTextField(
-            label: 'Accused Name (आरोपीचे नाव) *',
-            hint: 'Enter full name of accused ${index + 1}',
+            label: _lb('accused_name'),
+            hint: _hn('accused_name', {'n': '${index + 1}'}),
             controller: entry.name,
             required: true,
-            suffix: VoiceDictationButton(
-              controller: entry.name,
-            ),
           ),
           const SizedBox(height: 12),
 
@@ -1877,7 +1703,7 @@ class PreventiveFormState extends State<PreventiveForm> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _buildLabel('Action / Status'),
+                    _buildLabel(_lb('accused_action')),
                     const SizedBox(height: 4),
                     Wrap(
                       spacing: 6,
@@ -1928,7 +1754,7 @@ class PreventiveFormState extends State<PreventiveForm> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _buildLabel('Bond Taken (जामीन/बंधपत्र)'),
+                    _buildLabel(_lb('bond_taken')),
                     const SizedBox(height: 4),
                     Row(
                       children: _yesNoOptions.map((b) {
@@ -1976,11 +1802,11 @@ class PreventiveFormState extends State<PreventiveForm> {
             ],
           ),
 
-          if (entry.bondTaken == 'Yes') ...[
+          if (entry.bondTaken == _vl('yes')) ...[
             const SizedBox(height: 10),
             _buildTextField(
-              label: 'Bond Amount / Surety Details',
-              hint: 'e.g. ₹15,000 personal bond with one surety',
+              label: _lb('bond_details'),
+              hint: _hn('bond_details'),
               controller: entry.bondDetails,
             ),
           ],
@@ -2000,7 +1826,7 @@ class PreventiveFormState extends State<PreventiveForm> {
                 size: 16, color: AppColors.dangerRed),
             const SizedBox(width: 6),
             Text(
-              'Error: Failed to load acts and sections from server.',
+              _tx('acts_load_error'),
               style: GoogleFonts.poppins(
                   fontSize: 12,
                   color: AppColors.dangerRed,
@@ -2030,7 +1856,7 @@ class PreventiveFormState extends State<PreventiveForm> {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Text(
-          'No matching sections found for "$filterQuery". You can type in custom sections below.',
+          _tx('no_matching_sections', {'query': filterQuery}),
           style:
               GoogleFonts.poppins(fontSize: 11, color: AppColors.lightSubText),
         ),
@@ -2087,7 +1913,256 @@ class PreventiveFormState extends State<PreventiveForm> {
     );
   }
 
-  // ── Card Container ─────────────────────────────────────────────────────────
+  // ── Step layout (one section per tab, like the other forms) ───────────────
+  /// Extra template fields from the database the form does not draw itself.
+  List<DynamicFieldDef> get _additionalFields => _templateFields
+      .where((f) => !PreventiveService()
+          .knownFieldKeys
+          .contains(f.fieldKey.toLowerCase()))
+      .toList();
+
+  /// Keys of the sections in order; their tab titles are the card titles from the database.
+  List<String> get _stepKeys => [
+        'case_ref',
+        'sections',
+        'accused',
+        'istegasha',
+        'risk_status',
+        if (_additionalFields.isNotEmpty) 'additional',
+      ];
+
+  /// The form's own bar texts go through the app's translation layer, like the other forms'.
+  String _chrome(String text) => TranslationHelper.translate(context, text);
+
+  /// Only the section of the open tab (the spacers and an empty extra section drop out).
+  List<Widget> _stepOnly(List<Widget> all) {
+    final cards = all.where((w) => w is! SizedBox).toList();
+    if (_additionalFields.isEmpty && cards.length > _stepKeys.length) {
+      cards.removeRange(_stepKeys.length, cards.length);
+    }
+    if (cards.isEmpty) return const [];
+    final i = _step.clamp(0, cards.length - 1);
+    return [cards[i]];
+  }
+
+  void _goToStep(int i) {
+    final last = _stepKeys.length - 1;
+    setState(() => _step = i.clamp(0, last));
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
+  /// Draft message (nothing is stored; the form only says so).
+  void saveDraft() {
+    setState(() => saveBarText = _tx('draft_saved'));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(_tx('draft_saved')),
+        duration: const Duration(seconds: 1),
+      ),
+    );
+  }
+
+  Widget _buildStepTabs() {
+    final keys = _stepKeys;
+    Widget arrow(IconData icon, VoidCallback? onTap) => Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: InkWell(
+            onTap: onTap,
+            customBorder: const CircleBorder(),
+            child: Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                shape: BoxShape.circle,
+                border: Border.all(color: _kBorder),
+              ),
+              child:
+                  Icon(icon, size: 18, color: onTap == null ? _kBorder : _kMid),
+            ),
+          ),
+        );
+    return Container(
+      color: _kPageBg,
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: _kFormWidth),
+          child: Row(
+            children: [
+              arrow(Icons.chevron_left_rounded,
+                  _step > 0 ? () => _goToStep(_step - 1) : null),
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (int i = 0; i < keys.length; i++)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: InkWell(
+                            onTap: () => _goToStep(i),
+                            borderRadius: const BorderRadius.vertical(
+                                top: Radius.circular(AppRadius.md)),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 20, vertical: 14),
+                              decoration: BoxDecoration(
+                                color: i == _step
+                                    ? _kMid
+                                    : _kMid.withValues(alpha: 0.05),
+                                borderRadius: const BorderRadius.vertical(
+                                    top: Radius.circular(AppRadius.md)),
+                                border: Border.all(
+                                    color: i == _step ? _kMid : _kBorder),
+                              ),
+                              child: Text(
+                                _st(keys[i]),
+                                style: GoogleFonts.poppins(
+                                  fontSize: 13,
+                                  fontWeight: i == _step
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  color: i == _step ? Colors.white : _kSec,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              arrow(Icons.chevron_right_rounded,
+                  _step < keys.length - 1 ? () => _goToStep(_step + 1) : null),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStepBar() {
+    final total = _stepKeys.length;
+    final isLast = _step >= total - 1;
+    final btnText = GoogleFonts.poppins(
+        fontSize: 13, fontWeight: FontWeight.w600, color: _kMid);
+    final shape = RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.md));
+    return Container(
+      color: _kPageBg,
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: _kFormWidth),
+          child: Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(AppRadius.lg),
+              border: Border.all(color: _kBorder),
+            ),
+            child: Row(
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _step > 0 ? () => _goToStep(_step - 1) : null,
+                  icon: const Icon(Icons.arrow_back_rounded, size: 16),
+                  label: Text(
+                      _chrome(PreventiveService().of('form_nav', 'previous')),
+                      style: btnText),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: _kMid,
+                    side: const BorderSide(color: _kBorder),
+                    shape: shape,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 18, vertical: 14),
+                  ),
+                ),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '${_chrome(PreventiveService().of('form_nav', 'section'))} ${_step + 1} ${_chrome(PreventiveService().of('form_nav', 'of'))} $total',
+                        style: GoogleFonts.poppins(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: _kDark),
+                      ),
+                      const SizedBox(height: 6),
+                      SizedBox(
+                        width: 225,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: LinearProgressIndicator(
+                            value: total == 0 ? 0 : (_step + 1) / total,
+                            minHeight: 5,
+                            backgroundColor: _kBorder,
+                            valueColor:
+                                const AlwaysStoppedAnimation<Color>(_kMid),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (!widget.readOnly) ...[
+                  OutlinedButton.icon(
+                    onPressed: widget.isSaving ? null : widget.onSave,
+                    icon: widget.isSaving
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.check_circle_outline_rounded,
+                            size: 16),
+                    label: Text(
+                        widget.isSaving
+                            ? _tx('saving')
+                            : _chrome(
+                                PreventiveService().of('form_nav', 'submit')),
+                        style: btnText),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: _kMid,
+                      side: const BorderSide(color: _kMid),
+                      shape: shape,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 18, vertical: 14),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                ],
+                if (!isLast)
+                  ElevatedButton.icon(
+                    onPressed: () => _goToStep(_step + 1),
+                    icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+                    label: Text(
+                      _chrome(PreventiveService().of('form_nav', 'next')),
+                      style: GoogleFonts.poppins(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white),
+                    ),
+                    iconAlignment: IconAlignment.end,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _kMid,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      shape: shape,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 22, vertical: 14),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ── Section panel (the open tab's content) ─────────────────────────────────
   Widget _buildCard({
     required String secNum,
     required String title,
@@ -2097,136 +2172,21 @@ class PreventiveFormState extends State<PreventiveForm> {
     Widget? trailing,
     int? fieldCount,
   }) {
-    final bool isExpanded = _expandedSections.contains(secNum);
-
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(AppRadius.lg),
         border: Border.all(color: AppColors.lightBorder),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.navyDark.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Section Header
-          InkWell(
-            onTap: () {
-              setState(() {
-                if (isExpanded) {
-                  _expandedSections.remove(secNum);
-                } else {
-                  _expandedSections.add(secNum);
-                }
-              });
-            },
-            borderRadius: BorderRadius.vertical(
-              top: const Radius.circular(AppRadius.lg),
-              bottom: Radius.circular(isExpanded ? 0 : AppRadius.lg),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              child: Row(
-                children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: AppColors.navyMid.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      secNum,
-                      style: GoogleFonts.poppins(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.navyDark,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          title,
-                          style: GoogleFonts.poppins(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.navyDark,
-                          ),
-                        ),
-                        if (marathiTitle.isNotEmpty)
-                          Text(
-                            marathiTitle,
-                            style: GoogleFonts.inter(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w500,
-                              color: AppColors.lightSubText,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  if (trailing != null) ...[
-                    trailing,
-                    const SizedBox(width: 8),
-                  ],
-                  if (fieldCount != null && fieldCount > 0)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: AppColors.navyMid.withValues(alpha: 0.07),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(
-                        secNum == '3'
-                            ? '$fieldCount ${_accusedEntries.length == 1 ? 'accused' : 'accused'}'
-                            : '$fieldCount fields',
-                        style: GoogleFonts.poppins(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.navyMid,
-                        ),
-                      ),
-                    ),
-                  const SizedBox(width: 6),
-                  Tooltip(
-                    message: isExpanded ? 'Collapse' : 'Expand',
-                    child: AnimatedRotation(
-                      turns: isExpanded ? 0.5 : 0.0,
-                      duration: const Duration(milliseconds: 250),
-                      curve: Curves.easeInOutCubic,
-                      child: const Icon(
-                        Icons.keyboard_arrow_down_rounded,
-                        color: AppColors.navyMid,
-                        size: 22,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          // Divider and Section Body
-          if (isExpanded) ...[
-            const Divider(height: 1, color: AppColors.lightBorder),
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: child,
-            ),
+          if (trailing != null) ...[
+            Align(alignment: Alignment.centerRight, child: trailing),
+            const SizedBox(height: 10),
           ],
+          child,
         ],
       ),
     );
@@ -2234,8 +2194,9 @@ class PreventiveFormState extends State<PreventiveForm> {
 
   // ── Inputs Builders ────────────────────────────────────────────────────────
   Widget _buildLabel(String text, {bool required = false}) {
-    final cleanText = text.trim().endsWith('*')
-        ? text.trim().substring(0, text.trim().length - 1).trim()
+    final mark = _lb('required_mark').trim();
+    final cleanText = mark.isNotEmpty && text.trim().endsWith(mark)
+        ? text.trim().substring(0, text.trim().length - mark.length).trim()
         : text.trim();
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
@@ -2249,9 +2210,9 @@ class PreventiveFormState extends State<PreventiveForm> {
           ),
           children: [
             if (required)
-              const TextSpan(
-                text: ' *',
-                style: TextStyle(
+              TextSpan(
+                text: _lb('required_mark'),
+                style: const TextStyle(
                   color: AppColors.dangerRed,
                   fontWeight: FontWeight.bold,
                 ),
@@ -2302,7 +2263,6 @@ class PreventiveFormState extends State<PreventiveForm> {
     Widget? suffix,
     ValueChanged<String>? onChanged,
     VoidCallback? onTap,
-    String? section,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2313,10 +2273,7 @@ class PreventiveFormState extends State<PreventiveForm> {
           readOnly: widget.readOnly,
           maxLines: maxLines,
           style: GoogleFonts.poppins(fontSize: 13, color: AppColors.lightText),
-          onTap: () {
-            _setActiveVoiceField(label, controller, section: section);
-            if (onTap != null) onTap();
-          },
+          onTap: onTap,
           onChanged: (val) {
             _markUnsaved();
             if (onChanged != null) onChanged(val);
@@ -2352,7 +2309,7 @@ class PreventiveFormState extends State<PreventiveForm> {
               style:
                   GoogleFonts.poppins(fontSize: 13, color: AppColors.lightText),
               decoration: _inputDecoration(
-                hint: 'DD/MM/YYYY',
+                hint: _hn('date'),
                 suffixIcon: const Icon(Icons.calendar_month_rounded,
                     size: 18, color: AppColors.navyMid),
               ),

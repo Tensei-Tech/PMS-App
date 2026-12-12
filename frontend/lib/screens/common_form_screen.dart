@@ -108,6 +108,9 @@ class CommonFormScreen extends StatefulWidget {
   final ModuleRecord? existingRecord;
   final bool? readOnly;
 
+  /// Open only this section of the case form (the others stay out of reach).
+  final String? focusSection;
+
   const CommonFormScreen({
     super.key,
     this.categoryId,
@@ -118,6 +121,7 @@ class CommonFormScreen extends StatefulWidget {
     this.pageRange,
     this.existingRecord,
     this.readOnly = false,
+    this.focusSection,
   });
 
   @override
@@ -1803,6 +1807,7 @@ class _CommonFormScreenState extends State<CommonFormScreen> {
         subCategory: widget.subCategory,
         existingRecord: widget.existingRecord,
         readOnly: widget.readOnly == true,
+        focusSection: widget.focusSection,
       );
     }
 

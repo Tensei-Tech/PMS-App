@@ -9,6 +9,7 @@ from apps.cases.models import CaseRecord
 from apps.core.tenancy import TenantContext
 from apps.crimetab.models.service_tabs import TadiparRecord
 from apps.crimetab.serializers import FullCaseDetailSerializer, serialize_case_list
+from apps.crimetab.tests.tadipar_settings import seed_tadipar_settings
 from apps.crimetab.views import _save_case_child_entities
 
 # The dynamic form saves each answer at the top level and in two copies
@@ -24,6 +25,7 @@ TADIPAR_EXTRA = {**ANSWERS, 'extra_field_values': dict(ANSWERS), 'dynamic_extra_
 class TadiparTableTests(TestCase):
 
     def setUp(self):
+        seed_tadipar_settings()
         self.ctx = TenantContext('maharashtra')
         self.ctx.__enter__()
 

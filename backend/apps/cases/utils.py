@@ -339,7 +339,7 @@ def get_absconded_cases():
     queryset = (CaseRecord.objects.filter(accused_known_q()).filter(crime_case_q())
                 .exclude(get_license_passport_excluded_q())
                 .exclude(id__in=arrested_in_table_case_ids())
-                .exclude(module_key__in=['ad', 'preventive']))
+                .exclude(module_key__in=database_no_accused_modules()))
     
     # Check arrest date: if arrested date is null/missing -> absconded
     absconded_ids = []
@@ -396,9 +396,9 @@ def get_undetected_excluded_crime_types_q():
     - Missing
     - RTI
     - Repeat Offender (History Sheeter)
-    - Tadipar (Externment)
     - Victim
     - License / Licence / Passport / Arms License
+    Service records such as Tadipar are left out by crime_case_q(), which the callers apply.
     """
     return (
         # DAR
@@ -430,12 +430,6 @@ def get_undetected_excluded_crime_types_q():
         Q(sub_category__iexact='history_sheeter') |
         Q(category_links__category__category_code__in=['STAND_REPEAT_OFFENDER', 'STAND_HISTORY_SHEETER']) |
         Q(category_links__category__category_name__in=['Repeat Offender', 'History Sheeter']) |
-        # Tadipar
-        Q(module_key__iexact='tadipar') |
-        Q(sub_category__iexact='tadipar') |
-        Q(sub_category__icontains='externment') |
-        Q(category_links__category__category_code__in=['STAND_TADIPAR', 'tadipar']) |
-        Q(category_links__category__category_name__iexact='Tadipar') |
         # Victim
         Q(module_key__iexact='victim') |
         Q(sub_category__iexact='victim') |
@@ -456,7 +450,8 @@ def get_undetected_base_queryset(queryset=None):
     Returns base queryset for Undetected cases:
     - accused is null, empty, or unknown/unidentified
     - excludes disposed/closed/resolved cases
-    - excludes DAR, missing, RTI, repeat offender, tadipar, victim, license
+    - excludes DAR, missing, RTI, repeat offender, victim, license, and the service
+      records of crime_case_q() (e.g. Tadipar)
     """
     if queryset is None:
         queryset = CaseRecord.objects.all()
@@ -467,7 +462,7 @@ def get_undetected_base_queryset(queryset=None):
         status__in=['Disposal', 'Disposed', 'Closed', 'Resolved', 'Detected']
     ).exclude(
         # accidental death and preventive records have no accused to trace
-        module_key__in=['ad', 'preventive']
+        module_key__in=database_no_accused_modules()
     ).exclude(
         get_undetected_excluded_crime_types_q()
     ).distinct()
@@ -481,22 +476,42 @@ def get_undetected_base_queryset(queryset=None):
 # ---------------------------------------------------------------------------
 
 # Service records kept in the case table but not crimes: passport / PVR /
-# licence verification, summons / warrant, externment, RTI applications.
+# licence verification, summons / warrant, RTI applications.
 NON_CRIME_MODULES = (
     'passport', 'pvr', 'licence', 'license', 'arms_license', 'arms_licence', 'passport_pvr_lic',
-    'sam_warrant', 'tadipar', 'application', 'rti',
+    'sam_warrant', 'application', 'rti',
 )
+
+
+def database_no_accused_modules():
+    """Modules whose records have no accused to trace (e.g. accidental death, preventive),
+    listed in the database: module_settings cases / no_accused_modules, a JSON list."""
+    from apps.crimetab.services.module_config import get_json_setting
+    names = get_json_setting('cases', 'no_accused_modules', [])
+    return [str(n).strip() for n in names if str(n).strip()] if isinstance(names, list) else []
+
+
+def database_non_crime_modules():
+    """More service modules (e.g. Tadipar, externment), listed in the database:
+    module_settings cases / non_crime_modules, a JSON list matched to a case's
+    module key or sub-category."""
+    from apps.crimetab.services.module_config import get_json_setting
+    names = get_json_setting('cases', 'non_crime_modules', [])
+    return [str(n).strip() for n in names if str(n).strip()] if isinstance(names, list) else []
 
 
 def crime_case_q():
     """Q() keeping crime cases and leaving out service records."""
+    listed = Q()
+    for name in database_non_crime_modules():
+        listed |= Q(module_key__iexact=name) | Q(sub_category__iexact=name)
     return ~(
         Q(module_key__in=NON_CRIME_MODULES)
         | Q(sub_category__icontains='passport')
         | Q(sub_category__icontains='licence')
         | Q(sub_category__icontains='license')
         | Q(sub_category__iexact='sam/warrant')
-        | Q(sub_category__iexact='tadipar')
+        | listed
     )
 
 

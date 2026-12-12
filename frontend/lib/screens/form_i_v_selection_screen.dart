@@ -2237,8 +2237,15 @@ class FormIVStatusTabBar extends StatefulWidget {
     required this.disposalCount,
     required this.onTabChanged,
     this.trailingWidget,
+    this.totalLabel,
+    this.pendingLabel,
+    this.disposalLabel,
   });
 
+  /// Tab names a module gives from its database settings.
+  final String? totalLabel;
+  final String? pendingLabel;
+  final String? disposalLabel;
   final FormIVStatusTab selectedTab;
   final int totalCount;
   final int pendingCount;
@@ -2264,22 +2271,37 @@ class _FormIVStatusTabBarState extends State<FormIVStatusTabBar> {
     final tabs = [
       (
         tab: FormIVStatusTab.total,
+ feature/dynamic-muddemal-tadipar-preventive
+        label: totalLabel ?? 'Total Cases',
+        count: totalCount,
+=======
         label: 'Total Cases',
         count: widget.totalCount,
+        dev
         badgeBg: const Color(0xFFE8F1FC),
         badgeFg: const Color(0xFF1976D2),
       ),
       (
         tab: FormIVStatusTab.pending,
+ feature/dynamic-muddemal-tadipar-preventive
+        label: pendingLabel ?? 'Pending',
+        count: pendingCount,
+=======
         label: 'Pending',
         count: widget.pendingCount,
+ dev
         badgeBg: const Color(0xFFFFF3E0),
         badgeFg: const Color(0xFFE65100),
       ),
       (
         tab: FormIVStatusTab.disposal,
+feature/dynamic-muddemal-tadipar-preventive
+        label: disposalLabel ?? 'Disposal',
+        count: disposalCount,
+=======
         label: 'Disposal',
         count: widget.disposalCount,
+
         badgeBg: const Color(0xFFE8F5E9),
         badgeFg: const Color(0xFF2E7D32),
       ),

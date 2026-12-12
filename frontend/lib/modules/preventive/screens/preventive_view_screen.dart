@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../modules/core/models/base_record.dart';
+import '../../../services/preventive_service.dart';
 import '../../../theme/app_theme.dart';
 import '../../../utils/module_pdf_helper.dart';
 import 'preventive_form_screen.dart';
@@ -18,8 +19,12 @@ class PreventiveDetailViewScreen extends StatelessWidget {
   const PreventiveDetailViewScreen({
     super.key,
     required this.record,
-    this.moduleLabel = 'Preventive Action',
+    this.moduleLabel = '',
   });
+
+  // Every text comes from the database (module_settings preventive / config)
+  String _tx(String key, [Map<String, String>? args]) =>
+      PreventiveService().text(key, args);
 
   @override
   Widget build(BuildContext context) {
@@ -32,7 +37,7 @@ class PreventiveDetailViewScreen extends StatelessWidget {
       backgroundColor: AppColors.lightBg,
       appBar: AppBar(
         title: Text(
-          record.title.isNotEmpty ? record.title : 'Preventive Record Detail',
+          record.title.isNotEmpty ? record.title : _tx('view_title'),
           style: GoogleFonts.poppins(
             fontWeight: FontWeight.w700,
             fontSize: 16,
@@ -48,13 +53,13 @@ class PreventiveDetailViewScreen extends StatelessWidget {
         ),
         actions: [
           IconButton(
-            tooltip: 'Export PDF',
+            tooltip: _tx('view_export_pdf'),
             icon: const Icon(Icons.picture_as_pdf_outlined,
                 color: AppColors.navyMid),
             onPressed: () => ModulePdfHelper.generatePdf(record),
           ),
           IconButton(
-            tooltip: 'Edit Entry',
+            tooltip: _tx('view_edit'),
             icon: const Icon(Icons.edit_outlined, color: AppColors.navyMid),
             onPressed: () {
               Navigator.push(
@@ -99,29 +104,37 @@ class PreventiveViewDocumentView extends StatelessWidget {
     super.key,
     required this.record,
     required this.prevMap,
-    this.moduleLabel = 'Preventive Action',
+    this.moduleLabel = '',
   });
 
-  static const Color _kDark = Color(0xFF0F172A);
-  static const Color _kSec = Color(0xFF64748B);
-  static const Color _kTeal = Color(0xFF0EA5E9);
-  static const Color _kBorder = Color(0xFFE2E8F0);
-  static const Color _kCardBg = Colors.white;
-  static const Color _kSubtleBg = Color(0xFFF8FAFC);
-  static const Color _kGreen = Color(0xFF10B981);
-  static const Color _kRed = Color(0xFFEF4444);
-  static const Color _kAmber = Color(0xFFF59E0B);
+  // Every text, compared word and placeholder comes from the database
+  // (module_settings preventive / config)
+  String _tx(String key, [Map<String, String>? args]) =>
+      PreventiveService().text(key, args);
+  String _vl(String key) => PreventiveService().value(key);
+  String _sm(String key) => PreventiveService().sectionMarathiTitle(key);
+  String get _dash => _tx('empty_value');
 
-  String _val(dynamic v, {String fallback = '—'}) {
-    if (v == null) return fallback;
+  // The app's own theme colors, like the other forms
+  static const Color _kDark = AppColors.navyDark;
+  static const Color _kSec = AppColors.lightSubText;
+  static const Color _kTeal = AppColors.navyMid;
+  static const Color _kBorder = AppColors.lightBorder;
+  static const Color _kCardBg = Colors.white;
+  static const Color _kSubtleBg = AppColors.lightBg;
+
+  String _val(dynamic v, {String? fallback}) {
+    final empty = fallback ?? _dash;
+    if (v == null) return empty;
     final s = v.toString().trim();
-    return s.isEmpty ? fallback : s;
+    return s.isEmpty ? empty : s;
   }
 
   @override
   Widget build(BuildContext context) {
-    final formMap = (prevMap['preventiveForm'] is Map)
-        ? Map<String, dynamic>.from(prevMap['preventiveForm'] as Map)
+    final formMap = (prevMap[kPreventiveFormExtraFieldsKey] is Map)
+        ? Map<String, dynamic>.from(
+            prevMap[kPreventiveFormExtraFieldsKey] as Map)
         : prevMap;
 
     final caseRef = (formMap['caseRef'] is Map)
@@ -211,18 +224,20 @@ class PreventiveViewDocumentView extends StatelessWidget {
 
         // ── 1. Case & Crime Reference ───────────────────────────────────────
         _buildCard(
-          title: 'Case & Crime Reference',
-          marathiTitle: 'गुन्हा व खटला संदर्भ',
+          title: _tx('view_section_case'),
+          marathiTitle: _sm('case_ref'),
           icon: Icons.folder_copy_rounded,
           children: [
             _buildGridRow([
-              _FieldData('Crime No. / FIR No. / NC no.', crimeNo, isBold: true),
-              _FieldData('Arrest Date', regDate),
+              _FieldData(_tx('view_crime_no'), crimeNo, isBold: true),
+              _FieldData(_tx('view_reg_date'), regDate),
             ]),
             _buildDivider(),
             _buildGridRow([
-              _FieldData('Crime Category', crimeCategory, isChip: true),
-              _FieldData('Case Status', caseStatus, isStatusChip: true),
+              _FieldData(_tx('view_crime_category'), crimeCategory,
+                  isChip: true),
+              _FieldData(_tx('view_case_status'), caseStatus,
+                  isStatusChip: true),
             ]),
           ],
         ),
@@ -230,18 +245,18 @@ class PreventiveViewDocumentView extends StatelessWidget {
 
         // ── 2. Sections & Acts (Filter by Section) ──────────────────────────
         _buildCard(
-          title: 'Sections (BNS / Other Acts)',
-          marathiTitle: 'कलमे व कायदे (BNS / इतर कायदे)',
+          title: _tx('view_section_sections'),
+          marathiTitle: _sm('sections'),
           icon: Icons.gavel_rounded,
           children: [
-            _buildField('Primary Act', selectedAct, isBold: true),
+            _buildField(_tx('view_primary_act'), selectedAct, isBold: true),
             if (selectedSectionsList.isNotEmpty) ...[
               const SizedBox(height: 10),
               _buildSectionsBadgeWrap(selectedAct, selectedSectionsList),
             ],
-            if (otherSections != '—') ...[
+            if (otherSections != _dash) ...[
               _buildDivider(),
-              _buildField('Other Acts / Custom Sections', otherSections),
+              _buildField(_tx('view_other_sections'), otherSections),
             ],
           ],
         ),
@@ -249,8 +264,8 @@ class PreventiveViewDocumentView extends StatelessWidget {
 
         // ── 3. Accused Name(s) & Preventive Action Details ──────────────────
         _buildCard(
-          title: 'Accused Name(s) & Action Status',
-          marathiTitle: 'आरोपीचे नाव व कारवाई स्थिती',
+          title: _tx('view_section_accused'),
+          marathiTitle: _sm('accused_view'),
           icon: Icons.people_alt_rounded,
           children: [
             if (accusedList.isNotEmpty) ...[
@@ -258,11 +273,11 @@ class PreventiveViewDocumentView extends StatelessWidget {
                 _buildAccusedItem(i + 1, accusedList[i]),
             ] else ...[
               _buildField(
-                'Accused Name(s)',
+                _tx('view_accused_names'),
                 _val(
                   record.extraFields['accusedNames'] ??
                       record.extraFields['accused'] ??
-                      '—',
+                      _dash,
                 ),
                 isBold: true,
               ),
@@ -273,41 +288,41 @@ class PreventiveViewDocumentView extends StatelessWidget {
 
         // ── 4. Preventive / Istegasha Details ───────────────────────────────
         _buildCard(
-          title: 'Preventive & Istegasha Details',
-          marathiTitle: 'प्रतिबंधक / इस्तेगाशा तपशील',
+          title: _tx('view_section_istegasha'),
+          marathiTitle: _sm('istegasha'),
           icon: Icons.shield_outlined,
           children: [
             _buildGridRow([
               _FieldData(
-                'Preventive Section Act / प्रतिबंधक कलम कायदा',
+                _tx('view_prev_section_act'),
                 preventiveSectionAct,
                 isBold: true,
               ),
               _FieldData(
-                'Preventive No. / इस्तेगाशा नंबर',
+                _tx('view_prev_no'),
                 preventiveNo,
                 isBold: true,
               ),
             ]),
             _buildDivider(),
             _buildGridRow([
-              _FieldData('Date of Preventive', preventiveDate),
-              _FieldData('Outward Number', outwardNo),
+              _FieldData(_tx('view_prev_date'), preventiveDate),
+              _FieldData(_tx('view_outward_no'), outwardNo),
             ]),
             _buildDivider(),
-            _buildField('Investigating Officer (IO)', ioName, isBold: true),
+            _buildField(_tx('view_io'), ioName, isBold: true),
           ],
         ),
 
         // ── 5. Remarks / Action Summary (if available) ──────────────────────
-        if (remarks != '—') ...[
+        if (remarks != _dash) ...[
           const SizedBox(height: 16),
           _buildCard(
-            title: 'Remarks / Action Summary',
-            marathiTitle: 'तपशील व टिप्पण्या',
+            title: _tx('view_section_remarks'),
+            marathiTitle: _sm('remarks_view'),
             icon: Icons.notes_rounded,
             children: [
-              _buildField('Action Summary / Order Details', remarks),
+              _buildField(_tx('view_action_summary'), remarks),
             ],
           ),
         ],
@@ -319,38 +334,12 @@ class PreventiveViewDocumentView extends StatelessWidget {
 
   // ── Header Status Badges Card ─────────────────────────────────────────────
   Widget _buildStatusHeaderCard(String riskFlag, String actionStatus) {
-    final isHigh = riskFlag.contains('High');
-    final isSensitive = riskFlag.contains('Sensitive');
-
-    Color riskBg = const Color(0xFFFEE2E2);
-    Color riskBorder = _kRed;
-    Color riskText = _kRed;
-
-    if (isSensitive) {
-      riskBg = const Color(0xFFFEF3C7);
-      riskBorder = _kAmber;
-      riskText = const Color(0xFFD97706);
-    } else if (!isHigh) {
-      riskBg = _kTeal.withValues(alpha: 0.12);
-      riskBorder = _kTeal;
-      riskText = _kTeal;
-    }
-
-    final isCompleted = actionStatus.contains('Completed');
-    final isPartial = actionStatus.contains('Partially');
-    Color actionBg = const Color(0xFFFEF2F2);
-    Color actionBorder = _kRed;
-    Color actionText = _kRed;
-
-    if (isCompleted) {
-      actionBg = const Color(0xFFECFDF5);
-      actionBorder = _kGreen;
-      actionText = const Color(0xFF047857);
-    } else if (isPartial) {
-      actionBg = const Color(0xFFFFFBEB);
-      actionBorder = _kAmber;
-      actionText = const Color(0xFFB45309);
-    }
+    final riskBg = _kTeal.withValues(alpha: 0.10);
+    const riskBorder = _kTeal;
+    const riskText = _kTeal;
+    final actionBg = _kTeal.withValues(alpha: 0.10);
+    const actionBorder = _kTeal;
+    const actionText = _kTeal;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -377,7 +366,7 @@ class PreventiveViewDocumentView extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                'Risk Flag: ',
+                _tx('view_risk_flag'),
                 style: GoogleFonts.poppins(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
@@ -409,7 +398,7 @@ class PreventiveViewDocumentView extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                'Action Status: ',
+                _tx('view_action_status'),
                 style: GoogleFonts.poppins(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
@@ -446,7 +435,7 @@ class PreventiveViewDocumentView extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Applied Sections',
+          _tx('view_applied_sections'),
           style: GoogleFonts.poppins(
             fontSize: 11,
             fontWeight: FontWeight.w600,
@@ -461,16 +450,16 @@ class PreventiveViewDocumentView extends StatelessWidget {
             return Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               decoration: BoxDecoration(
-                color: const Color(0xFFEEF2FF),
+                color: _kTeal.withValues(alpha: 0.08),
                 borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: const Color(0xFFC7D2FE)),
+                border: Border.all(color: _kTeal.withValues(alpha: 0.25)),
               ),
               child: Text(
                 '$act $sec',
                 style: GoogleFonts.poppins(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
-                  color: const Color(0xFF3730A3),
+                  color: _kTeal,
                 ),
               ),
             );
@@ -484,14 +473,15 @@ class PreventiveViewDocumentView extends StatelessWidget {
   Widget _buildAccusedItem(int index, dynamic item) {
     if (item is! Map) return const SizedBox.shrink();
     final map = Map<String, dynamic>.from(item);
-    final name = _val(map['name'], fallback: 'Accused $index');
-    final actionType = _val(map['actionType'], fallback: 'Arrested');
-    final bondTaken = _val(map['bondTaken'], fallback: 'No');
+    final name =
+        _val(map['name'], fallback: _tx('view_accused_n', {'n': '$index'}));
+    final actionType = _val(map['actionType'], fallback: _vl('arrested'));
+    final bondTaken = _val(map['bondTaken'], fallback: _vl('no'));
     final bondDetails = _val(map['bondDetails'], fallback: '');
 
-    final isArrested = actionType == 'Arrested';
-    final isNotice = actionType == 'Notice Issued';
-    final isBondYes = bondTaken == 'Yes';
+    final isArrested = actionType == _vl('arrested');
+    final isNotice = actionType == _vl('notice_issued');
+    final isBondYes = bondTaken == _vl('yes');
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -513,7 +503,7 @@ class PreventiveViewDocumentView extends StatelessWidget {
                   borderRadius: BorderRadius.circular(4),
                 ),
                 child: Text(
-                  'Accused $index',
+                  _tx('view_accused_n', {'n': '$index'}),
                   style: GoogleFonts.poppins(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
@@ -544,7 +534,7 @@ class PreventiveViewDocumentView extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Action / Status',
+                      _tx('view_action'),
                       style: GoogleFonts.poppins(
                         fontSize: 11,
                         color: _kSec,
@@ -556,16 +546,12 @@ class PreventiveViewDocumentView extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 8, vertical: 4),
                       decoration: BoxDecoration(
-                        color: isArrested
-                            ? const Color(0xFFDCFCE7)
-                            : (isNotice
-                                ? const Color(0xFFE0E7FF)
-                                : const Color(0xFFF1F5F9)),
+                        color: (isArrested || isNotice)
+                            ? _kTeal.withValues(alpha: 0.10)
+                            : _kSubtleBg,
                         borderRadius: BorderRadius.circular(5),
                         border: Border.all(
-                          color: isArrested
-                              ? _kGreen
-                              : (isNotice ? const Color(0xFF6366F1) : _kBorder),
+                          color: (isArrested || isNotice) ? _kTeal : _kBorder,
                         ),
                       ),
                       child: Text(
@@ -573,9 +559,7 @@ class PreventiveViewDocumentView extends StatelessWidget {
                         style: GoogleFonts.poppins(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
-                          color: isArrested
-                              ? const Color(0xFF15803D)
-                              : (isNotice ? const Color(0xFF4338CA) : _kSec),
+                          color: (isArrested || isNotice) ? _kTeal : _kSec,
                         ),
                       ),
                     ),
@@ -590,7 +574,7 @@ class PreventiveViewDocumentView extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Bond Taken (Y/N)',
+                      _tx('view_bond_yn'),
                       style: GoogleFonts.poppins(
                         fontSize: 11,
                         color: _kSec,
@@ -603,19 +587,19 @@ class PreventiveViewDocumentView extends StatelessWidget {
                           horizontal: 8, vertical: 4),
                       decoration: BoxDecoration(
                         color: isBondYes
-                            ? const Color(0xFFDCFCE7)
-                            : const Color(0xFFF1F5F9),
+                            ? _kTeal.withValues(alpha: 0.10)
+                            : _kSubtleBg,
                         borderRadius: BorderRadius.circular(5),
                         border: Border.all(
-                          color: isBondYes ? _kGreen : _kBorder,
+                          color: isBondYes ? _kTeal : _kBorder,
                         ),
                       ),
                       child: Text(
-                        'Bond Taken: $bondTaken',
+                        _tx('view_bond_taken', {'value': bondTaken}),
                         style: GoogleFonts.poppins(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
-                          color: isBondYes ? const Color(0xFF15803D) : _kSec,
+                          color: isBondYes ? _kTeal : _kSec,
                         ),
                       ),
                     ),
@@ -627,7 +611,7 @@ class PreventiveViewDocumentView extends StatelessWidget {
           if (isBondYes && bondDetails.isNotEmpty) ...[
             const SizedBox(height: 8),
             Text(
-              'Bond Details: $bondDetails',
+              _tx('view_bond_details', {'value': bondDetails}),
               style: GoogleFonts.poppins(
                 fontSize: 11,
                 color: _kDark,
@@ -796,16 +780,16 @@ class PreventiveViewDocumentView extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: BoxDecoration(
-              color: const Color(0xFFEEF2FF),
+              color: _kTeal.withValues(alpha: 0.10),
               borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: const Color(0xFF818CF8)),
+              border: Border.all(color: _kTeal.withValues(alpha: 0.5)),
             ),
             child: Text(
               data.value,
               style: GoogleFonts.poppins(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
-                color: const Color(0xFF4338CA),
+                color: _kTeal,
               ),
             ),
           ),

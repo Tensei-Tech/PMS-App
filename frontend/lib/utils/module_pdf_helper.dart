@@ -13,6 +13,7 @@ import '../modules/core/models/base_record.dart';
 import '../modules/mpda/utils/mpda_form_pdf.dart';
 import '../modules/preventive/utils/preventive_form_pdf.dart';
 import '../services/case_service.dart';
+import '../services/preventive_service.dart';
 import 'ad_firestore_payload.dart';
 import 'app_constants.dart';
 import 'common_form_module.dart';
@@ -39,7 +40,9 @@ class ModulePdfHelper {
   static const String _kNcFormExtraFieldsKey = 'ncForm';
   static const String _kMissingFormExtraFieldsKey = 'missingForm';
   static const String _kMpdaFormExtraFieldsKey = 'mpdaForm';
-  static const String _kPreventiveFormExtraFieldsKey = 'preventiveForm';
+  // The key the Preventive form document is saved under, from the database
+  static String get _kPreventiveFormExtraFieldsKey =>
+      PreventiveService().formKey;
 
   /// When [_kNcFormExtraFieldsKey] is present — generates NC PDF bytes.
   static Future<PdfGeneratedResult?> buildNcFormPdfResult(
@@ -245,8 +248,8 @@ class ModulePdfHelper {
       policeStation: record.stationName,
     );
     final title = record.caseNumber.isNotEmpty
-        ? 'Preventive Report - ${record.caseNumber}'
-        : 'Preventive Action Report';
+        ? PreventiveService().text('pdf_title', {'crime_no': record.caseNumber})
+        : PreventiveService().text('pdf_subtitle');
     final fileName = '${title.replaceAll(' ', '_')}.pdf';
     return PdfGeneratedResult(bytes: bytes, fileName: fileName, title: title);
   }

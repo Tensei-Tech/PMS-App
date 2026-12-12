@@ -1,6 +1,7 @@
 import io
 import re
 import datetime
+from django.utils import timezone
 import logging
 from django.db import connection, transaction
 from django.db.models import Q, Max, Count
@@ -1063,6 +1064,7 @@ _RTI_REMINDER_SETTING_KEYS = [
     'manual_reminder_title', 'manual_reminder_message', 'manual_reminder_sent_message',
     'manual_reminder_no_officer_message', 'manual_reminder_info_given_message',
     'date_format', 'serial_prefix', 'serial_format',
+    'reminder_poll_seconds', 'manual_reminder_visible_days',
 ]
 
 
@@ -1134,9 +1136,18 @@ class RTIRemindersView(APIView):
                 .order_by('due_date', 'rti_id')
             )
             from apps.users.models import NotificationRecord
-            manual = list(NotificationRecord.objects.filter(
-                category=RTI_MANUAL_REMINDER_CATEGORY, target_user_uid=uid, is_read=False,
-            ).order_by('-created_at')[:50])
+            # Manual reminders stay listed (read or not) for visible_days while the
+            # application is unanswered; reading them only clears the bell
+            visible_days = _rti_int(smap, 'manual_reminder_visible_days', 30)
+            since = timezone.now() - datetime.timedelta(days=visible_days)
+            all_manual = list(NotificationRecord.objects.filter(
+                category=RTI_MANUAL_REMINDER_CATEGORY, target_user_uid=uid, created_at__gte=since,
+            ).order_by('-created_at'))
+            unread_rti = {m.registration_uid for m in all_manual if not m.is_read}
+            latest = {}
+            for m in all_manual:  # one line per application: the latest reminder
+                latest.setdefault(m.registration_uid, m)
+            manual = list(latest.values())[:50]
             # Manual reminders of applications that are now answered are dropped too
             manual_rti_ids = {int(m.registration_uid) for m in manual
                               if str(m.registration_uid or '').isdigit()}
@@ -1151,7 +1162,7 @@ class RTIRemindersView(APIView):
         for m in manual:
             results.append({
                 'id': f'manual-{m.id}', 'kind': 'manual', 'title': m.title, 'message': m.body,
-                'days_left': None, 'due_date': '',
+                'days_left': None, 'due_date': '', 'unread': m.registration_uid in unread_rti,
             })
         for r in rows:
             kind = rti_reminder_kind(r.due_date, today, first, second, daily_from)
@@ -1173,7 +1184,8 @@ class RTIRemindersView(APIView):
                 'message': _safe_format(smap.get('reminder_message'), values),
                 'days_left': int(values['days_left']), 'due_date': values['due_date'],
             })
-        return Response({'count': len(results), 'labels': labels, 'results': results})
+        return Response({'count': len(results), 'labels': labels, 'results': results,
+                         'poll_seconds': _rti_int(smap, 'reminder_poll_seconds', 0)})
 
 
 class RTIRemindersSeenView(APIView):

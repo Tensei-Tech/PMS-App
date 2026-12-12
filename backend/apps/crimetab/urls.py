@@ -18,8 +18,12 @@ from apps.crimetab.views import (
     FormSchemaView,
     OptionValuesView,
     PreventiveConfigView,
+    ModuleListCardView,
 )
 
+from apps.cases.views_preventive_reminder import (
+    PreventiveRemindersSeenView, PreventiveRemindersView, PreventiveRemindView, PreventiveStatusesView,
+    PreventiveListTabsView)
 from apps.cases.views import (
     ItssoCasesView,
     ItssoIOWiseView,
@@ -176,6 +180,17 @@ urlpatterns = [
 
     # Preventive dynamic configuration
     path('preventive/config/', PreventiveConfigView.as_view(), name='preventive-config'),
+    # The list's Remind button: notify the case's Investigating Officer now
+    # The officer's unread Preventive reminders (notification screen, bell badge)
+    # Status of each Preventive case from its accused (done / in progress / pending)
+    path('preventive/statuses/', PreventiveStatusesView.as_view(), name='preventive-statuses'),
+    # Extra tabs of the Preventive list (My Cases / All Cases / Other Preventive)
+    path('preventive/list-tabs/', PreventiveListTabsView.as_view(), name='preventive-list-tabs'),
+    path('preventive/reminders/seen/', PreventiveRemindersSeenView.as_view(), name='preventive-reminders-seen'),
+    path('preventive/reminders/', PreventiveRemindersView.as_view(), name='preventive-reminders'),
+    path('preventive/<str:case_id>/remind/', PreventiveRemindView.as_view(), name='preventive-remind'),
+    # A module's row-style list card (columns, actions) from module_settings
+    path('list-card/<str:module_key>/', ModuleListCardView.as_view(), name='module-list-card'),
 
     # Options route for dynamic drop-downs & radios (e.g. GET /api/options/<group>/)
     path('options/<str:group>/', OptionValuesView.as_view(), name='option-values-by-group'),

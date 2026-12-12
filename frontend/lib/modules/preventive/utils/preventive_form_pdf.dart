@@ -7,6 +7,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import '../../../services/backend_case_service.dart';
+import '../../../services/preventive_service.dart';
 import '../../../utils/pdf_unicode_fonts.dart';
 
 class PreventiveFormPdfHelper {
@@ -22,11 +23,38 @@ class PreventiveFormPdfHelper {
   static const _kBorder = PdfColor.fromInt(0xFFCBD5E1);
   static const _kWhite = PdfColors.white;
 
+  // Every text of the report is in the database
+  // (module_settings preventive / config -> form_pdf).
+  static String _t(String key, [Map<String, String>? args]) =>
+      PreventiveService().of('form_pdf', key, args);
+
+  /// What an empty value shows as.
+  static String get _dash => PreventiveService().text('empty_value');
+
+  /// The colour of the first of the database's [word, tone] rules [value] holds.
+  static PdfColor _toneColor(String key, String value) {
+    final lower = value.toLowerCase();
+    final rules = PreventiveService().group('form_pdf')[key];
+    for (final rule in rules is List ? rules : const []) {
+      if (rule is List &&
+          rule.length > 1 &&
+          lower.contains(rule[0].toString())) {
+        return switch (rule[1].toString()) {
+          'danger' => _kRed,
+          'warning' => _kAmber,
+          'success' => _kGreen,
+          _ => _kDark,
+        };
+      }
+    }
+    return _kDark;
+  }
+
   /// Sanitizes text by stripping emojis or special symbol glyphs that cause missing font boxes
   static String _cleanText(dynamic v) {
-    if (v == null) return '—';
+    if (v == null) return _dash;
     var s = v.toString().trim();
-    if (s.isEmpty) return '—';
+    if (s.isEmpty) return _dash;
     // Remove emoji and symbol unicode ranges
     s = s
         .replaceAll(
@@ -37,12 +65,12 @@ class PreventiveFormPdfHelper {
           '',
         )
         .trim();
-    return s.isEmpty ? '—' : s;
+    return s.isEmpty ? _dash : s;
   }
 
   /// Resolves raw section numbers (e.g. "25", "101") to their full descriptive titles (e.g. "25 - Unlawful Possession of Arms")
   static String _resolveSectionFullName(String? actKey, dynamic rawSections) {
-    if (rawSections == null) return '—';
+    if (rawSections == null) return _dash;
 
     List<String> sectionList = [];
     if (rawSections is List) {
@@ -52,14 +80,14 @@ class PreventiveFormPdfHelper {
           .toList();
     } else {
       final s = rawSections.toString().trim();
-      if (s.isEmpty || s == '—') return '—';
+      if (s.isEmpty || s == _dash) return _dash;
       sectionList = s
           .split(RegExp(r'[,;]\s*'))
           .where((e) => e.trim().isNotEmpty)
           .toList();
     }
 
-    if (sectionList.isEmpty) return '—';
+    if (sectionList.isEmpty) return _dash;
 
     // Build fast lookup dictionary from BackendCaseService.cachedActData
     final Map<String, String> actSectionMap = {};
@@ -122,6 +150,7 @@ class PreventiveFormPdfHelper {
     String? district,
     PdfPageFormat format = PdfPageFormat.a4,
   }) async {
+    await PreventiveService().fetchConfig();
     final formMap = (data['preventiveForm'] is Map<String, dynamic>)
         ? data['preventiveForm'] as Map<String, dynamic>
         : data;
@@ -137,9 +166,9 @@ class PreventiveFormPdfHelper {
         effectiveAccusedList = [
           {
             'name': legacyAccused,
-            'actionType': '—',
-            'bondTaken': '—',
-            'bondDetails': '—',
+            'actionType': _dash,
+            'bondTaken': _dash,
+            'bondDetails': _dash,
           }
         ];
       }
@@ -151,14 +180,14 @@ class PreventiveFormPdfHelper {
     final crimeNo = _cleanText(
       caseRef['crimeNo']?.toString().isNotEmpty == true
           ? caseRef['crimeNo']
-          : (data['caseNumber'] ?? data['case_number'] ?? '—'),
+          : (data['caseNumber'] ?? data['case_number'] ?? _dash),
     );
     final regDate = _cleanText(caseRef['regDate']);
     final crimeCategory = _cleanText(caseRef['crimeCategory']);
     final caseStatus = _cleanText(
       caseRef['caseStatus']?.toString().isNotEmpty == true
           ? caseRef['caseStatus']
-          : (data['status'] ?? '—'),
+          : (data['status'] ?? _dash),
     );
 
     final selectedAct = _cleanText(sections['act']);
@@ -178,7 +207,7 @@ class PreventiveFormPdfHelper {
               data['preventiveSecAct'] ??
               data['preventiveAct'] ??
               istegasha['act'] ??
-              '—'),
+              _dash),
     );
 
     final preventiveNo = _cleanText(istegasha['preventiveNo']);
@@ -187,13 +216,13 @@ class PreventiveFormPdfHelper {
     final ioName = _cleanText(
       istegasha['ioName']?.toString().isNotEmpty == true
           ? istegasha['ioName']
-          : (data['assignedOfficer'] ?? data['assigned_officer'] ?? '—'),
+          : (data['assignedOfficer'] ?? data['assigned_officer'] ?? _dash),
     );
 
     final riskFlag = _cleanText(
       riskAndStatus['riskFlag']?.toString().isNotEmpty == true
           ? riskAndStatus['riskFlag']
-          : (data['priority'] ?? '—'),
+          : (data['priority'] ?? _dash),
     );
     final actionStatus = _cleanText(riskAndStatus['actionStatus']);
     final remarks = _cleanText(riskAndStatus['remarks']);
@@ -202,7 +231,7 @@ class PreventiveFormPdfHelper {
         ? policeStation
         : (district != null && district.isNotEmpty
             ? district
-            : 'Maharashtra Police');
+            : _t('default_station'));
     final distLabel = (district != null && district.isNotEmpty) ? district : '';
 
     pw.ThemeData theme;
@@ -233,7 +262,7 @@ class PreventiveFormPdfHelper {
     }
 
     final doc = pw.Document(theme: theme);
-    final printTime = DateFormat('dd/MM/yyyy hh:mm a').format(DateTime.now());
+    final printTime = DateFormat(_t('date_format')).format(DateTime.now());
 
     doc.addPage(
       pw.MultiPage(
@@ -255,11 +284,15 @@ class PreventiveFormPdfHelper {
                   mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                   children: [
                     pw.Text(
-                      'PREVENTIVE ACTION & ISTEGASHA REPORT — $crimeNo',
+                      _t('header_continued',
+                          {'title': _t('title'), 'crime_no': crimeNo}),
                       style: const pw.TextStyle(fontSize: 7.5, color: _kSec),
                     ),
                     pw.Text(
-                      'Page ${ctx.pageNumber} of ${ctx.pagesCount}',
+                      _t('page', {
+                        'page': '${ctx.pageNumber}',
+                        'pages': '${ctx.pagesCount}'
+                      }),
                       style: const pw.TextStyle(fontSize: 7.5, color: _kSec),
                     ),
                   ],
@@ -269,7 +302,7 @@ class PreventiveFormPdfHelper {
         build: (pw.Context ctx) => [
           // Section 1: Case & Crime Reference (Excel Table)
           _buildExcelSectionHeader(
-              '1', 'CASE & CRIME REFERENCE', 'गुन्हा व खटला संदर्भ'),
+              '1', _t('section_case'), _t('section_case_marathi')),
           pw.Table(
             border: pw.TableBorder.all(color: _kBorder, width: 0.5),
             columnWidths: const {
@@ -281,18 +314,18 @@ class PreventiveFormPdfHelper {
             children: [
               pw.TableRow(
                 children: [
-                  _buildLabelCell('Crime / FIR / NC No.'),
+                  _buildLabelCell(_t('crime_no')),
                   _buildValueCell(crimeNo, isBold: true),
-                  _buildLabelCell('Arrest Date'),
+                  _buildLabelCell(_t('arrest_date')),
                   _buildValueCell(regDate),
                 ],
               ),
               pw.TableRow(
                 decoration: const pw.BoxDecoration(color: _kRowAltBg),
                 children: [
-                  _buildLabelCell('Crime Category'),
+                  _buildLabelCell(_t('crime_category')),
                   _buildValueCell(crimeCategory),
-                  _buildLabelCell('Case Status'),
+                  _buildLabelCell(_t('case_status')),
                   _buildValueCell(caseStatus),
                 ],
               ),
@@ -302,7 +335,7 @@ class PreventiveFormPdfHelper {
 
           // Section 2: Acts & Sections (Excel Table)
           _buildExcelSectionHeader(
-              '2', 'ACTS & SECTIONS (BNS / OTHER ACTS)', 'कलमे व कायदे'),
+              '2', _t('section_acts'), _t('section_acts_marathi')),
           pw.Table(
             border: pw.TableBorder.all(color: _kBorder, width: 0.5),
             columnWidths: const {
@@ -314,17 +347,17 @@ class PreventiveFormPdfHelper {
             children: [
               pw.TableRow(
                 children: [
-                  _buildLabelCell('Selected Act'),
+                  _buildLabelCell(_t('selected_act')),
                   _buildValueCell(selectedAct),
-                  _buildLabelCell('Sections (कलमे)'),
+                  _buildLabelCell(_t('sections')),
                   _buildValueCell(selectedSections, isBold: true),
                 ],
               ),
-              if (otherSections != '—' && otherSections.isNotEmpty)
+              if (otherSections != _dash && otherSections.isNotEmpty)
                 pw.TableRow(
                   decoration: const pw.BoxDecoration(color: _kRowAltBg),
                   children: [
-                    _buildLabelCell('Other / Custom Sections'),
+                    _buildLabelCell(_t('other_sections')),
                     _buildValueCell(otherSections),
                     _buildLabelCell(''),
                     _buildValueCell(''),
@@ -337,8 +370,8 @@ class PreventiveFormPdfHelper {
           // Section 3: Accused & Action Table (Excel Table)
           _buildExcelSectionHeader(
             '3',
-            'ACCUSED & PREVENTIVE ACTION DETAILS',
-            'आरोपी व प्रतिबंधक कारवाई तपशील',
+            _t('section_accused'),
+            _t('section_accused_marathi'),
           ),
           effectiveAccusedList.isEmpty
               ? pw.Container(
@@ -347,7 +380,7 @@ class PreventiveFormPdfHelper {
                     border: pw.Border.all(color: _kBorder, width: 0.5),
                   ),
                   child: pw.Text(
-                    'No accused records entered',
+                    _t('no_accused'),
                     style: const pw.TextStyle(fontSize: 8, color: _kSec),
                   ),
                 )
@@ -364,11 +397,11 @@ class PreventiveFormPdfHelper {
                     pw.TableRow(
                       decoration: const pw.BoxDecoration(color: _kLabelBg),
                       children: [
-                        _buildTh('#'),
-                        _buildTh('Accused Name (नाव)'),
-                        _buildTh('Action / Status'),
-                        _buildTh('Bond Taken'),
-                        _buildTh('Bond Amount / Surety Details'),
+                        _buildTh(_t('col_number')),
+                        _buildTh(_t('col_accused')),
+                        _buildTh(_t('col_action')),
+                        _buildTh(_t('col_bond')),
+                        _buildTh(_t('col_bond_details')),
                       ],
                     ),
                     for (int i = 0; i < effectiveAccusedList.length; i++)
@@ -415,8 +448,8 @@ class PreventiveFormPdfHelper {
           pw.SizedBox(height: 8),
 
           // Section 4: Preventive & Istegasha Details (Excel Table)
-          _buildExcelSectionHeader('4', 'PREVENTIVE & ISTEGASHA DETAILS',
-              'प्रतिबंधक / इस्तेगाशा तपशील'),
+          _buildExcelSectionHeader(
+              '4', _t('section_istegasha'), _t('section_istegasha_marathi')),
           pw.Table(
             border: pw.TableBorder.all(color: _kBorder, width: 0.5),
             columnWidths: const {
@@ -428,24 +461,24 @@ class PreventiveFormPdfHelper {
             children: [
               pw.TableRow(
                 children: [
-                  _buildLabelCell('Preventive Section Act'),
+                  _buildLabelCell(_t('preventive_section_act')),
                   _buildValueCell(preventiveSectionAct, isBold: true),
-                  _buildLabelCell('Preventive No. (इस्तेगाशा क्र.)'),
+                  _buildLabelCell(_t('preventive_no')),
                   _buildValueCell(preventiveNo, isBold: true),
                 ],
               ),
               pw.TableRow(
                 decoration: const pw.BoxDecoration(color: _kRowAltBg),
                 children: [
-                  _buildLabelCell('Date of Preventive'),
+                  _buildLabelCell(_t('preventive_date')),
                   _buildValueCell(preventiveDate),
-                  _buildLabelCell('Outward No. (जावक क्र.)'),
+                  _buildLabelCell(_t('outward_no')),
                   _buildValueCell(outwardNo),
                 ],
               ),
               pw.TableRow(
                 children: [
-                  _buildLabelCell('Investigating Officer (IO)'),
+                  _buildLabelCell(_t('io')),
                   _buildValueCell(ioName, isBold: true),
                   _buildLabelCell(''),
                   _buildValueCell(''),
@@ -458,8 +491,8 @@ class PreventiveFormPdfHelper {
           // Section 5: Risk Flag & Action Status (Excel Table)
           _buildExcelSectionHeader(
             '5',
-            'RISK FLAG & PREVENTIVE ACTION STATUS',
-            'जोखीम ध्वज व कारवाई स्थिती',
+            _t('section_risk'),
+            _t('section_risk_marathi'),
           ),
           pw.Table(
             border: pw.TableBorder.all(color: _kBorder, width: 0.5),
@@ -472,17 +505,17 @@ class PreventiveFormPdfHelper {
             children: [
               pw.TableRow(
                 children: [
-                  _buildLabelCell('Risk Flag (जोखीम)'),
+                  _buildLabelCell(_t('risk_flag')),
                   _buildStatusCell(riskFlag, isRisk: true),
-                  _buildLabelCell('Action Status (कारवाई स्थिती)'),
+                  _buildLabelCell(_t('action_status')),
                   _buildStatusCell(actionStatus, isRisk: false),
                 ],
               ),
-              if (remarks != '—' && remarks.isNotEmpty)
+              if (remarks != _dash && remarks.isNotEmpty)
                 pw.TableRow(
                   decoration: const pw.BoxDecoration(color: _kRowAltBg),
                   children: [
-                    _buildLabelCell('Remarks / Summary'),
+                    _buildLabelCell(_t('remarks')),
                     _buildValueCell(remarks),
                     _buildLabelCell(''),
                     _buildValueCell(''),
@@ -502,7 +535,7 @@ class PreventiveFormPdfHelper {
                   pw.Container(width: 140, height: 0.8, color: _kBorder),
                   pw.SizedBox(height: 4),
                   pw.Text(
-                    'Investigating Officer (IO)',
+                    _t('signature_io'),
                     style: pw.TextStyle(
                       fontSize: 8,
                       fontWeight: pw.FontWeight.bold,
@@ -521,7 +554,7 @@ class PreventiveFormPdfHelper {
                   pw.Container(width: 140, height: 0.8, color: _kBorder),
                   pw.SizedBox(height: 4),
                   pw.Text(
-                    'Police Station In-Charge / PI',
+                    _t('signature_incharge'),
                     style: pw.TextStyle(
                       fontSize: 8,
                       fontWeight: pw.FontWeight.bold,
@@ -529,7 +562,7 @@ class PreventiveFormPdfHelper {
                     ),
                   ),
                   pw.Text(
-                    'Seal & Signature',
+                    _t('signature_seal'),
                     style: const pw.TextStyle(fontSize: 7, color: _kSec),
                   ),
                 ],
@@ -565,7 +598,7 @@ class PreventiveFormPdfHelper {
             crossAxisAlignment: pw.CrossAxisAlignment.start,
             children: [
               pw.Text(
-                'PREVENTIVE ACTION & ISTEGASHA REPORT',
+                _t('title'),
                 style: pw.TextStyle(
                   fontSize: 12,
                   fontWeight: pw.FontWeight.bold,
@@ -575,7 +608,7 @@ class PreventiveFormPdfHelper {
               ),
               pw.SizedBox(height: 1),
               pw.Text(
-                'प्रतिबंधक कारवाई / इस्तेगाशा नोंद अहवाल',
+                _t('title_marathi'),
                 style: const pw.TextStyle(fontSize: 8, color: _kSec),
               ),
               pw.SizedBox(height: 2),
@@ -600,7 +633,7 @@ class PreventiveFormPdfHelper {
                   borderRadius: pw.BorderRadius.circular(2),
                 ),
                 child: pw.Text(
-                  'CONFIDENTIAL',
+                  _t('confidential'),
                   style: pw.TextStyle(
                     fontSize: 7,
                     fontWeight: pw.FontWeight.bold,
@@ -610,7 +643,7 @@ class PreventiveFormPdfHelper {
               ),
               pw.SizedBox(height: 3),
               pw.Text(
-                'Date: $printTime',
+                _t('printed', {'date': printTime}),
                 style: const pw.TextStyle(fontSize: 7, color: _kSec),
               ),
             ],
@@ -631,11 +664,12 @@ class PreventiveFormPdfHelper {
         mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
         children: [
           pw.Text(
-            'PMS · Crime Monitoring & Preventive Action System',
+            _t('footer'),
             style: const pw.TextStyle(fontSize: 6.5, color: _kSec),
           ),
           pw.Text(
-            'Page ${ctx.pageNumber} of ${ctx.pagesCount}',
+            _t('page',
+                {'page': '${ctx.pageNumber}', 'pages': '${ctx.pagesCount}'}),
             style: const pw.TextStyle(fontSize: 6.5, color: _kSec),
           ),
         ],
@@ -716,7 +750,7 @@ class PreventiveFormPdfHelper {
     return pw.Container(
       padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 3.5),
       child: pw.Text(
-        text.isEmpty ? '—' : text,
+        text.isEmpty ? _dash : text,
         style: pw.TextStyle(
           fontSize: 7.5,
           fontWeight: isBold ? pw.FontWeight.bold : pw.FontWeight.normal,
@@ -727,28 +761,12 @@ class PreventiveFormPdfHelper {
   }
 
   static pw.Widget _buildStatusCell(String value, {required bool isRisk}) {
-    PdfColor color = _kDark;
-    final valLower = value.toLowerCase();
-    if (isRisk) {
-      if (valLower.contains('high')) {
-        color = _kRed;
-      } else if (valLower.contains('sensitive')) {
-        color = _kAmber;
-      }
-    } else {
-      if (valLower.contains('completed')) {
-        color = _kGreen;
-      } else if (valLower.contains('partial')) {
-        color = _kAmber;
-      } else if (valLower.contains('no')) {
-        color = _kRed;
-      }
-    }
+    final color = _toneColor(isRisk ? 'risk_tones' : 'status_tones', value);
 
     return pw.Container(
       padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 3.5),
       child: pw.Text(
-        value.isEmpty ? '—' : value,
+        value.isEmpty ? _dash : value,
         style: pw.TextStyle(
           fontSize: 7.5,
           fontWeight: pw.FontWeight.bold,
@@ -780,7 +798,7 @@ class PreventiveFormPdfHelper {
     return pw.Padding(
       padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 3.5),
       child: pw.Text(
-        text.isEmpty ? '—' : text,
+        text.isEmpty ? _dash : text,
         textAlign: alignCenter ? pw.TextAlign.center : pw.TextAlign.left,
         style: pw.TextStyle(
           fontSize: 7,
@@ -797,6 +815,7 @@ class PreventiveFormPdfHelper {
     String? policeStation,
     String? district,
   }) async {
+    await PreventiveService().fetchConfig();
     final pForm = data['preventiveForm'];
     final caseRef = (pForm is Map) ? pForm['caseRef'] : null;
     final crimeNo = ((caseRef is Map) ? caseRef['crimeNo'] : null) ??
@@ -804,9 +823,11 @@ class PreventiveFormPdfHelper {
         data['caseNumber'] ??
         '';
     final sanitizeNo = crimeNo.toString().replaceAll(RegExp(r'[^\w\d_-]'), '_');
-    final fileName = sanitizeNo.isNotEmpty
-        ? 'Preventive_Report_${sanitizeNo}_${DateTime.now().millisecondsSinceEpoch}.pdf'
-        : 'Preventive_Report_${DateTime.now().millisecondsSinceEpoch}.pdf';
+    final fileName = '${[
+      _t('file_prefix'),
+      sanitizeNo,
+      '${DateTime.now().millisecondsSinceEpoch}',
+    ].where((p) => p.isNotEmpty).join('_')}.pdf';
 
     final bytes = await generatePdf(
       data: data,
