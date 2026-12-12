@@ -11,6 +11,8 @@ from apps.crimetab.services.table_field_values import table_values_for_case
 from apps.crimetab.views import _save_case_child_entities
 
 caw = importlib.import_module('apps.crimetab.migrations.0115_crime_against_women_extra_fields')
+# 0281 puts the victim fields in a "caw_victims" list; this test saves them as single fields
+victims = importlib.import_module('apps.crimetab.migrations.0281_multiple_victims')
 link = importlib.import_module('apps.crimetab.migrations.0151_caw_fields_rape_molestation_498a')
 
 TARGETS = (('112', 'Rape'), ('113', 'Molestation'), ('116', '498 (A) IPC'))
@@ -26,6 +28,7 @@ class CawFieldsForRapeMolestation498aTests(TestCase):
         self.other = CaseCategory.objects.create(category_name='TEST Other', category_code='TEST_OTHER')
         if not FieldTemplate.objects.filter(template_name=link.TEMPLATE_NAME).exists():
             caw.forwards(django_apps, None)
+        victims.backwards(django_apps, None)
         link.forwards(django_apps, None)
         self.tmpl = FieldTemplate.objects.get(template_name=link.TEMPLATE_NAME)
 

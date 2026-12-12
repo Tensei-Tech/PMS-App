@@ -111,7 +111,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Other victim'), findsOneWidget);
-    await tester.enterText(find.byKey(const ValueKey('victim_abc_number')), '1');
+    await tester.enterText(
+        find.byKey(const ValueKey('victim_abc_number')), '1');
     await tester.tap(find.byKey(const ValueKey('victim_abc_add')));
     await tester.pumpAndSettle();
     expect(find.text('Already added'), findsOneWidget);
